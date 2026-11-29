@@ -53,24 +53,27 @@ data class SecurityEventItem(
 
 class SafeBrowsingChecker {
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(3, TimeUnit.SECONDS)
-        .writeTimeout(3, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
+    private val client: OkHttpClient
+        get() = sharedClient
 
     private val cache = ConcurrentHashMap<String, SafeBrowsingResult>()
 
+    @Volatile
+    private var consecutiveNetworkFailures: Int = 0
+
+    @Volatile
+    private var networkBackoffUntilMs: Long = 0L
+
     /**
-     * Checks navigation safety for main frame or subresource requests.
+     * Synchronous fast-path for local heuristics, IDN analysis, HTTPS-only checks, and warm cache.
+     * Returns null only when a remote URLhaus network lookup is genuinely required.
      */
-    suspend fun checkUrl(
+    fun checkLocalFast(
         url: String,
         safeBrowsingEnabled: Boolean,
+        httpsOnlyWarning: Boolean = false,
         isMainFrame: Boolean = true
-    ): SafeBrowsingResult {
+    ): SafeBrowsingResult? {
         if (!safeBrowsingEnabled) {
             return SafeBrowsingResult(
                 status = SecurityCheckStatus.IDLE,
@@ -81,10 +84,7 @@ class SafeBrowsingChecker {
             )
         }
 
-        val parsed = runCatching { Uri.parse(url) }.getOrNull()
-        val host = parsed?.host?.lowercase().orEmpty()
-        val scheme = parsed?.scheme?.lowercase().orEmpty()
-
+        val (scheme, host) = extractSchemeAndHost(url)
         if (scheme != "http" && scheme != "https") {
             return SafeBrowsingResult(
                 status = SecurityCheckStatus.IDLE,
@@ -112,7 +112,7 @@ class SafeBrowsingChecker {
             )
         }
 
-        // 2. Local phishing/malware heuristics (test suites, raw IP with login, embedded @)
+        // 2. Local phishing/malware heuristics
         val heuristicWarning = detectLocalThreatHeuristics(url, host)
         if (heuristicWarning != null) {
             return SafeBrowsingResult(
@@ -127,10 +127,59 @@ class SafeBrowsingChecker {
             )
         }
 
-        // Return fresh cached result if < 5 min old
+        // 3. Return fresh cached result if < 5 min old
         val cached = cache[url]
-        if (cached != null && System.currentTimeMillis() - cached.checkedAtMillis < 300_000L) {
+        if (cached != null && System.currentTimeMillis() - cached.checkedAtMillis < CACHE_TTL_MS) {
             return cached
+        }
+
+        // 4. Short-circuit unencrypted HTTP prompt before remote lookup if HTTPS-only warning is enabled
+        if (isMainFrame && httpsOnlyWarning && scheme == "http") {
+            return SafeBrowsingResult(
+                status = SecurityCheckStatus.WARNING_INSECURE_HTTP,
+                source = DetectionSource.TLS_INSPECTION,
+                reason = "Unencrypted HTTP connection — traffic may be intercepted",
+                riskLevel = if (idnAnalysis.isIdn) SecurityRiskLevel.UNUSUAL else SecurityRiskLevel.TRUSTED,
+                originalHost = idnAnalysis.originalHost,
+                decodedUnicodeHost = idnAnalysis.unicodeHost,
+                isIdn = idnAnalysis.isIdn,
+                isSubresource = false
+            )
+        }
+
+        return null
+    }
+
+    /**
+     * Checks navigation safety for main frame or subresource requests.
+     */
+    suspend fun checkUrl(
+        url: String,
+        safeBrowsingEnabled: Boolean,
+        isMainFrame: Boolean = true
+    ): SafeBrowsingResult {
+        checkLocalFast(
+            url = url,
+            safeBrowsingEnabled = safeBrowsingEnabled,
+            httpsOnlyWarning = false,
+            isMainFrame = isMainFrame
+        )?.let { return it }
+
+        val (scheme, host) = extractSchemeAndHost(url)
+        val idnAnalysis = IdnSecurityEngine.analyzeHost(host)
+
+        val now = System.currentTimeMillis()
+        if (now < networkBackoffUntilMs) {
+            return SafeBrowsingResult(
+                status = SecurityCheckStatus.UNVERIFIED_OFFLINE,
+                source = DetectionSource.UNVERIFIED,
+                reason = "Threat intelligence temporarily unreachable (backing off)",
+                riskLevel = if (idnAnalysis.isIdn) SecurityRiskLevel.UNUSUAL else SecurityRiskLevel.TRUSTED,
+                originalHost = idnAnalysis.originalHost,
+                decodedUnicodeHost = idnAnalysis.unicodeHost,
+                isIdn = idnAnalysis.isIdn,
+                isSubresource = !isMainFrame
+            )
         }
 
         // 3. Network threat lookup against URLhaus threat intelligence API
@@ -149,6 +198,7 @@ class SafeBrowsingChecker {
 
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
+                        recordNetworkFailure()
                         return@withContext SafeBrowsingResult(
                             status = SecurityCheckStatus.UNVERIFIED_OFFLINE,
                             source = DetectionSource.UNVERIFIED,
@@ -160,6 +210,8 @@ class SafeBrowsingChecker {
                             isSubresource = !isMainFrame
                         )
                     }
+                    consecutiveNetworkFailures = 0
+                    networkBackoffUntilMs = 0L
                     val bodyStr = response.body?.string().orEmpty()
                     val json = JSONObject(bodyStr)
                     val queryStatus = json.optString("query_status", "")
@@ -222,10 +274,11 @@ class SafeBrowsingChecker {
                             )
                         }
                     }
-                    cache[url] = result
+                    putBoundedCache(url, result)
                     result
                 }
             } catch (e: Exception) {
+                recordNetworkFailure()
                 SafeBrowsingResult(
                     status = SecurityCheckStatus.UNVERIFIED_OFFLINE,
                     source = DetectionSource.UNVERIFIED,
@@ -237,6 +290,14 @@ class SafeBrowsingChecker {
                     isSubresource = !isMainFrame
                 )
             }
+        }
+    }
+
+    private fun recordNetworkFailure() {
+        val failures = consecutiveNetworkFailures + 1
+        consecutiveNetworkFailures = failures
+        if (failures >= 2) {
+            networkBackoffUntilMs = System.currentTimeMillis() + OFFLINE_BACKOFF_MS
         }
     }
 
@@ -258,10 +319,7 @@ class SafeBrowsingChecker {
             )
         }
 
-        val parsed = runCatching { Uri.parse(requestUrl) }.getOrNull()
-        val host = parsed?.host?.lowercase().orEmpty()
-        val scheme = parsed?.scheme?.lowercase().orEmpty()
-
+        val (scheme, host) = extractSchemeAndHost(requestUrl)
         if (scheme != "http" && scheme != "https") {
             return SafeBrowsingResult(
                 status = SecurityCheckStatus.IDLE,
@@ -273,7 +331,7 @@ class SafeBrowsingChecker {
 
         // Return cached threat result if available
         val cached = cache[requestUrl]
-        if (cached != null && System.currentTimeMillis() - cached.checkedAtMillis < 300_000L) {
+        if (cached != null && System.currentTimeMillis() - cached.checkedAtMillis < CACHE_TTL_MS) {
             return cached.copy(isSubresource = true)
         }
 
@@ -291,7 +349,7 @@ class SafeBrowsingChecker {
                 isSubresource = true,
                 idnReasons = idnAnalysis.reasons
             )
-            cache[requestUrl] = result
+            putBoundedCache(requestUrl, result)
             return result
         }
 
@@ -308,7 +366,7 @@ class SafeBrowsingChecker {
                 isIdn = idnAnalysis.isIdn,
                 isSubresource = true
             )
-            cache[requestUrl] = result
+            putBoundedCache(requestUrl, result)
             return result
         }
 
@@ -321,6 +379,32 @@ class SafeBrowsingChecker {
             isIdn = idnAnalysis.isIdn,
             isSubresource = true
         )
+    }
+
+    fun trimCache(maxEntries: Int = MAX_CACHE_ENTRIES) {
+        if (maxEntries <= 0) {
+            cache.clear()
+            return
+        }
+        if (cache.size <= maxEntries) return
+        val now = System.currentTimeMillis()
+        cache.entries.removeIf { now - it.value.checkedAtMillis >= CACHE_TTL_MS }
+        if (cache.size > maxEntries) {
+            val overflow = cache.size - maxEntries
+            cache.entries
+                .sortedBy { it.value.checkedAtMillis }
+                .take(overflow)
+                .forEach { cache.remove(it.key) }
+        }
+    }
+
+    internal fun cacheSize(): Int = cache.size
+
+    private fun putBoundedCache(url: String, result: SafeBrowsingResult) {
+        cache[url] = result
+        if (cache.size > MAX_CACHE_ENTRIES) {
+            trimCache(MAX_CACHE_ENTRIES)
+        }
     }
 
     fun assessDownloadSafety(fileName: String, url: String, mimeType: String?): String? {
@@ -342,25 +426,73 @@ class SafeBrowsingChecker {
         return if (warnings.isEmpty()) null else warnings.joinToString(" ")
     }
 
+    private fun extractSchemeAndHost(url: String): Pair<String, String> {
+        val schemeIdx = url.indexOf("://")
+        if (schemeIdx <= 0) {
+            val parsed = runCatching { Uri.parse(url) }.getOrNull()
+            return (parsed?.scheme?.lowercase().orEmpty()) to (parsed?.host?.lowercase().orEmpty())
+        }
+        val scheme = url.substring(0, schemeIdx).lowercase()
+        val authStart = schemeIdx + 3
+        var authEnd = url.length
+        for (i in authStart until url.length) {
+            val c = url[i]
+            if (c == '/' || c == '?' || c == '#') {
+                authEnd = i
+                break
+            }
+        }
+        if (authEnd <= authStart) return scheme to ""
+        val atIdx = url.lastIndexOf('@', authEnd - 1)
+        val hostStart = if (atIdx >= authStart) atIdx + 1 else authStart
+        if (hostStart >= authEnd) return scheme to ""
+        val rawHost = if (url[hostStart] == '[') {
+            val closeIdx = url.indexOf(']', hostStart + 1)
+            if (closeIdx in (hostStart + 1) until authEnd) {
+                url.substring(hostStart, closeIdx + 1)
+            } else {
+                url.substring(hostStart, authEnd)
+            }
+        } else {
+            val colonIdx = url.indexOf(':', hostStart)
+            val hostEnd = if (colonIdx in hostStart until authEnd) colonIdx else authEnd
+            url.substring(hostStart, hostEnd)
+        }
+        return scheme to rawHost.lowercase()
+    }
+
     private fun detectLocalThreatHeuristics(url: String, host: String): String? {
-        val lowerUrl = url.lowercase()
         if (host.contains("testsafebrowsing.appspot.com") ||
             host.contains("malware.testing.google.test") ||
             host.contains("phishing.testing.google.test") ||
-            lowerUrl.contains("amtso.org/check-phishing")
+            url.contains("amtso.org/check-phishing", ignoreCase = true)
         ) {
             return "Flagged as a phishing/malware test URL by Safe Browsing rules."
         }
 
-        val authority = runCatching { Uri.parse(url).authority.orEmpty() }.getOrDefault("")
-        if (authority.contains("@")) {
-            return "Suspicious URL contains embedded '@' credentials often used for phishing."
+        val schemeIdx = url.indexOf("://")
+        if (schemeIdx >= 0) {
+            val authStart = schemeIdx + 3
+            var authEnd = url.length
+            for (i in authStart until url.length) {
+                val c = url[i]
+                if (c == '/' || c == '?' || c == '#') {
+                    authEnd = i
+                    break
+                }
+            }
+            for (i in authStart until authEnd) {
+                if (url[i] == '@') {
+                    return "Suspicious URL contains embedded '@' credentials often used for phishing."
+                }
+            }
         }
 
-        // NOTE: Blanket 'xn--' Punycode check removed! Replaced by IdnSecurityEngine above.
-
-        val isRawIp = host.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$"))
-        if (isRawIp && (lowerUrl.contains("login") || lowerUrl.contains("verify") || lowerUrl.contains("bank"))) {
+        if (RAW_IPV4_REGEX.matches(host) &&
+            (url.contains("login", ignoreCase = true) ||
+                url.contains("verify", ignoreCase = true) ||
+                url.contains("bank", ignoreCase = true))
+        ) {
             return "Raw IP address hosting credential-style path detected."
         }
 
@@ -369,6 +501,20 @@ class SafeBrowsingChecker {
 
     companion object {
         private const val URLHAUS_ENDPOINT = "https://urlhaus-api.abuse.ch/v1/url/"
+        const val MAX_CACHE_ENTRIES = 512
+        private const val CACHE_TTL_MS = 300_000L
+        private const val OFFLINE_BACKOFF_MS = 15_000L
+        private val RAW_IPV4_REGEX = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(1500, TimeUnit.MILLISECONDS)
+                .readTimeout(2000, TimeUnit.MILLISECONDS)
+                .writeTimeout(1500, TimeUnit.MILLISECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+        }
 
         private val DANGEROUS_EXTENSIONS = setOf(
             "apk", "xapk", "apks", "aab", "exe", "msi", "bat", "cmd", "sh", "jar", "dex", "so", "vbs", "ps1"

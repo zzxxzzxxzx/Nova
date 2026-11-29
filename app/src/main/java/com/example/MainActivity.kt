@@ -134,11 +134,6 @@ class MainActivity : FragmentActivity() {
         viewModel.onAppForegrounded()
     }
 
-    override fun onResume() {
-        super.onResume()
-        DisplayPerformanceManager.applyRefreshMode(this, viewModel.settings.value.displayRefreshMode)
-    }
-
     override fun onPause() {
         viewModel.flushNormalSessionSync()
         super.onPause()
@@ -149,6 +144,11 @@ class MainActivity : FragmentActivity() {
         DisplayPerformanceManager.unregisterDisplayListener(this)
         window?.let { DisplayPerformanceManager.stopFrameMetricsMonitoring(it) }
         viewModel.onAppBackgrounded()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        viewModel.onTrimMemory(level)
     }
 
     override fun onDestroy() {

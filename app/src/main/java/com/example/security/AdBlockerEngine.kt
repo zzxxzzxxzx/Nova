@@ -135,30 +135,61 @@ class AdBlockerEngine {
     private fun recordDomainReport(pageDomain: String, blockedHost: String, category: BlockCategory) {
         _domainReports.update { current ->
             val prev = current[pageDomain] ?: DomainPrivacyReport(pageDomain)
+            val now = System.currentTimeMillis()
             val updated = when (category) {
                 BlockCategory.TRACKER -> {
                     val map = prev.trackerDomains.toMutableMap()
-                    map[blockedHost] = (map[blockedHost] ?: 0) + 1
+                    if (map.containsKey(blockedHost) || map.size < MAX_TRACKED_HOSTS_PER_DOMAIN) {
+                        map[blockedHost] = (map[blockedHost] ?: 0) + 1
+                    }
                     prev.copy(
                         trackersBlocked = prev.trackersBlocked + 1,
                         trackerDomains = map,
-                        lastUpdatedAt = System.currentTimeMillis()
+                        lastUpdatedAt = now
                     )
                 }
 
                 BlockCategory.AD, BlockCategory.CUSTOM -> {
                     val map = prev.adDomains.toMutableMap()
-                    map[blockedHost] = (map[blockedHost] ?: 0) + 1
+                    if (map.containsKey(blockedHost) || map.size < MAX_TRACKED_HOSTS_PER_DOMAIN) {
+                        map[blockedHost] = (map[blockedHost] ?: 0) + 1
+                    }
                     prev.copy(
                         adsBlocked = prev.adsBlocked + 1,
                         adDomains = map,
-                        lastUpdatedAt = System.currentTimeMillis()
+                        lastUpdatedAt = now
                     )
                 }
 
                 BlockCategory.NONE -> prev
             }
-            current + (pageDomain to updated)
+            val next = LinkedHashMap<String, DomainPrivacyReport>(current.size + 1)
+            next.putAll(current)
+            next[pageDomain] = updated
+            if (next.size > MAX_DOMAIN_REPORTS) {
+                val oldestKey = next.entries
+                    .filter { it.key != pageDomain }
+                    .minByOrNull { it.value.lastUpdatedAt }
+                    ?.key
+                if (oldestKey != null) {
+                    next.remove(oldestKey)
+                }
+            }
+            next
+        }
+    }
+
+    fun trimDomainReports(maxDomains: Int = 10) {
+        if (maxDomains <= 0) {
+            _domainReports.value = emptyMap()
+            return
+        }
+        _domainReports.update { current ->
+            if (current.size <= maxDomains) current
+            else current.entries
+                .sortedByDescending { it.value.lastUpdatedAt }
+                .take(maxDomains)
+                .associate { it.key to it.value }
         }
     }
 
@@ -181,22 +212,61 @@ class AdBlockerEngine {
     }
 
     private fun extractHost(url: String): String? {
-        return runCatching { Uri.parse(url).host?.lowercase()?.removePrefix("www.") }.getOrNull()
+        if (url.isEmpty()) return null
+        val schemeIdx = url.indexOf("://")
+        val authorityStart = when {
+            schemeIdx >= 0 -> schemeIdx + 3
+            url.startsWith("//") -> 2
+            else -> return null
+        }
+        if (authorityStart >= url.length) return null
+
+        var authorityEnd = url.length
+        for (i in authorityStart until url.length) {
+            val c = url[i]
+            if (c == '/' || c == '?' || c == '#') {
+                authorityEnd = i
+                break
+            }
+        }
+        if (authorityEnd <= authorityStart) return null
+
+        val atIdx = url.lastIndexOf('@', authorityEnd - 1)
+        val hostStart = if (atIdx >= authorityStart) atIdx + 1 else authorityStart
+        if (hostStart >= authorityEnd) return null
+
+        val rawHost = if (url[hostStart] == '[') {
+            val closeIdx = url.indexOf(']', hostStart + 1)
+            if (closeIdx in (hostStart + 1) until authorityEnd) {
+                url.substring(hostStart, closeIdx + 1)
+            } else {
+                url.substring(hostStart, authorityEnd)
+            }
+        } else {
+            val colonIdx = url.indexOf(':', hostStart)
+            val hostEnd = if (colonIdx in hostStart until authorityEnd) colonIdx else authorityEnd
+            url.substring(hostStart, hostEnd)
+        }
+
+        val normalized = rawHost.trimEnd('.').lowercase()
+        if (normalized.isEmpty()) return null
+        return if (normalized.startsWith("www.")) normalized.substring(4) else normalized
     }
 
     private fun extractRegistrableDomain(host: String): String {
-        val parts = host.trim().lowercase().removePrefix("www.").split('.')
-        if (parts.size <= 2) return host
+        val trimmed = host.trim().lowercase()
+        val clean = if (trimmed.startsWith("www.")) trimmed.substring(4) else trimmed
+        val lastDot = clean.lastIndexOf('.')
+        if (lastDot <= 0) return clean
+        val secondLastDot = clean.lastIndexOf('.', lastDot - 1)
+        if (secondLastDot < 0) return clean
 
-        // Common multi-part public suffixes
-        val lastTwo = "${parts[parts.size - 2]}.${parts.last()}"
-        val isMultiPartTld = MULTI_PART_TLDS.contains(lastTwo)
-
-        return if (isMultiPartTld && parts.size >= 3) {
-            "${parts[parts.size - 3]}.${parts[parts.size - 2]}.${parts.last()}"
-        } else {
-            "${parts[parts.size - 2]}.${parts.last()}"
+        val lastTwo = clean.substring(secondLastDot + 1)
+        if (MULTI_PART_TLDS.contains(lastTwo)) {
+            val thirdLastDot = clean.lastIndexOf('.', secondLastDot - 1)
+            return if (thirdLastDot >= 0) clean.substring(thirdLastDot + 1) else clean
         }
+        return lastTwo
     }
 
     private fun matchesDomainSet(host: String, domainSet: Set<String>): String? {
@@ -212,16 +282,16 @@ class AdBlockerEngine {
     }
 
     private fun matchesAdPath(url: String): Boolean {
-        val lower = url.lowercase()
-        return PATH_AD_PATTERNS.any { lower.contains(it) }
+        return PATH_AD_PATTERNS.any { url.contains(it, ignoreCase = true) }
     }
 
     private fun matchesTrackerPath(url: String): Boolean {
-        val lower = url.lowercase()
-        return PATH_TRACKER_PATTERNS.any { lower.contains(it) }
+        return PATH_TRACKER_PATTERNS.any { url.contains(it, ignoreCase = true) }
     }
 
     companion object {
+        const val MAX_DOMAIN_REPORTS = 30
+        private const val MAX_TRACKED_HOSTS_PER_DOMAIN = 40
         private val MULTI_PART_TLDS = setOf(
             "co.uk", "org.uk", "gov.uk", "ac.uk",
             "com.au", "net.au", "org.au", "edu.au",

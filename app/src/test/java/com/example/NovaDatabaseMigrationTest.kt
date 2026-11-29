@@ -45,6 +45,36 @@ class NovaDatabaseMigrationTest {
                 "CREATE INDEX IF NOT EXISTS index_site_permissions_domain ON site_permissions(domain)"
             )
         )
+
+        val tabSessionsSql = NovaDatabase.SQL_CREATE_TAB_SESSIONS
+        assertTrue(tabSessionsSql.contains("CREATE TABLE IF NOT EXISTS tab_sessions"))
+        listOf(
+            "id TEXT NOT NULL PRIMARY KEY",
+            "sortOrder INTEGER NOT NULL",
+            "url TEXT NOT NULL",
+            "title TEXT NOT NULL",
+            "isHomePage INTEGER NOT NULL",
+            "isDesktopMode INTEGER NOT NULL",
+            "topicGroup TEXT",
+            "isIncognito INTEGER NOT NULL",
+            "lastActiveAt INTEGER NOT NULL",
+            "updatedAt INTEGER NOT NULL"
+        ).forEach { assertTrue("Missing $it", tabSessionsSql.contains(it)) }
+
+        assertTrue(
+            NovaDatabase.SQL_CREATE_TAB_SESSIONS_INDEX.contains(
+                "CREATE INDEX IF NOT EXISTS index_tab_sessions_sortOrder ON tab_sessions(sortOrder)"
+            )
+        )
+
+        val tabSessionMetaSql = NovaDatabase.SQL_CREATE_TAB_SESSION_METADATA
+        assertTrue(tabSessionMetaSql.contains("CREATE TABLE IF NOT EXISTS tab_session_metadata"))
+        listOf(
+            "sessionKey TEXT NOT NULL PRIMARY KEY",
+            "activeTabId TEXT NOT NULL",
+            "tabCount INTEGER NOT NULL",
+            "savedAt INTEGER NOT NULL"
+        ).forEach { assertTrue("Missing $it", tabSessionMetaSql.contains(it)) }
     }
 
     @Test
@@ -52,7 +82,9 @@ class NovaDatabaseMigrationTest {
         val dbSource = resolveProjectFile("src/main/java/com/example/data/db/NovaDatabase.kt").readText()
         assertFalse(dbSource.contains(".fallbackToDestructiveMigration("))
         assertFalse(dbSource.contains(".fallbackToDestructiveMigrationOnDowngrade("))
-        assertTrue(dbSource.contains(".addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)"))
+        assertTrue(dbSource.contains("version = 5"))
+        assertTrue(dbSource.contains(".addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)"))
+        assertTrue(dbSource.contains("Migration(4, 5)"))
     }
 
     @Test

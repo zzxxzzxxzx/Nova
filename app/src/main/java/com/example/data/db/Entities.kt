@@ -128,3 +128,29 @@ data class SitePermissionEntity(
     val policy: String = PermissionPolicy.ASK.name,
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(
+    tableName = "tab_sessions",
+    indices = [Index(value = ["sortOrder"])]
+)
+data class TabSessionEntity(
+    @PrimaryKey val id: String,
+    val sortOrder: Int,
+    val url: String,
+    val title: String,
+    val isHomePage: Boolean,
+    val isDesktopMode: Boolean,
+    val topicGroup: String? = null,
+    val isIncognito: Boolean = false,
+    val lastActiveAt: Long,
+    val updatedAt: Long
+)
+
+@Entity(tableName = "tab_session_metadata")
+data class TabSessionMetadataEntity(
+    @PrimaryKey val sessionKey: String = "normal",
+    val activeTabId: String,
+    val tabCount: Int,
+    val savedAt: Long
+)
+

@@ -11,6 +11,14 @@ import com.example.diagnostics.NovaDiagnostics
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -40,8 +48,29 @@ data class PersistedSessionPayload(
 
 data class RestoredNormalSession(
     val tabs: List<TabSession>,
-    val activeIndex: Int
+    val activeIndex: Int,
+    val savedAt: Long = 0L,
+    val source: String = "codec"
 )
+
+data class SessionDecodeReport(
+    val session: RestoredNormalSession?,
+    val failureReason: String? = null,
+    val skippedIncognitoCount: Int = 0,
+    val skippedInvalidUrlCount: Int = 0
+)
+
+data class ReconciledSessionResult(
+    val session: RestoredNormalSession?,
+    val needsRoomBackfill: Boolean = false,
+    val summaryReason: String
+)
+
+enum class SessionRestorationState {
+    IDLE,
+    RESTORING,
+    COMPLETED
+}
 
 /**
  * Pure-Kotlin codec for Normal browsing session persistence and validation.
@@ -56,6 +85,22 @@ object NormalSessionCodec {
         moshi.adapter<List<PersistedTabRecord>>(type)
     }
 
+    fun toPersistedRecords(tabs: List<TabSession>): List<PersistedTabRecord> =
+        tabs.filter { !it.isIncognito }.map { tab ->
+            val cleanUrl = if (tab.isHomePage) "" else tab.url.trim()
+            PersistedTabRecord(
+                id = tab.id,
+                url = cleanUrl,
+                title = tab.title.ifBlank { if (tab.isHomePage) "New Tab" else cleanUrl },
+                isHomePage = tab.isHomePage || cleanUrl.isBlank(),
+                isDesktopMode = tab.isDesktopMode,
+                lastActiveAt = tab.lastActiveAt,
+                updatedAt = tab.updatedAt,
+                topicGroup = tab.topicGroup,
+                isIncognito = false
+            )
+        }
+
     fun encode(
         tabs: List<TabSession>,
         activeTabId: String,
@@ -69,20 +114,7 @@ object NormalSessionCodec {
             activeTabId = resolvedActiveId,
             activeIndex = activeIdx,
             savedAt = nowMillis,
-            tabs = normalOnly.map { tab ->
-                val cleanUrl = if (tab.isHomePage) "" else tab.url.trim()
-                PersistedTabRecord(
-                    id = tab.id,
-                    url = cleanUrl,
-                    title = tab.title.ifBlank { if (tab.isHomePage) "New Tab" else cleanUrl },
-                    isHomePage = tab.isHomePage || cleanUrl.isBlank(),
-                    isDesktopMode = tab.isDesktopMode,
-                    lastActiveAt = tab.lastActiveAt,
-                    updatedAt = tab.updatedAt,
-                    topicGroup = tab.topicGroup,
-                    isIncognito = false
-                )
-            }
+            tabs = toPersistedRecords(normalOnly)
         )
         return payloadAdapter.toJson(payload)
     }
@@ -91,9 +123,23 @@ object NormalSessionCodec {
         rawJson: String,
         isAllowedUrl: (String) -> Boolean,
         nowMillis: Long = System.currentTimeMillis()
-    ): RestoredNormalSession? {
+    ): RestoredNormalSession? = decodeToTabSessionsWithReport(
+        rawJson = rawJson,
+        isAllowedUrl = isAllowedUrl,
+        source = "json",
+        nowMillis = nowMillis
+    ).session
+
+    fun decodeToTabSessionsWithReport(
+        rawJson: String,
+        isAllowedUrl: (String) -> Boolean,
+        source: String = "json",
+        nowMillis: Long = System.currentTimeMillis()
+    ): SessionDecodeReport {
         val trimmed = rawJson.trim()
-        if (trimmed.isBlank()) return null
+        if (trimmed.isBlank()) {
+            return SessionDecodeReport(session = null, failureReason = "empty_payload")
+        }
 
         val payload: PersistedSessionPayload = runCatching {
             when {
@@ -104,23 +150,56 @@ object NormalSessionCodec {
                 }
                 else -> null
             }
-        }.getOrNull() ?: return null
+        }.getOrElse { err ->
+            return SessionDecodeReport(
+                session = null,
+                failureReason = "json_parse_error:${err.javaClass.simpleName}"
+            )
+        } ?: return SessionDecodeReport(session = null, failureReason = "unrecognized_json_shape")
 
-        if (payload.tabs.isEmpty()) return null
+        return validateRecords(
+            records = payload.tabs,
+            activeTabId = payload.activeTabId,
+            activeIndexHint = payload.activeIndex,
+            savedAt = payload.savedAt,
+            source = source,
+            isAllowedUrl = isAllowedUrl,
+            nowMillis = nowMillis
+        )
+    }
+
+    fun validateRecords(
+        records: List<PersistedTabRecord>,
+        activeTabId: String?,
+        activeIndexHint: Int = 0,
+        savedAt: Long = 0L,
+        source: String = "storage",
+        isAllowedUrl: (String) -> Boolean,
+        restorePages: Boolean = true,
+        nowMillis: Long = System.currentTimeMillis()
+    ): SessionDecodeReport {
+        if (records.isEmpty()) {
+            return SessionDecodeReport(session = null, failureReason = "empty_tabs_list")
+        }
 
         val seenIds = HashSet<String>()
-        val restored = ArrayList<TabSession>(payload.tabs.size)
+        val restored = ArrayList<TabSession>(records.size)
         var matchedActiveIndex = -1
         var originalValidIndexMapTarget = -1
+        var skippedIncognito = 0
+        var skippedInvalidUrl = 0
 
-        payload.tabs.forEachIndexed { rawIdx, record ->
+        records.forEachIndexed { rawIdx, record ->
             // Strict private browsing invariant: never restore any private/incognito entry
-            if (record.isIncognito) return@forEachIndexed
+            if (record.isIncognito) {
+                skippedIncognito++
+                return@forEachIndexed
+            }
 
             val rawUrl = record.url.trim()
             val isHome = record.isHomePage || rawUrl.isBlank()
             if (!isHome && !isAllowedUrl(rawUrl)) {
-                // Skip corrupted or disallowed URL records cleanly
+                skippedInvalidUrl++
                 return@forEachIndexed
             }
 
@@ -133,10 +212,10 @@ object NormalSessionCodec {
             }
 
             val currentOutputIndex = restored.size
-            if (!payload.activeTabId.isNullOrBlank() && payload.activeTabId == record.id) {
+            if (!activeTabId.isNullOrBlank() && activeTabId == record.id) {
                 matchedActiveIndex = currentOutputIndex
             }
-            if (rawIdx == payload.activeIndex) {
+            if (rawIdx == activeIndexHint) {
                 originalValidIndexMapTarget = currentOutputIndex
             }
 
@@ -152,28 +231,50 @@ object NormalSessionCodec {
                     isDesktopMode = record.isDesktopMode,
                     isSecureHttps = !isHome && rawUrl.startsWith("https://", ignoreCase = true),
                     topicGroup = record.topicGroup,
-                    isSuspended = false, // Assigned below once active index is resolved
+                    isSuspended = false,
                     lastActiveAt = if (record.lastActiveAt > 0L) record.lastActiveAt else nowMillis,
                     updatedAt = if (record.updatedAt > 0L) record.updatedAt else nowMillis
                 )
             )
         }
 
-        if (restored.isEmpty()) return null
+        if (restored.isEmpty()) {
+            val reason = when {
+                skippedIncognito > 0 && skippedInvalidUrl == 0 -> "only_incognito_entries"
+                skippedInvalidUrl > 0 -> "all_urls_invalid"
+                else -> "no_valid_tabs"
+            }
+            return SessionDecodeReport(
+                session = null,
+                failureReason = reason,
+                skippedIncognitoCount = skippedIncognito,
+                skippedInvalidUrlCount = skippedInvalidUrl
+            )
+        }
 
         val resolvedActiveIdx = when {
             matchedActiveIndex in restored.indices -> matchedActiveIndex
             originalValidIndexMapTarget in restored.indices -> originalValidIndexMapTarget
-            else -> payload.activeIndex.coerceIn(0, restored.lastIndex)
+            else -> activeIndexHint.coerceIn(0, restored.lastIndex)
         }
 
-        // Lazy background restoration: mark inactive web tabs as suspended so only active tab loads eagerly
+        // Lazy background restoration when restorePages=true; defer all web tabs when restorePages=false
         val finalized = restored.mapIndexed { idx, tab ->
-            val shouldSuspend = !tab.isHomePage && tab.url.isNotBlank() && idx != resolvedActiveIdx
+            val shouldSuspend = !tab.isHomePage && tab.url.isNotBlank() && (!restorePages || idx != resolvedActiveIdx)
             tab.copy(isSuspended = shouldSuspend)
         }
 
-        return RestoredNormalSession(tabs = finalized, activeIndex = resolvedActiveIdx)
+        return SessionDecodeReport(
+            session = RestoredNormalSession(
+                tabs = finalized,
+                activeIndex = resolvedActiveIdx,
+                savedAt = savedAt,
+                source = source
+            ),
+            failureReason = null,
+            skippedIncognitoCount = skippedIncognito,
+            skippedInvalidUrlCount = skippedInvalidUrl
+        )
     }
 
     private fun generateUniqueId(seen: MutableSet<String>): String {
@@ -182,6 +283,224 @@ object NormalSessionCodec {
             candidate = UUID.randomUUID().toString()
         }
         return candidate
+    }
+}
+
+object NormalSessionReconciler {
+    fun selectBestSession(
+        roomReport: SessionDecodeReport?,
+        fileReport: SessionDecodeReport?,
+        legacyReport: SessionDecodeReport?
+    ): ReconciledSessionResult {
+        val roomSession = roomReport?.session?.takeIf { it.tabs.isNotEmpty() }
+        val fileSession = fileReport?.session?.takeIf { it.tabs.isNotEmpty() }
+        val legacySession = legacyReport?.session?.takeIf { it.tabs.isNotEmpty() }
+
+        return when {
+            roomSession != null && fileSession != null -> {
+                if (fileSession.savedAt > roomSession.savedAt && fileSession.savedAt > 0L) {
+                    ReconciledSessionResult(
+                        session = fileSession,
+                        needsRoomBackfill = true,
+                        summaryReason = "Recovered newer synchronous pause backup (savedAt=${fileSession.savedAt} > room=${roomSession.savedAt})"
+                    )
+                } else {
+                    ReconciledSessionResult(
+                        session = roomSession,
+                        needsRoomBackfill = false,
+                        summaryReason = "Restored authoritative Room session"
+                    )
+                }
+            }
+
+            roomSession != null -> ReconciledSessionResult(
+                session = roomSession,
+                needsRoomBackfill = false,
+                summaryReason = "Restored authoritative Room session"
+            )
+
+            fileSession != null -> ReconciledSessionResult(
+                session = fileSession,
+                needsRoomBackfill = true,
+                summaryReason = "Recovered from file/prefs store (Room empty: ${roomReport?.failureReason ?: "none"}); syncing to Room"
+            )
+
+            legacySession != null -> ReconciledSessionResult(
+                session = legacySession,
+                needsRoomBackfill = true,
+                summaryReason = "Migrated legacy DataStore session; syncing to Room"
+            )
+
+            else -> {
+                val reasons = listOfNotNull(
+                    roomReport?.failureReason?.let { "room=$it" },
+                    fileReport?.failureReason?.let { "file=$it" },
+                    legacyReport?.failureReason?.let { "legacy=$it" }
+                ).joinToString(", ").ifBlank { "no_saved_session" }
+                ReconciledSessionResult(
+                    session = null,
+                    needsRoomBackfill = false,
+                    summaryReason = "No valid saved normal session ($reasons)"
+                )
+            }
+        }
+    }
+
+    fun applyRestorePolicy(
+        session: RestoredNormalSession,
+        restorePages: Boolean
+    ): RestoredNormalSession {
+        val updatedTabs = session.tabs.mapIndexed { idx, tab ->
+            val shouldSuspend = !tab.isHomePage && tab.url.isNotBlank() && (!restorePages || idx != session.activeIndex)
+            tab.copy(isSuspended = shouldSuspend)
+        }
+        return session.copy(tabs = updatedTabs)
+    }
+}
+
+/**
+ * Pure-Kotlin abstraction over durable session persistence backends so lifecycle tests can
+ * verify real save, coalescing, failure resilience, and restoration without Android Context.
+ */
+interface NormalSessionBackend {
+    suspend fun saveToRoom(tabs: List<TabSession>, activeTabId: String, savedAt: Long): Result<Int>
+    fun saveToFastBackupSync(tabs: List<TabSession>, activeTabId: String, savedAt: Long): Boolean
+    suspend fun clearRoom(): Result<Unit>
+    fun clearFastBackupSync()
+}
+
+/**
+ * Serialized, non-cancellable persistence coordinator preventing write races, debounced write
+ * loss on rapid termination, or empty default overwrites during startup restoration.
+ */
+class NormalSessionPersistenceController(
+    private val backend: NormalSessionBackend,
+    private val scope: CoroutineScope,
+    private val logInfo: (title: String, detail: String) -> Unit = { _, _ -> },
+    private val logError: (title: String, detail: String, Throwable?) -> Unit = { _, _, _ -> }
+) {
+    private val stateLock = Any()
+    private val writeMutex = Mutex()
+
+    @Volatile
+    var restorationState: SessionRestorationState = SessionRestorationState.IDLE
+        private set
+
+    private var debounceJob: Job? = null
+    private var latestSnapshot: Triple<List<TabSession>, String, Long>? = null
+
+    fun markRestoring() {
+        restorationState = SessionRestorationState.RESTORING
+    }
+
+    fun markRestorationCompleted() {
+        restorationState = SessionRestorationState.COMPLETED
+    }
+
+    fun scheduleCoalescedSave(
+        tabs: List<TabSession>,
+        activeTabId: String,
+        reason: String,
+        delayMs: Long = 180L,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        if (restorationState != SessionRestorationState.COMPLETED) return
+        val normalOnly = tabs.filter { !it.isIncognito }
+        if (normalOnly.isEmpty()) return
+        val resolvedActive = normalOnly.firstOrNull { it.id == activeTabId }?.id ?: normalOnly.first().id
+        synchronized(stateLock) {
+            latestSnapshot = Triple(normalOnly, resolvedActive, nowMillis)
+            debounceJob?.cancel()
+            debounceJob = scope.launch {
+                delay(delayMs)
+                drainLatestSnapshot(reason)
+            }
+        }
+    }
+
+    fun saveImmediate(
+        tabs: List<TabSession>,
+        activeTabId: String,
+        reason: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        if (restorationState != SessionRestorationState.COMPLETED) return
+        val normalOnly = tabs.filter { !it.isIncognito }
+        if (normalOnly.isEmpty()) return
+        val resolvedActive = normalOnly.firstOrNull { it.id == activeTabId }?.id ?: normalOnly.first().id
+        logInfo(
+            "Session save triggered ($reason)",
+            "normalTabCount=${normalOnly.size}, activeTabId=$resolvedActive"
+        )
+        synchronized(stateLock) {
+            debounceJob?.cancel()
+            debounceJob = null
+            latestSnapshot = Triple(normalOnly, resolvedActive, nowMillis)
+        }
+        backend.saveToFastBackupSync(normalOnly, resolvedActive, nowMillis)
+        scope.launch {
+            drainLatestSnapshot(reason)
+        }
+    }
+
+    fun flushSync(
+        tabs: List<TabSession>,
+        activeTabId: String,
+        reason: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (restorationState != SessionRestorationState.COMPLETED) {
+            logInfo(
+                "Session flush skipped ($reason)",
+                "restorationState=$restorationState"
+            )
+            return false
+        }
+        val normalOnly = tabs.filter { !it.isIncognito }
+        if (normalOnly.isEmpty()) return false
+        val resolvedActive = normalOnly.firstOrNull { it.id == activeTabId }?.id ?: normalOnly.first().id
+        logInfo(
+            "Session flush triggered ($reason)",
+            "normalTabCount=${normalOnly.size}, activeTabId=$resolvedActive"
+        )
+        synchronized(stateLock) {
+            debounceJob?.cancel()
+            debounceJob = null
+            latestSnapshot = Triple(normalOnly, resolvedActive, nowMillis)
+        }
+        val backupOk = backend.saveToFastBackupSync(normalOnly, resolvedActive, nowMillis)
+        scope.launch {
+            drainLatestSnapshot("$reason/flush")
+        }
+        return backupOk
+    }
+
+    private suspend fun drainLatestSnapshot(reason: String) {
+        withContext(NonCancellable) {
+            writeMutex.withLock {
+                val pending = synchronized(stateLock) {
+                    val snap = latestSnapshot
+                    latestSnapshot = null
+                    snap
+                } ?: return@withLock
+
+                val (normalTabs, activeId, savedAt) = pending
+                backend.saveToFastBackupSync(normalTabs, activeId, savedAt)
+                val roomRes = backend.saveToRoom(normalTabs, activeId, savedAt)
+                roomRes.onSuccess { count ->
+                    logInfo(
+                        "Session save completed ($reason)",
+                        "Persisted $count normal tab(s), activeTabId=$activeId"
+                    )
+                }.onFailure { err ->
+                    logError(
+                        "Session save failed ($reason)",
+                        "Database transaction failed for activeTabId=$activeId; backup retained.",
+                        err
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -200,22 +519,27 @@ class NormalTabSessionStore(context: Context) {
     private val webStateDir = File(sessionDir, "webstate").apply { mkdirs() }
     private val ioLock = Any()
 
-    fun isRestoreEnabledSync(): Boolean = prefs.getBoolean(KEY_RESTORE_ENABLED, true)
-
-    fun setRestoreEnabledSync(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_RESTORE_ENABLED, enabled).commit()
-        if (!enabled) {
-            clearSessionSync()
+    fun saveSessionSync(
+        tabs: List<TabSession>,
+        activeTabId: String,
+        savedAt: Long = System.currentTimeMillis()
+    ): Boolean {
+        val normalOnly = tabs.filter { !it.isIncognito }
+        if (normalOnly.isEmpty()) {
+            NovaDiagnostics.log(
+                category = DiagnosticCategory.SESSION,
+                severity = DiagnosticSeverity.WARNING,
+                title = "Skipped empty normal session write",
+                detail = "Refusing to overwrite stored normal session with 0 normal tabs."
+            )
+            return false
         }
-    }
-
-    fun saveSessionSync(tabs: List<TabSession>, activeTabId: String): Boolean {
         val json = runCatching {
-            NormalSessionCodec.encode(tabs, activeTabId)
+            NormalSessionCodec.encode(normalOnly, activeTabId, nowMillis = savedAt)
         }.onFailure { err ->
             NovaDiagnostics.log(
-                category = DiagnosticCategory.DATABASE,
-                severity = DiagnosticSeverity.WARNING,
+                category = DiagnosticCategory.SESSION,
+                severity = DiagnosticSeverity.ERROR,
                 title = "Normal session encoding failed",
                 detail = "Could not serialize active normal tabs.",
                 throwable = err
@@ -226,6 +550,7 @@ class NormalTabSessionStore(context: Context) {
     }
 
     fun saveRawJsonSync(json: String): Boolean = synchronized(ioLock) {
+        if (json.isBlank()) return@synchronized false
         runCatching {
             sessionDir.mkdirs()
             FileOutputStream(tempSessionFile).use { fos ->
@@ -244,36 +569,69 @@ class NormalTabSessionStore(context: Context) {
             true
         }.onFailure { err ->
             NovaDiagnostics.log(
-                category = DiagnosticCategory.DATABASE,
-                severity = DiagnosticSeverity.WARNING,
-                title = "Normal session write failed",
-                detail = "Falling back to SharedPreferences session backup.",
+                category = DiagnosticCategory.SESSION,
+                severity = DiagnosticSeverity.ERROR,
+                title = "Normal session file write failed",
+                detail = "Attempting SharedPreferences session backup.",
                 throwable = err
             )
             runCatching { prefs.edit().putString(KEY_SESSION_JSON_BACKUP, json).commit() }
         }.getOrDefault(false)
     }
 
-    fun loadSessionSync(
+    fun loadSessionReportSync(
         isAllowedUrl: (String) -> Boolean = BrowserUrlUtils::isAllowedWebUrl
-    ): RestoredNormalSession? = synchronized(ioLock) {
+    ): SessionDecodeReport = synchronized(ioLock) {
         val primaryJson = runCatching {
             if (sessionFile.exists() && sessionFile.length() > 0L) {
                 sessionFile.readText(Charsets.UTF_8)
             } else null
+        }.onFailure { err ->
+            NovaDiagnostics.log(
+                category = DiagnosticCategory.SESSION,
+                severity = DiagnosticSeverity.WARNING,
+                title = "Primary session file read failed",
+                detail = "Checking SharedPreferences backup.",
+                throwable = err
+            )
         }.getOrNull()
 
-        val backupJson = prefs.getString(KEY_SESSION_JSON_BACKUP, null)
-
-        val decoded = primaryJson?.let { NormalSessionCodec.decodeToTabSessions(it, isAllowedUrl) }
-            ?: backupJson?.let { NormalSessionCodec.decodeToTabSessions(it, isAllowedUrl) }
-            ?: return@synchronized null
-
-        val withFavicons = decoded.tabs.map { tab ->
-            if (tab.isHomePage) tab else tab.copy(favicon = loadFaviconSync(tab.id))
+        val primaryReport = primaryJson?.let {
+            NormalSessionCodec.decodeToTabSessionsWithReport(it, isAllowedUrl, source = "file")
         }
-        decoded.copy(tabs = withFavicons)
+        if (primaryReport?.session != null) {
+            val withFavicons = primaryReport.session.tabs.map { tab ->
+                if (tab.isHomePage) tab else tab.copy(favicon = loadFaviconSync(tab.id))
+            }
+            return@synchronized primaryReport.copy(session = primaryReport.session.copy(tabs = withFavicons))
+        }
+
+        if (primaryReport?.failureReason != null && primaryJson.isNotBlank()) {
+            NovaDiagnostics.log(
+                category = DiagnosticCategory.SESSION,
+                severity = DiagnosticSeverity.WARNING,
+                title = "Primary session file decode fell back",
+                detail = "Reason=${primaryReport.failureReason}"
+            )
+        }
+
+        val backupJson = prefs.getString(KEY_SESSION_JSON_BACKUP, null)
+        val backupReport = backupJson?.let {
+            NormalSessionCodec.decodeToTabSessionsWithReport(it, isAllowedUrl, source = "prefs_backup")
+        }
+        if (backupReport?.session != null) {
+            val withFavicons = backupReport.session.tabs.map { tab ->
+                if (tab.isHomePage) tab else tab.copy(favicon = loadFaviconSync(tab.id))
+            }
+            return@synchronized backupReport.copy(session = backupReport.session.copy(tabs = withFavicons))
+        }
+
+        backupReport ?: primaryReport ?: SessionDecodeReport(session = null, failureReason = "no_file_or_backup")
     }
+
+    fun loadSessionSync(
+        isAllowedUrl: (String) -> Boolean = BrowserUrlUtils::isAllowedWebUrl
+    ): RestoredNormalSession? = loadSessionReportSync(isAllowedUrl).session
 
     fun clearSessionSync() = synchronized(ioLock) {
         runCatching {
@@ -402,7 +760,6 @@ class NormalTabSessionStore(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "nova_session_prefs"
-        private const val KEY_RESTORE_ENABLED = "restore_enabled"
         private const val KEY_SESSION_JSON_BACKUP = "session_json_backup"
         private const val SESSION_DIR_NAME = "nova_session"
         private const val SESSION_FILE_NAME = "normal_session.json"

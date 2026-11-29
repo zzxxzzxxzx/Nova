@@ -26,7 +26,8 @@ enum class DiagnosticCategory(val label: String) {
     GPU_RENDERING("GPU Rendering"),
     MEMORY_WARNING("Memory"),
     PRIVATE_LOCK("Private Lock"),
-    DATABASE("Database")
+    DATABASE("Database"),
+    SESSION("Tab Session")
 }
 
 enum class DiagnosticSeverity(val label: String) {
@@ -178,17 +179,31 @@ object NovaDiagnostics {
             title = safeTitle,
             detail = safeDetail
         )
-        _entries.update { current ->
-            (listOf(entry) + current).take(MAX_ENTRIES)
+        if (severity != DiagnosticSeverity.INFO || BuildConfig.DEBUG) {
+            _entries.update { current ->
+                (listOf(entry) + current).take(MAX_ENTRIES)
+            }
         }
         runCatching {
             when (severity) {
-                DiagnosticSeverity.INFO -> Log.i("$TAG/${category.name}", "$safeTitle — $safeDetail")
+                DiagnosticSeverity.INFO -> if (BuildConfig.DEBUG) {
+                    Log.i("$TAG/${category.name}", "$safeTitle — $safeDetail")
+                }
                 DiagnosticSeverity.WARNING -> Log.w("$TAG/${category.name}", "$safeTitle — $safeDetail", throwable)
                 DiagnosticSeverity.ERROR, DiagnosticSeverity.FATAL ->
                     Log.e("$TAG/${category.name}", "$safeTitle — $safeDetail", throwable)
             }
         }
+    }
+
+    fun logSessionDebug(title: String, detail: String) {
+        if (!BuildConfig.DEBUG) return
+        log(
+            category = DiagnosticCategory.SESSION,
+            severity = DiagnosticSeverity.INFO,
+            title = title,
+            detail = detail
+        )
     }
 
     /**

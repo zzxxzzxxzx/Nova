@@ -417,7 +417,7 @@ fun SettingsCategorySubpage(
                 HighlightableSettingItem(highlightedSettingKey == "restore_session") {
                     SettingsSwitchRow(
                         title = "Restore Previous Session",
-                        subtitle = "Reopen normal tabs after restarting NOVA",
+                        subtitle = "Automatically reload saved normal webpages on startup",
                         checked = settings.restorePreviousSession,
                         onCheckedChange = viewModel::updateRestoreSession
                     )

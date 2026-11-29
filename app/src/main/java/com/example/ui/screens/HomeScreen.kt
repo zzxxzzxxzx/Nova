@@ -295,13 +295,15 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(if (glass.compactMode) 18.dp else 24.dp))
 
-            val wallpaperTextShadow = if (glass.isDark) {
-                Shadow(
-                    color = Color(0xCC000000),
-                    offset = Offset(0f, 1.5f),
-                    blurRadius = 6f
-                )
-            } else null
+            val wallpaperTextShadow = remember(glass.isDark) {
+                if (glass.isDark) {
+                    Shadow(
+                        color = Color(0xCC000000),
+                        offset = Offset(0f, 1.5f),
+                        blurRadius = 6f
+                    )
+                } else null
+            }
 
             // Center Brand Section: NOVA Logo + Wordmark + Greeting
             NovaOrbLogo(size = if (glass.compactMode) 56.dp else 64.dp)
@@ -529,11 +531,13 @@ fun HomeScreen(
                         else -> 3
                     }
                     val tileHeight = if (isEditingFavorites) 108.dp else 92.dp
-                    val slots = buildList {
-                        favorites.forEachIndexed { idx, fav -> add(FavoriteGridSlot.Site(idx, fav)) }
-                        add(FavoriteGridSlot.AddTile)
+                    val rows = remember(favorites, columns) {
+                        val slots = buildList {
+                            favorites.forEachIndexed { idx, fav -> add(FavoriteGridSlot.Site(idx, fav)) }
+                            add(FavoriteGridSlot.AddTile)
+                        }
+                        slots.chunked(columns)
                     }
-                    val rows = slots.chunked(columns)
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),

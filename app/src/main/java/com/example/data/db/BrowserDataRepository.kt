@@ -1,5 +1,8 @@
 package com.example.data.db
 
+import com.example.diagnostics.DiagnosticCategory
+import com.example.diagnostics.DiagnosticSeverity
+import com.example.diagnostics.NovaDiagnostics
 import com.example.security.SitePermissionPolicyStore
 import kotlinx.coroutines.flow.Flow
 
@@ -216,4 +219,73 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
 
     override suspend fun deleteSitePermissionsForDomain(domain: String) =
         db.sitePermissionDao().deleteByDomain(domain.trim().lowercase())
+
+    // Durable Normal Tab Session Persistence (Authoritative Room Source of Truth)
+    suspend fun saveNormalSession(
+        tabs: List<TabSessionEntity>,
+        activeTabId: String,
+        savedAt: Long = System.currentTimeMillis()
+    ): Result<Int> = runCatching {
+        val sanitized = tabs
+            .filter { !it.isIncognito }
+            .mapIndexed { idx, row ->
+                row.copy(
+                    sortOrder = idx,
+                    isIncognito = false
+                )
+            }
+        require(sanitized.isNotEmpty()) { "Refusing to overwrite normal session with empty tab list" }
+        val resolvedActiveId = sanitized.firstOrNull { it.id == activeTabId }?.id ?: sanitized.first().id
+        val meta = TabSessionMetadataEntity(
+            sessionKey = "normal",
+            activeTabId = resolvedActiveId,
+            tabCount = sanitized.size,
+            savedAt = savedAt
+        )
+        db.tabSessionDao().replaceNormalSession(sanitized, meta)
+        NovaDiagnostics.logSessionDebug(
+            title = "Room session transaction committed",
+            detail = "Saved ${sanitized.size} normal tab(s), activeTabId=$resolvedActiveId"
+        )
+        sanitized.size
+    }.onFailure { err ->
+        NovaDiagnostics.log(
+            category = DiagnosticCategory.SESSION,
+            severity = DiagnosticSeverity.ERROR,
+            title = "Room session transaction failed",
+            detail = "Preserved previous valid session in database.",
+            throwable = err
+        )
+    }
+
+    suspend fun loadNormalSession(): Result<Pair<TabSessionMetadataEntity?, List<TabSessionEntity>>> = runCatching {
+        val meta = db.tabSessionDao().getNormalMetadata()
+        val tabs = db.tabSessionDao().getAllNormalTabs().filter { !it.isIncognito }
+        meta to tabs
+    }.onFailure { err ->
+        NovaDiagnostics.log(
+            category = DiagnosticCategory.SESSION,
+            severity = DiagnosticSeverity.ERROR,
+            title = "Room session load failed",
+            detail = "Falling back to secondary session store if available.",
+            throwable = err
+        )
+    }
+
+    suspend fun clearNormalSession(): Result<Unit> = runCatching {
+        db.tabSessionDao().clearNormalSession()
+        NovaDiagnostics.logSessionDebug(
+            title = "Room normal session cleared",
+            detail = "Cleared tab_sessions and metadata per user/setting action."
+        )
+    }.onFailure { err ->
+        NovaDiagnostics.log(
+            category = DiagnosticCategory.SESSION,
+            severity = DiagnosticSeverity.ERROR,
+            title = "Room session clear failed",
+            detail = "Could not clear tab_sessions.",
+            throwable = err
+        )
+    }
 }
+

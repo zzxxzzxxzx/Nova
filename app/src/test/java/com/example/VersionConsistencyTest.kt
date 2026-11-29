@@ -7,7 +7,7 @@ class VersionConsistencyTest {
 
     @Test
     fun `build config reflects bumped application version`() {
-        assertEquals(11, BuildConfig.VERSION_CODE)
-        assertEquals("2.3.6", BuildConfig.VERSION_NAME)
+        assertEquals(14, BuildConfig.VERSION_CODE)
+        assertEquals("2.3.9", BuildConfig.VERSION_NAME)
     }
 }

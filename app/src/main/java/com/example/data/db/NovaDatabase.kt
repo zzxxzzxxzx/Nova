@@ -23,9 +23,11 @@ import kotlinx.coroutines.launch
         ReadingListEntity::class,
         WebNoteEntity::class,
         WorkspaceEntity::class,
-        SitePermissionEntity::class
+        SitePermissionEntity::class,
+        TabSessionEntity::class,
+        TabSessionMetadataEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -38,6 +40,7 @@ abstract class NovaDatabase : RoomDatabase() {
     abstract fun webNoteDao(): WebNoteDao
     abstract fun workspaceDao(): WorkspaceDao
     abstract fun sitePermissionDao(): SitePermissionDao
+    abstract fun tabSessionDao(): TabSessionDao
 
     companion object {
         @Volatile
@@ -66,6 +69,14 @@ abstract class NovaDatabase : RoomDatabase() {
                 runLoggedMigration(3, 4) {
                     reconcileDownloadsTable(db)
                     ensureAuxiliaryTables(db)
+                }
+            }
+        }
+
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runLoggedMigration(4, 5) {
+                    ensureTabSessionTables(db)
                 }
             }
         }
@@ -142,6 +153,33 @@ abstract class NovaDatabase : RoomDatabase() {
 
         internal const val SQL_CREATE_SITE_PERMISSIONS_INDEX =
             "CREATE INDEX IF NOT EXISTS index_site_permissions_domain ON site_permissions(domain)"
+
+        internal const val SQL_CREATE_TAB_SESSIONS = """
+            CREATE TABLE IF NOT EXISTS tab_sessions (
+                id TEXT NOT NULL PRIMARY KEY,
+                sortOrder INTEGER NOT NULL,
+                url TEXT NOT NULL,
+                title TEXT NOT NULL,
+                isHomePage INTEGER NOT NULL,
+                isDesktopMode INTEGER NOT NULL,
+                topicGroup TEXT,
+                isIncognito INTEGER NOT NULL,
+                lastActiveAt INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL
+            )
+        """
+
+        internal const val SQL_CREATE_TAB_SESSIONS_INDEX =
+            "CREATE INDEX IF NOT EXISTS index_tab_sessions_sortOrder ON tab_sessions(sortOrder)"
+
+        internal const val SQL_CREATE_TAB_SESSION_METADATA = """
+            CREATE TABLE IF NOT EXISTS tab_session_metadata (
+                sessionKey TEXT NOT NULL PRIMARY KEY,
+                activeTabId TEXT NOT NULL,
+                tabCount INTEGER NOT NULL,
+                savedAt INTEGER NOT NULL
+            )
+        """
 
         private data class ExpectedColumnSpec(
             val type: String,
@@ -283,6 +321,12 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        private fun ensureTabSessionTables(db: SupportSQLiteDatabase) {
+            db.execSQL(SQL_CREATE_TAB_SESSIONS)
+            db.execSQL(SQL_CREATE_TAB_SESSIONS_INDEX)
+            db.execSQL(SQL_CREATE_TAB_SESSION_METADATA)
+        }
+
         private fun hasExactDownloadsSchema(db: SupportSQLiteDatabase): Boolean {
             val found = HashSet<String>()
             db.query("PRAGMA table_info(downloads)").use { cursor ->
@@ -359,7 +403,7 @@ abstract class NovaDatabase : RoomDatabase() {
                 NovaDatabase::class.java,
                 "nova_browser.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

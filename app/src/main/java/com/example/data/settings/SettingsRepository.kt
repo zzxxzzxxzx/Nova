@@ -379,6 +379,31 @@ class SettingsRepository(private val context: Context) {
         it[Keys.DOWNLOAD_FOLDER_LABEL] = folderLabel.ifBlank { "Downloads (Public)" }
     }
 
+    suspend fun recordSecurityStatsBatch(
+        adsDelta: Long = 0L,
+        trackersDelta: Long = 0L,
+        subresourcesDelta: Long = 0L,
+        lastSecurityCheckTimestamp: Long? = null
+    ) {
+        if (adsDelta <= 0L && trackersDelta <= 0L && subresourcesDelta <= 0L && lastSecurityCheckTimestamp == null) {
+            return
+        }
+        edit { prefs ->
+            if (adsDelta > 0L) {
+                prefs[Keys.TOTAL_ADS_BLOCKED] = (prefs[Keys.TOTAL_ADS_BLOCKED] ?: 0L) + adsDelta
+            }
+            if (trackersDelta > 0L) {
+                prefs[Keys.TOTAL_TRACKERS_BLOCKED] = (prefs[Keys.TOTAL_TRACKERS_BLOCKED] ?: 0L) + trackersDelta
+            }
+            if (subresourcesDelta > 0L) {
+                prefs[Keys.TOTAL_BLOCKED_SUBRESOURCES] = (prefs[Keys.TOTAL_BLOCKED_SUBRESOURCES] ?: 0L) + subresourcesDelta
+            }
+            if (lastSecurityCheckTimestamp != null) {
+                prefs[Keys.LAST_SECURITY_CHECK] = lastSecurityCheckTimestamp
+            }
+        }
+    }
+
     suspend fun incrementAdsBlocked(delta: Long = 1L) {
         edit { it[Keys.TOTAL_ADS_BLOCKED] = (it[Keys.TOTAL_ADS_BLOCKED] ?: 0L) + delta }
     }

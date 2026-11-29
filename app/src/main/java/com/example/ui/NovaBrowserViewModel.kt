@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Activity
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -14,12 +15,18 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.example.browser.BrowserUrlUtils
 import com.example.browser.BrowsingSessionMode
+import com.example.browser.NormalSessionBackend
 import com.example.browser.NormalSessionCodec
+import com.example.browser.NormalSessionPersistenceController
+import com.example.browser.NormalSessionReconciler
 import com.example.browser.NormalTabSessionStore
 import com.example.browser.OmniboxSuggestion
 import com.example.browser.PageIntelligenceExtractor
+import com.example.browser.PersistedTabRecord
 import com.example.browser.RestoredNormalSession
 import com.example.browser.SearchSuggestionsClient
+import com.example.browser.SessionDecodeReport
+import com.example.browser.SessionRestorationState
 import com.example.browser.TabSession
 import com.example.browser.TabSessionCoordinator
 import com.example.browser.TabSessionsSnapshot
@@ -35,6 +42,7 @@ import com.example.data.db.FavoriteEntity
 import com.example.data.db.HistoryEntity
 import com.example.data.db.NovaDatabase
 import com.example.data.db.ReadingListEntity
+import com.example.data.db.TabSessionEntity
 import com.example.data.db.WebNoteEntity
 import com.example.data.db.WorkspaceEntity
 import com.example.data.settings.AddressBarPosition
@@ -76,8 +84,10 @@ import com.example.ui.wallpaper.CustomWallpaperStorage
 import com.example.voice.NovaTtsController
 import com.example.voice.VoiceAction
 import com.example.voice.VoiceCommandProcessor
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -97,6 +107,9 @@ import com.example.security.PrivacyUrlCleaner
 import com.example.security.SitePermissionManager
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.Flow
 
 class NovaBrowserViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -115,6 +128,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     val bookmarks: StateFlow<List<BookmarkEntity>> = dataRepository.bookmarks
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun observeIsBookmarked(url: String): Flow<Boolean> =
+        dataRepository.observeIsBookmarked(url)
 
     val history: StateFlow<List<HistoryEntity>> = dataRepository.history
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -184,7 +200,6 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     private var suggestionJob: Job? = null
     private var normalUndoTabTimerJob: Job? = null
     private var privateUndoTabTimerJob: Job? = null
-    private var sessionPersistDebounceJob: Job? = null
     private var externalIntentLauncher: ((Intent) -> Unit)? = null
     private var fileChooserLauncher: ((acceptTypes: Array<String>, allowMultiple: Boolean) -> Unit)? = null
     private var osPermissionLauncher: ((permission: String) -> Unit)? = null
@@ -195,17 +210,83 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     private var ttsController: NovaTtsController? = null
     private val navSeqByTab = ConcurrentHashMap<String, Long>()
     private val userDismissedMediaByTab = ConcurrentHashMap<String, Boolean>()
-    private val normalSessionStore = NormalTabSessionStore(application)
+    private val pendingAdsDelta = AtomicLong(0L)
+    private val pendingTrackersDelta = AtomicLong(0L)
+    private val pendingSubresourcesDelta = AtomicLong(0L)
+    private val pendingTabBlockedCounts = ConcurrentHashMap<String, Pair<AtomicInteger, AtomicInteger>>()
     @Volatile
-    private var hasCompletedInitialSessionRestore = false
+    private var pendingSecurityCheckTimestamp: Long? = null
+    @Volatile
+    private var lastPersistedSecurityCheckTimestamp: Long = 0L
+    private var statsFlushJob: Job? = null
+    private val normalSessionStore = NormalTabSessionStore(application)
+    private val sessionPersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val normalSessionBackend = object : NormalSessionBackend {
+        override suspend fun saveToRoom(
+            tabs: List<TabSession>,
+            activeTabId: String,
+            savedAt: Long
+        ): Result<Int> {
+            val entities = tabs
+                .filter { !it.isIncognito }
+                .mapIndexed { idx, tab ->
+                    val cleanUrl = if (tab.isHomePage) "" else tab.url.trim()
+                    TabSessionEntity(
+                        id = tab.id,
+                        sortOrder = idx,
+                        url = cleanUrl,
+                        title = tab.title.ifBlank { if (tab.isHomePage) "New Tab" else cleanUrl },
+                        isHomePage = tab.isHomePage || cleanUrl.isBlank(),
+                        isDesktopMode = tab.isDesktopMode,
+                        topicGroup = tab.topicGroup,
+                        isIncognito = false,
+                        lastActiveAt = tab.lastActiveAt,
+                        updatedAt = tab.updatedAt
+                    )
+                }
+            return dataRepository.saveNormalSession(entities, activeTabId, savedAt)
+        }
+
+        override fun saveToFastBackupSync(
+            tabs: List<TabSession>,
+            activeTabId: String,
+            savedAt: Long
+        ): Boolean = normalSessionStore.saveSessionSync(tabs, activeTabId, savedAt)
+
+        override suspend fun clearRoom(): Result<Unit> = dataRepository.clearNormalSession()
+
+        override fun clearFastBackupSync() {
+            normalSessionStore.clearSessionSync()
+        }
+    }
+    private val sessionPersistenceController = NormalSessionPersistenceController(
+        backend = normalSessionBackend,
+        scope = sessionPersistenceScope,
+        logInfo = NovaDiagnostics::logSessionDebug,
+        logError = { title, detail, err ->
+            NovaDiagnostics.log(
+                category = DiagnosticCategory.SESSION,
+                severity = DiagnosticSeverity.ERROR,
+                title = title,
+                detail = detail,
+                throwable = err
+            )
+        }
+    )
+    private val pendingExternalViewUrls = mutableListOf<String>()
     @Volatile
     private var hasUserMutatedNormalSession = false
 
     private val webCallbacks: WebViewEventCallbacks = object : WebViewEventCallbacks {
         override fun onPageStarted(tabId: String, url: String) {
+            val existing = sessionCoordinator.findTab(tabId)
+            if ((url.isBlank() || url.equals("about:blank", ignoreCase = true)) &&
+                existing != null && !existing.isHomePage && existing.url.isNotBlank()
+            ) {
+                return
+            }
             userDismissedMediaByTab.remove(tabId)
             val reset = MediaPlaybackPolicy.applyLifecycleReset(MediaTransitionEvent.PAGE_STARTED)
-            val tab = sessionCoordinator.findTab(tabId)
             updateTab(tabId) {
                 it.copy(
                     isHomePage = false,
@@ -232,14 +313,22 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             if (tabId == _activeTabId.value) {
                 _uiState.update { it.copy(omniboxQuery = url) }
             }
-            if (tab != null && !tab.isIncognito && !url.startsWith("about:")) {
+            if (existing != null && !existing.isIncognito && !url.startsWith("about:") &&
+                sessionPersistenceController.restorationState == SessionRestorationState.COMPLETED
+            ) {
                 hasUserMutatedNormalSession = true
-                scheduleDebouncedSessionPersist()
+                scheduleDebouncedSessionPersist("page_started")
             }
         }
 
         override fun onPageFinished(tabId: String, url: String, title: String) {
             val tab = sessionCoordinator.findTab(tabId)
+            if ((url.isBlank() || url.equals("about:blank", ignoreCase = true)) &&
+                tab != null && !tab.isHomePage && tab.url.isNotBlank()
+            ) {
+                updateTab(tabId) { it.copy(isLoading = false, progress = 100) }
+                return
+            }
             val resolvedTitle = title.ifBlank { BrowserUrlUtils.extractDisplayHost(url) }
             val snap = sessionCoordinator.currentSnapshot()
             val groupingForTabSession = if (tab?.isIncognito == true) {
@@ -247,6 +336,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             } else {
                 snap.normal.isTopicGroupingActive
             }
+            val (bufferedAds, bufferedTrackers) = consumeBufferedTabBlocks(tabId)
             updateTab(tabId) {
                 it.copy(
                     url = url,
@@ -254,6 +344,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     isLoading = false,
                     progress = 100,
                     isSecureHttps = url.startsWith("https://", ignoreCase = true),
+                    adsBlocked = it.adsBlocked + bufferedAds,
+                    trackersBlocked = it.trackersBlocked + bufferedTrackers,
                     thumbnail = webViewPool.captureThumbnail(tabId) ?: it.thumbnail,
                     topicGroup = if (groupingForTabSession) {
                         TopicClassifier.inferTopic(resolvedTitle, url)
@@ -261,11 +353,14 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     updatedAt = System.currentTimeMillis()
                 )
             }
+            flushSecurityStatsAsync()
             if (tab != null && !tab.isIncognito && !url.startsWith("about:")) {
-                hasUserMutatedNormalSession = true
+                if (sessionPersistenceController.restorationState == SessionRestorationState.COMPLETED) {
+                    hasUserMutatedNormalSession = true
+                    persistNormalSessionNow("page_finished")
+                }
                 viewModelScope.launch {
-                    dataRepository.recordHistory(resolvedTitle, url)
-                    persistSessionIfEnabled()
+                    runCatching { dataRepository.recordHistory(resolvedTitle, url) }
                 }
             }
         }
@@ -277,8 +372,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         override fun onTitleReceived(tabId: String, title: String) {
             val tab = sessionCoordinator.findTab(tabId)
             updateTab(tabId) { it.copy(title = title) }
-            if (tab != null && !tab.isIncognito && !tab.isHomePage) {
-                scheduleDebouncedSessionPersist()
+            if (tab != null && !tab.isIncognito && !tab.isHomePage &&
+                sessionPersistenceController.restorationState == SessionRestorationState.COMPLETED
+            ) {
+                scheduleDebouncedSessionPersist("title_received")
             }
         }
 
@@ -287,7 +384,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 val tab = sessionCoordinator.findTab(tabId)
                 updateTab(tabId) { it.copy(favicon = icon) }
                 if (tab != null && !tab.isIncognito) {
-                    viewModelScope.launch(Dispatchers.IO) {
+                    sessionPersistenceScope.launch {
                         normalSessionStore.saveFaviconSync(tabId, icon)
                     }
                 }
@@ -299,19 +396,20 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         override fun onResourceBlocked(tabId: String, category: BlockCategory) {
-            updateTab(tabId) {
-                when (category) {
-                    BlockCategory.TRACKER -> it.copy(trackersBlocked = it.trackersBlocked + 1)
-                    BlockCategory.AD, BlockCategory.CUSTOM -> it.copy(adsBlocked = it.adsBlocked + 1)
-                    BlockCategory.NONE -> it
+            val counts = pendingTabBlockedCounts.getOrPut(tabId) { AtomicInteger(0) to AtomicInteger(0) }
+            when (category) {
+                BlockCategory.TRACKER -> {
+                    counts.second.incrementAndGet()
+                    pendingTrackersDelta.incrementAndGet()
                 }
+                BlockCategory.AD, BlockCategory.CUSTOM -> {
+                    counts.first.incrementAndGet()
+                    pendingAdsDelta.incrementAndGet()
+                }
+                BlockCategory.NONE -> Unit
             }
-            viewModelScope.launch {
-                when (category) {
-                    BlockCategory.TRACKER -> settingsRepository.incrementTrackersBlocked()
-                    BlockCategory.AD, BlockCategory.CUSTOM -> settingsRepository.incrementAdsBlocked()
-                    BlockCategory.NONE -> Unit
-                }
+            if (category != BlockCategory.NONE) {
+                scheduleCoalescedStatsFlush()
             }
         }
 
@@ -369,9 +467,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 isSubresource = true,
                 reason = reason
             )
-            viewModelScope.launch {
-                settingsRepository.incrementBlockedSubresources()
-            }
+            pendingSubresourcesDelta.incrementAndGet()
+            scheduleCoalescedStatsFlush()
         }
 
         override fun onHttpWarningRequired(tabId: String, url: String) {
@@ -618,22 +715,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     val webViewPool: WebViewPoolManager = WebViewPoolManager(application, adBlockerEngine, webCallbacks, safeBrowsingChecker)
 
     init {
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
-            runCatching { WebViewCompat.startSafeBrowsing(application) {} }
-        }
-
-        // Purge any stale incognito WebView profile remnants after a process kill
-        runCatching { webViewPool.wipeIncognitoSessionData() }
-
-        // Synchronously restore normal tabs before any user action or external VIEW intent runs
-        if (normalSessionStore.isRestoreEnabledSync()) {
-            val restored = normalSessionStore.loadSessionSync(BrowserUrlUtils::isAllowedWebUrl)
-            if (restored != null && restored.tabs.isNotEmpty()) {
-                applyRestoredNormalSession(restored, switchToNormalMode = true)
-                hasCompletedInitialSessionRestore = true
-                normalSessionStore.pruneOrphanedArtifacts(restored.tabs.mapTo(HashSet()) { it.id })
-            }
-        }
+        sessionPersistenceController.markRestoring()
 
         viewModelScope.launch {
             sitePermissionManager.pendingPrompt.collect { prompt ->
@@ -653,11 +735,43 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
+        runStartupSessionRestore()
+
+        // Defer non-critical WebView SafeBrowsing & stale incognito profile cleanup until after cold-start frame/restore
         viewModelScope.launch {
+            delay(250)
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
+                runCatching { WebViewCompat.startSafeBrowsing(application) {} }
+            }
+            if (sessionCoordinator.privateTabs().isEmpty()) {
+                runCatching { webViewPool.wipeIncognitoSessionData() }
+            }
+        }
+    }
+
+    /**
+     * Deterministic 8-step startup restoration sequence:
+     * 1. Initialize persistent storage & read authoritative settings
+     * 2. Load saved session metadata from Room (with file/legacy recovery)
+     * 3. Validate & sanitize loaded tab records
+     * 4. Reconstruct ordered tab list, active tab index, and favicons
+     * 5. Populate coordinator & ViewModel state flows before marking RESTORING -> COMPLETED
+     * 6. Sync UI state flows
+     * 7. Apply Restore Pages preference (ON: restore active tab eagerly; OFF: keep restored web tabs deferred/unloaded)
+     * 8. Keep background tabs suspended until selected
+     */
+    private fun runStartupSessionRestore() {
+        viewModelScope.launch {
+            NovaDiagnostics.logSessionDebug(
+                title = "Session restoration started",
+                detail = "Reading settings and durable storage before restoring tabs."
+            )
+
+            // Step 1: Initialize settings and storage cleanly before touching WebViews
             val initialSettings = runCatching { settingsRepository.settingsFlow.first() }
                 .onFailure { err ->
                     NovaDiagnostics.log(
-                        category = DiagnosticCategory.FATAL_EXCEPTION,
+                        category = DiagnosticCategory.SESSION,
                         severity = DiagnosticSeverity.WARNING,
                         title = "Initial settings read recovered with defaults",
                         detail = "Using default BrowserSettings after startup read failure.",
@@ -665,32 +779,141 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }
                 .getOrDefault(BrowserSettings())
+
+            webViewPool.updateSettings(initialSettings)
             _uiState.update {
                 it.copy(
                     isAppLocked = initialSettings.appLockEnabled,
                     isPrivateSessionUnlocked = !initialSettings.privateTabLockEnabled
                 )
             }
-            normalSessionStore.setRestoreEnabledSync(initialSettings.restorePreviousSession)
-            if (!initialSettings.restorePreviousSession) {
-                if (hasCompletedInitialSessionRestore && !hasUserMutatedNormalSession) {
-                    val fresh = TabSession(isIncognito = false)
-                    val (evicted, snap) = sessionCoordinator.replaceNormalSessionTabs(
-                        restoredTabs = listOf(fresh),
-                        activeIndex = 0,
-                        switchToNormalMode = true
+
+            // Step 2 & 3 & 4: Always load and validate normal session metadata from Room + secondary stores on IO
+            val reconciled = withContext(Dispatchers.IO) {
+                val roomLoadResult = dataRepository.loadNormalSession()
+                val roomReport = roomLoadResult.fold(
+                    onSuccess = { (meta, entities) ->
+                        if (entities.isEmpty()) {
+                            SessionDecodeReport(session = null, failureReason = "empty_room_table")
+                        } else {
+                            val records = entities.map { entity ->
+                                PersistedTabRecord(
+                                    id = entity.id,
+                                    url = entity.url,
+                                    title = entity.title,
+                                    isHomePage = entity.isHomePage,
+                                    isDesktopMode = entity.isDesktopMode,
+                                    lastActiveAt = entity.lastActiveAt,
+                                    updatedAt = entity.updatedAt,
+                                    topicGroup = entity.topicGroup,
+                                    isIncognito = entity.isIncognito
+                                )
+                            }
+                            NormalSessionCodec.validateRecords(
+                                records = records,
+                                activeTabId = meta?.activeTabId,
+                                activeIndexHint = 0,
+                                savedAt = meta?.savedAt ?: 0L,
+                                source = "room",
+                                isAllowedUrl = BrowserUrlUtils::isAllowedWebUrl
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        SessionDecodeReport(
+                            session = null,
+                            failureReason = "room_error:${err.javaClass.simpleName}"
+                        )
+                    }
+                )
+
+                val fileReport = normalSessionStore.loadSessionReportSync(BrowserUrlUtils::isAllowedWebUrl)
+                val legacyReport = if (initialSettings.savedSessionJson.isNotBlank()) {
+                    NormalSessionCodec.decodeToTabSessionsWithReport(
+                        rawJson = initialSettings.savedSessionJson,
+                        isAllowedUrl = BrowserUrlUtils::isAllowedWebUrl,
+                        source = "legacy_datastore"
                     )
-                    evicted.forEach { webViewPool.destroyTab(it.id, false, snap.privateSession.tabs.size) }
-                    syncFlowsFromCoordinator(snap)
-                    _uiState.update { it.copy(omniboxQuery = "") }
+                } else {
+                    null
                 }
-            } else if (!hasCompletedInitialSessionRestore &&
-                !hasUserMutatedNormalSession &&
-                initialSettings.savedSessionJson.isNotBlank()
-            ) {
-                // Upgrade fallback from legacy DataStore-only session JSON
-                restoreSavedTabs(initialSettings.savedSessionJson)
+
+                val selection = NormalSessionReconciler.selectBestSession(
+                    roomReport = roomReport,
+                    fileReport = fileReport,
+                    legacyReport = legacyReport
+                )
+
+                val sessionWithFavicons = selection.session?.let { s ->
+                    val hydrated = s.tabs.map { tab ->
+                        if (tab.isHomePage || tab.favicon != null) tab
+                        else tab.copy(favicon = normalSessionStore.loadFaviconSync(tab.id))
+                    }
+                    s.copy(tabs = hydrated)
+                }
+                selection.copy(session = sessionWithFavicons)
             }
+
+            // Step 5 & 6 & 7 & 8: Populate coordinator/UI flows & restore active tab on Main
+            val restoredSession = reconciled.session
+            if (restoredSession != null && restoredSession.tabs.isNotEmpty()) {
+                val activeRestoredId = restoredSession.tabs[restoredSession.activeIndex].id
+                val existingNormal = sessionCoordinator.normalTabs()
+                val finalSession = if (hasUserMutatedNormalSession && existingNormal.isNotEmpty()) {
+                    // Preserve any user-initiated tab added during the brief startup IO window
+                    val restoredIds = restoredSession.tabs.mapTo(HashSet()) { it.id }
+                    val extraTabs = existingNormal.filter { it.id !in restoredIds && (!it.isHomePage || it.url.isNotBlank()) }
+                    if (extraTabs.isNotEmpty()) {
+                        val merged = restoredSession.tabs + extraTabs.map { it.copy(isIncognito = false, isSuspended = true) }
+                        restoredSession.copy(tabs = merged)
+                    } else {
+                        restoredSession
+                    }
+                } else {
+                    restoredSession
+                }
+
+                val restorePages = initialSettings.restorePreviousSession
+                applyRestoredNormalSession(
+                    restored = finalSession,
+                    switchToNormalMode = true,
+                    restorePages = restorePages
+                )
+                normalSessionStore.pruneOrphanedArtifacts(finalSession.tabs.mapTo(HashSet()) { it.id })
+                sessionPersistenceController.markRestorationCompleted()
+
+                NovaDiagnostics.logSessionDebug(
+                    title = "Session restoration completed",
+                    detail = "restoredCount=${finalSession.tabs.size}, activeTabId=$activeRestoredId, restorePages=$restorePages, source=${finalSession.source}, reason=${reconciled.summaryReason}"
+                )
+
+                if (reconciled.needsRoomBackfill || hasUserMutatedNormalSession) {
+                    val activeNow = sessionCoordinator.currentSnapshot().normal.activeTabId
+                    sessionPersistenceController.saveImmediate(
+                        tabs = sessionCoordinator.normalTabs(),
+                        activeTabId = activeNow,
+                        reason = "startup_reconcile"
+                    )
+                }
+            } else {
+                sessionPersistenceController.markRestorationCompleted()
+                NovaDiagnostics.logSessionDebug(
+                    title = "Session restoration fallback",
+                    detail = reconciled.summaryReason
+                )
+            }
+
+            replayPendingExternalViewUrls()
+        }
+    }
+
+    private fun replayPendingExternalViewUrls() {
+        val pending = synchronized(pendingExternalViewUrls) {
+            if (pendingExternalViewUrls.isEmpty()) emptyList()
+            else pendingExternalViewUrls.toList().also { pendingExternalViewUrls.clear() }
+        }
+        pending.forEach { url ->
+            createNewTab(isIncognito = false, initialUrl = url, switchToTab = true)
         }
     }
 
@@ -1044,7 +1267,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun loadUrlInTab(tabId: String, rawUrl: String) {
+    fun loadUrlInTab(tabId: String, rawUrl: String, isStartupRestore: Boolean = false) {
         val trimmed = rawUrl.trim()
         val url = if (settings.value.trackerProtectionEnabled) {
             PrivacyUrlCleaner.cleanUrl(trimmed)
@@ -1098,59 +1321,88 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 lastActiveAt = System.currentTimeMillis()
             )
         }
-        if (targetTab != null && !targetTab.isIncognito) {
+        if (!isStartupRestore && targetTab != null && !targetTab.isIncognito) {
             hasUserMutatedNormalSession = true
-            scheduleDebouncedSessionPersist()
+            scheduleDebouncedSessionPersist("load_url")
         }
         stopMediaServiceIfNothingPlaying()
+
+        val currentSettingsSnapshot = settings.value
+        val fastResult = safeBrowsingChecker.checkLocalFast(
+            url = url,
+            safeBrowsingEnabled = currentSettingsSnapshot.safeBrowsingEnabled,
+            httpsOnlyWarning = currentSettingsSnapshot.httpsOnlyWarning,
+            isMainFrame = true
+        )
+        if (fastResult != null) {
+            applySafeBrowsingResultAndProceed(tabId, url, navToken, fastResult, currentSettingsSnapshot)
+            return
+        }
 
         viewModelScope.launch {
             val result = safeBrowsingChecker.checkUrl(url, settings.value.safeBrowsingEnabled, isMainFrame = true)
             if (navSeqByTab[tabId] != navToken) return@launch
             if (sessionCoordinator.findTab(tabId) == null) return@launch
-            settingsRepository.updateLastSecurityCheck(result.checkedAtMillis)
+            applySafeBrowsingResultAndProceed(tabId, url, navToken, result, settings.value)
+        }
+    }
+
+    private fun applySafeBrowsingResultAndProceed(
+        tabId: String,
+        url: String,
+        navToken: Long,
+        result: com.example.security.SafeBrowsingResult,
+        currentSettings: BrowserSettings
+    ) {
+        if (navSeqByTab[tabId] != navToken) return
+        val tab = sessionCoordinator.findTab(tabId) ?: return
+
+        if (result.checkedAtMillis - lastPersistedSecurityCheckTimestamp >= 30_000L) {
+            pendingSecurityCheckTimestamp = result.checkedAtMillis
+            scheduleCoalescedStatsFlush()
+        }
+
+        updateTab(tabId) {
+            it.copy(
+                securityCheckStatus = result.status,
+                detectionSource = result.source,
+                securityReason = result.reason,
+                securityRiskLevel = result.riskLevel,
+                isIdn = result.isIdn,
+                decodedUnicodeHost = result.decodedUnicodeHost
+            )
+        }
+
+        if (result.status == SecurityCheckStatus.WARNING_MALICIOUS) {
+            if (result.riskLevel == SecurityRiskLevel.DANGEROUS) {
+                viewModelScope.launch { settingsRepository.incrementDangerousUrlsBlocked() }
+            }
+            recordSecurityEvent(
+                url = url,
+                riskLevel = result.riskLevel,
+                isSubresource = false,
+                reason = result.reason ?: "Deceptive or malicious website blocked"
+            )
             updateTab(tabId) {
                 it.copy(
-                    securityCheckStatus = result.status,
-                    detectionSource = result.source,
-                    securityReason = result.reason,
-                    securityRiskLevel = result.riskLevel,
-                    isIdn = result.isIdn,
-                    decodedUnicodeHost = result.decodedUnicodeHost
+                    isLoading = false,
+                    pendingSafeBrowsingUrl = url,
+                    pendingSafeBrowsingReason = result.reason,
+                    pendingRiskLevel = result.riskLevel,
+                    pendingDecodedHost = result.decodedUnicodeHost,
+                    pendingOriginalHost = result.originalHost
                 )
             }
-            if (result.status == SecurityCheckStatus.WARNING_MALICIOUS) {
-                if (result.riskLevel == SecurityRiskLevel.DANGEROUS) {
-                    settingsRepository.incrementDangerousUrlsBlocked()
-                }
-                recordSecurityEvent(
-                    url = url,
-                    riskLevel = result.riskLevel,
-                    isSubresource = false,
-                    reason = result.reason ?: "Deceptive or malicious website blocked"
-                )
-                updateTab(tabId) {
-                    it.copy(
-                        isLoading = false,
-                        pendingSafeBrowsingUrl = url,
-                        pendingSafeBrowsingReason = result.reason,
-                        pendingRiskLevel = result.riskLevel,
-                        pendingDecodedHost = result.decodedUnicodeHost,
-                        pendingOriginalHost = result.originalHost
-                    )
-                }
-                return@launch
-            }
-            if (result.status == SecurityCheckStatus.WARNING_INSECURE_HTTP && settings.value.httpsOnlyWarning) {
-                updateTab(tabId) { it.copy(isLoading = false, pendingHttpUrl = url) }
-                return@launch
-            }
-
-            if (navSeqByTab[tabId] != navToken) return@launch
-            val tab = sessionCoordinator.findTab(tabId) ?: return@launch
-            webViewPool.safeLoadUrl(tabId, url, tab.isIncognito, tab.isDesktopMode)
-            maybeAutoSuspendInactiveTabs(tab.isIncognito, tabId)
+            return
         }
+
+        if (result.status == SecurityCheckStatus.WARNING_INSECURE_HTTP && currentSettings.httpsOnlyWarning) {
+            updateTab(tabId) { it.copy(isLoading = false, pendingHttpUrl = url) }
+            return
+        }
+
+        webViewPool.safeLoadUrl(tabId, url, tab.isIncognito, tab.isDesktopMode)
+        maybeAutoSuspendInactiveTabs(tab.isIncognito, tabId)
     }
 
     fun cancelUnsafeNavigation(tabId: String) {
@@ -1274,7 +1526,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         if (!tab.isIncognito) {
             hasUserMutatedNormalSession = true
             normalSessionStore.deleteTabArtifacts(tab.id)
-            viewModelScope.launch { persistSessionIfEnabled() }
+            persistNormalSessionNow("go_home")
         }
     }
 
@@ -1327,7 +1579,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         maybeAutoSuspendInactiveTabs(isIncognito, protectedSessionTabId)
         if (!isIncognito) {
             hasUserMutatedNormalSession = true
-            viewModelScope.launch { persistSessionIfEnabled() }
+            persistNormalSessionNow("create_tab")
         }
     }
 
@@ -1348,7 +1600,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (target.isSuspended && !target.isHomePage && target.url.isNotBlank()) {
             updateTab(tabId) { it.copy(isSuspended = false) }
-            restoreTabStateOrLoad(target)
+            restoreTabStateOrLoad(target, isStartupRestore = true)
         }
         webViewPool.pauseInactiveTabs(tabId, settings.value.backgroundMediaPlayback)
         navigationHistory.resetToBrowser()
@@ -1365,7 +1617,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (!target.isIncognito) {
             hasUserMutatedNormalSession = true
-            viewModelScope.launch { persistSessionIfEnabled() }
+            persistNormalSessionNow("switch_tab")
         }
     }
 
@@ -1427,7 +1679,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 _uiState.update { it.copy(omniboxQuery = nextActive.url) }
                 if (nextActive.isSuspended && !nextActive.isHomePage && nextActive.url.isNotBlank()) {
                     updateTab(nextActive.id) { it.copy(isSuspended = false) }
-                    restoreTabStateOrLoad(nextActive)
+                    restoreTabStateOrLoad(nextActive, isStartupRestore = true)
                 }
                 webViewPool.pauseInactiveTabs(nextActive.id, settings.value.backgroundMediaPlayback)
             } else {
@@ -1440,7 +1692,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     finalizePendingClosedTab(forIncognito = false)
                 }
             }
-            viewModelScope.launch { persistSessionIfEnabled() }
+            persistNormalSessionNow("close_tab")
         } else {
             val snap = outcome.snapshot
             if (outcome.sessionBecameEmpty) {
@@ -1519,11 +1771,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         if (!restored.isHomePage && restored.url.isNotBlank() &&
             webViewPool.getExistingWebView(restored.id, restored.isIncognito) == null
         ) {
-            restoreTabStateOrLoad(restored)
+            restoreTabStateOrLoad(restored, isStartupRestore = true)
         }
         webViewPool.pauseInactiveTabs(restored.id, settings.value.backgroundMediaPlayback)
         if (!targetIncognito) {
-            viewModelScope.launch { persistSessionIfEnabled() }
+            hasUserMutatedNormalSession = true
+            persistNormalSessionNow("undo_close_tab")
         }
     }
 
@@ -1581,7 +1834,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             webViewPool.pauseInactiveTabs(outcome.snapshot.activeTabId, settings.value.backgroundMediaPlayback)
-            viewModelScope.launch { persistSessionIfEnabled() }
+            persistNormalSessionNow("close_all_tabs")
         } else {
             relockPrivateSessionIfEnabled()
             if (outcome.snapshot.activeMode == BrowsingSessionMode.PRIVATE &&
@@ -1640,7 +1893,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (keepTab != null && keepTab.isSuspended && !keepTab.isHomePage && keepTab.url.isNotBlank()) {
             updateTab(keepTab.id) { it.copy(isSuspended = false) }
-            restoreTabStateOrLoad(keepTab)
+            restoreTabStateOrLoad(keepTab, isStartupRestore = true)
         }
         if (outcome.activeWasClosed && keepTab != null) {
             _uiState.update { it.copy(omniboxQuery = keepTab.url) }
@@ -1654,7 +1907,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             settings.value.backgroundMediaPlayback
         )
         if (!closedIsIncognito) {
-            viewModelScope.launch { persistSessionIfEnabled() }
+            persistNormalSessionNow("close_other_tabs")
         }
         stopMediaServiceIfNothingPlaying()
         val count = outcome.closedTabs.size
@@ -1669,7 +1922,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             syncFlowsFromCoordinator(snap)
             if (snap.normal.tabs.any { it.id == tabId }) {
                 hasUserMutatedNormalSession = true
-                viewModelScope.launch { persistSessionIfEnabled() }
+                persistNormalSessionNow("reorder_tab")
             }
         }
     }
@@ -1678,6 +1931,11 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         val tab = getActiveTab()
         if (tab.isRendererCrashed && tab.url.isNotBlank()) {
             recoverCrashedTab(tab.id)
+            return
+        }
+        if (tab.isSuspended && !tab.isHomePage && tab.url.isNotBlank()) {
+            updateTab(tab.id) { it.copy(isSuspended = false) }
+            restoreTabStateOrLoad(tab, isStartupRestore = true)
             return
         }
         val wv = webViewPool.getExistingWebView(tab.id, tab.isIncognito) ?: return
@@ -1717,7 +1975,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             if (!tab.isHomePage) wv.reload()
         }
         if (!tab.isIncognito) {
-            viewModelScope.launch { persistSessionIfEnabled() }
+            hasUserMutatedNormalSession = true
+            persistNormalSessionNow("toggle_desktop_mode")
         }
         showMessage(if (newMode) "Desktop site enabled" else "Mobile site enabled")
     }
@@ -1883,6 +2142,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
         val (next, snap) = sessionCoordinator.toggleTopicGrouping(targetIncognito)
         syncFlowsFromCoordinator(snap)
+        if (!targetIncognito) {
+            hasUserMutatedNormalSession = true
+            persistNormalSessionNow("topic_grouping")
+        }
         showMessage(if (next) "Tabs grouped by topic" else "Topic grouping cleared")
     }
 
@@ -2000,9 +2263,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
             if (!first.isHomePage && first.url.isNotBlank()) {
-                loadUrlInTab(first.id, first.url)
+                loadUrlInTab(first.id, first.url, isStartupRestore = true)
             }
-            viewModelScope.launch { persistSessionIfEnabled() }
+            persistNormalSessionNow("restore_workspace")
             showMessage("Restored workspace \"${workspace.name}\"")
         }
     }
@@ -2354,7 +2617,13 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     // Lifecycle hooks from MainActivity
     fun handleExternalUrl(url: String) {
         if (BrowserUrlUtils.isAllowedWebUrl(url)) {
-            createNewTab(isIncognito = false, initialUrl = url, switchToTab = true)
+            if (sessionPersistenceController.restorationState != SessionRestorationState.COMPLETED) {
+                synchronized(pendingExternalViewUrls) {
+                    pendingExternalViewUrls.add(url)
+                }
+            } else {
+                createNewTab(isIncognito = false, initialUrl = url, switchToTab = true)
+            }
         } else if (url.isNotBlank()) {
             NovaDiagnostics.log(
                 category = DiagnosticCategory.NAVIGATION_ERROR,
@@ -2388,6 +2657,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     fun onAppBackgrounded() {
         flushNormalSessionSync()
+        flushSecurityStatsAsync()
         if (_uiState.value.isInPipMode) return
         val privatePending = sessionCoordinator.clearClosedTabHistory(forIncognito = true)
         if (privatePending.isNotEmpty()) {
@@ -2415,9 +2685,149 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         webViewPool.pauseInactiveTabs(_activeTabId.value, settings.value.backgroundMediaPlayback)
     }
 
-    fun flushNormalSessionSync() {
-        sessionPersistDebounceJob?.cancel()
-        if (!normalSessionStore.isRestoreEnabledSync() || !settings.value.restorePreviousSession) return
+    fun onTrimMemory(level: Int) {
+        val activeId = _activeTabId.value
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                safeBrowsingChecker.trimCache(32)
+                adBlockerEngine.trimDomainReports(5)
+                releaseInactiveThumbnails(activeId)
+                webViewPool.clearInactiveCaches(activeTabId = activeId, includeDiskFiles = false)
+                suspendInactiveBackgroundTabsToLimit(maxWarmTabs = 0)
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                safeBrowsingChecker.trimCache(64)
+                adBlockerEngine.trimDomainReports(10)
+                releaseInactiveThumbnails(activeId)
+                webViewPool.clearInactiveCaches(activeTabId = activeId, includeDiskFiles = false)
+                suspendInactiveBackgroundTabsToLimit(maxWarmTabs = 1)
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> {
+                safeBrowsingChecker.trimCache(128)
+                adBlockerEngine.trimDomainReports(15)
+                releaseInactiveThumbnails(activeId)
+            }
+        }
+    }
+
+    private fun releaseInactiveThumbnails(activeTabId: String) {
+        var changed = false
+        listOf(false, true).forEach { isIncognito ->
+            sessionCoordinator.updateAllTabsInSession(isIncognito) { tab ->
+                if (tab.id != activeTabId && tab.thumbnail != null) {
+                    changed = true
+                    tab.copy(thumbnail = null)
+                } else {
+                    tab
+                }
+            }
+        }
+        if (changed) {
+            syncFlowsFromCoordinator(sessionCoordinator.currentSnapshot())
+        }
+    }
+
+    private fun suspendInactiveBackgroundTabsToLimit(maxWarmTabs: Int) {
+        val snap = sessionCoordinator.currentSnapshot()
+        val reset = MediaPlaybackPolicy.applyLifecycleReset(MediaTransitionEvent.TAB_SUSPENDED)
+        var changed = false
+        listOf(
+            false to snap.normal.activeTabId,
+            true to snap.privateSession.activeTabId
+        ).forEach { (isIncognito, protectedId) ->
+            val sessionTabs = if (isIncognito) snap.privateSession.tabs else snap.normal.tabs
+            val candidates = sessionTabs.filter {
+                it.id != protectedId && it.id != snap.activeTabId && !it.isHomePage && !it.isMediaPlaying && !it.isSuspended
+            }.sortedBy { it.lastActiveAt }
+            val toSuspendCount = (candidates.size - maxWarmTabs).coerceAtLeast(0)
+            if (toSuspendCount > 0) {
+                val toSuspendIds = candidates.take(toSuspendCount).mapTo(HashSet()) { it.id }
+                sessionCoordinator.updateAllTabsInSession(isIncognito) { tab ->
+                    if (tab.id in toSuspendIds) {
+                        if (!tab.isIncognito) {
+                            captureNormalWebViewStateAsync(tab.id)
+                        }
+                        webViewPool.suspendTab(tab.id, tab.isIncognito)
+                        changed = true
+                        tab.copy(
+                            isSuspended = true,
+                            isMediaPlaying = reset.isMediaPlaying,
+                            hasActiveMediaSession = reset.hasActiveMediaSession,
+                            hasVideoElement = reset.hasVideoElement,
+                            estimatedDomNodes = 0,
+                            estimatedHeapMb = 0.0
+                        )
+                    } else tab
+                }
+            }
+        }
+        if (changed) {
+            syncFlowsFromCoordinator(sessionCoordinator.currentSnapshot())
+        }
+    }
+
+    private fun consumeBufferedTabBlocks(tabId: String): Pair<Int, Int> {
+        val counts = pendingTabBlockedCounts.remove(tabId) ?: return 0 to 0
+        return counts.first.getAndSet(0) to counts.second.getAndSet(0)
+    }
+
+    private fun scheduleCoalescedStatsFlush() {
+        if (statsFlushJob?.isActive == true) return
+        statsFlushJob = viewModelScope.launch {
+            delay(350)
+            flushTabBlockCountersToUi()
+            flushSecurityStatsAsync()
+        }
+    }
+
+    private fun flushTabBlockCountersToUi() {
+        if (pendingTabBlockedCounts.isEmpty()) return
+        val snapshotIds = pendingTabBlockedCounts.keys.toList()
+        var anyChanged = false
+        snapshotIds.forEach { tabId ->
+            val (adsDelta, trackersDelta) = consumeBufferedTabBlocks(tabId)
+            if (adsDelta > 0 || trackersDelta > 0) {
+                sessionCoordinator.updateTab(tabId) {
+                    it.copy(
+                        adsBlocked = it.adsBlocked + adsDelta,
+                        trackersBlocked = it.trackersBlocked + trackersDelta
+                    )
+                }
+                anyChanged = true
+            }
+        }
+        if (anyChanged) {
+            syncFlowsFromCoordinator(sessionCoordinator.currentSnapshot())
+        }
+    }
+
+    private fun flushSecurityStatsAsync() {
+        val ads = pendingAdsDelta.getAndSet(0L)
+        val trackers = pendingTrackersDelta.getAndSet(0L)
+        val subresources = pendingSubresourcesDelta.getAndSet(0L)
+        val checkTs = pendingSecurityCheckTimestamp
+        pendingSecurityCheckTimestamp = null
+        if (ads <= 0L && trackers <= 0L && subresources <= 0L && checkTs == null) return
+        if (checkTs != null) {
+            lastPersistedSecurityCheckTimestamp = checkTs
+        }
+        sessionPersistenceScope.launch {
+            runCatching {
+                settingsRepository.recordSecurityStatsBatch(
+                    adsDelta = ads,
+                    trackersDelta = trackers,
+                    subresourcesDelta = subresources,
+                    lastSecurityCheckTimestamp = checkTs
+                )
+            }
+        }
+    }
+
+    fun flushNormalSessionSync(reason: String = "lifecycle") {
+        if (sessionPersistenceController.restorationState != SessionRestorationState.COMPLETED) return
         val snap = sessionCoordinator.currentSnapshot()
         val normalList = snap.normal.tabs
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
@@ -2429,29 +2839,42 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
         }
-        normalSessionStore.saveSessionSync(normalList, snap.normal.activeTabId)
+        sessionPersistenceController.flushSync(
+            tabs = normalList,
+            activeTabId = snap.normal.activeTabId,
+            reason = reason
+        )
     }
 
-    private fun scheduleDebouncedSessionPersist() {
-        if (!normalSessionStore.isRestoreEnabledSync() || !settings.value.restorePreviousSession) return
-        sessionPersistDebounceJob?.cancel()
-        sessionPersistDebounceJob = viewModelScope.launch {
-            delay(250L)
-            persistSessionIfEnabled()
-        }
+    private fun scheduleDebouncedSessionPersist(reason: String = "debounced_update") {
+        val snap = sessionCoordinator.currentSnapshot()
+        sessionPersistenceController.scheduleCoalescedSave(
+            tabs = snap.normal.tabs,
+            activeTabId = snap.normal.activeTabId,
+            reason = reason
+        )
+    }
+
+    private fun persistNormalSessionNow(reason: String) {
+        val snap = sessionCoordinator.currentSnapshot()
+        sessionPersistenceController.saveImmediate(
+            tabs = snap.normal.tabs,
+            activeTabId = snap.normal.activeTabId,
+            reason = reason
+        )
     }
 
     private fun captureNormalWebViewStateAsync(tabId: String) {
         val bundle = webViewPool.saveWebViewState(tabId, isIncognito = false) ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        sessionPersistenceScope.launch {
             normalSessionStore.saveWebStateBundleSync(tabId, bundle)
         }
     }
 
-    private fun restoreTabStateOrLoad(tab: TabSession) {
+    private fun restoreTabStateOrLoad(tab: TabSession, isStartupRestore: Boolean = false) {
         if (tab.isIncognito || tab.isHomePage || tab.url.isBlank()) {
             if (!tab.isHomePage && tab.url.isNotBlank()) {
-                loadUrlInTab(tab.id, tab.url)
+                loadUrlInTab(tab.id, tab.url, isStartupRestore = isStartupRestore)
             }
             return
         }
@@ -2476,7 +2899,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         normalSessionStore.deleteTabArtifacts(tab.id)
-        loadUrlInTab(tab.id, tab.url)
+        loadUrlInTab(tab.id, tab.url, isStartupRestore = isStartupRestore)
     }
 
     fun showMessage(msg: String) {
@@ -2526,42 +2949,24 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         return NormalSessionCodec.encode(tabList, activeId)
     }
 
-    private suspend fun persistSessionIfEnabled() {
-        if (!settings.value.restorePreviousSession) return
-        val snap = sessionCoordinator.currentSnapshot()
-        val normalList = snap.normal.tabs
-        val encoded = NormalSessionCodec.encode(normalList, snap.normal.activeTabId)
-        withContext(Dispatchers.IO) {
-            normalSessionStore.saveRawJsonSync(encoded)
-        }
-        settingsRepository.saveSessionJson(encoded)
-    }
-
-    private fun restoreSavedTabs(json: String) {
-        val decoded = NormalSessionCodec.decodeToTabSessions(
-            rawJson = json,
-            isAllowedUrl = BrowserUrlUtils::isAllowedWebUrl
-        ) ?: return
-        applyRestoredNormalSession(decoded, switchToNormalMode = true)
-        hasCompletedInitialSessionRestore = true
-        normalSessionStore.saveSessionSync(decoded.tabs, decoded.tabs[decoded.activeIndex].id)
-    }
-
     private fun applyRestoredNormalSession(
         restored: RestoredNormalSession,
-        switchToNormalMode: Boolean
+        switchToNormalMode: Boolean,
+        restorePages: Boolean
     ) {
         if (restored.tabs.isEmpty()) return
+        val policyApplied = NormalSessionReconciler.applyRestorePolicy(restored, restorePages)
         val (_, snap) = sessionCoordinator.replaceNormalSessionTabs(
-            restoredTabs = restored.tabs,
-            activeIndex = restored.activeIndex,
+            restoredTabs = policyApplied.tabs,
+            activeIndex = policyApplied.activeIndex,
             switchToNormalMode = switchToNormalMode
         )
         syncFlowsFromCoordinator(snap)
         val active = snap.normal.activeTab
         _uiState.update { it.copy(omniboxQuery = active.url) }
-        if (!active.isHomePage && active.url.isNotBlank()) {
-            restoreTabStateOrLoad(active)
+        // Step 7: Load active webpage only when Restore Pages is ON; keep background (or all if OFF) lazy/deferred
+        if (restorePages && !active.isHomePage && active.url.isNotBlank()) {
+            restoreTabStateOrLoad(active, isStartupRestore = true)
         }
     }
 
@@ -2600,14 +3005,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun updateHomepageUrl(url: String) = viewModelScope.launch { settingsRepository.updateHomepageUrl(url) }
     fun updateOpenLinksInNewTabs(v: Boolean) = viewModelScope.launch { settingsRepository.updateOpenLinksInNewTabs(v) }
     fun updateRestoreSession(v: Boolean) {
-        normalSessionStore.setRestoreEnabledSync(v)
         viewModelScope.launch {
             settingsRepository.updateRestoreSession(v)
-            if (v) {
-                persistSessionIfEnabled()
-            } else {
-                settingsRepository.saveSessionJson("")
-            }
         }
     }
     fun updateDesktopModeDefault(v: Boolean) = viewModelScope.launch { settingsRepository.updateDesktopModeDefault(v) }
@@ -2768,8 +3167,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     override fun onCleared() {
-        flushNormalSessionSync()
-        sessionPersistDebounceJob?.cancel()
+        statsFlushJob?.cancel()
+        flushSecurityStatsAsync()
+        flushNormalSessionSync("view_model_cleared")
         normalUndoTabTimerJob?.cancel()
         privateUndoTabTimerJob?.cancel()
         finalizePendingClosedTab(forIncognito = false)

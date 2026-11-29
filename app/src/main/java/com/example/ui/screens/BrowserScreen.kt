@@ -745,6 +745,28 @@ fun BrowserWebViewScreen(
                     )
                 }
 
+                tab.isSuspended && !tab.isHomePage && tab.url.isNotBlank() -> {
+                    val hostHint = BrowserUrlUtils.extractDisplayHost(tab.url)
+                    Box(modifier = Modifier.fillMaxSize().testTag("deferred_tab_placeholder")) {
+                        SecurityInterstitialCard(
+                            icon = Icons.Outlined.Refresh,
+                            accentColor = glass.accent,
+                            title = tab.title.ifBlank { hostHint.ifBlank { "Saved Tab" } },
+                            subtitle = buildString {
+                                if (hostHint.isNotBlank()) {
+                                    append(hostHint)
+                                    append("\n\n")
+                                }
+                                append("Saved session restored without loading the webpage automatically.")
+                            },
+                            primaryButtonText = "Load Page",
+                            onPrimaryClick = onReloadOrStop,
+                            secondaryButtonText = "Go to NOVA Home",
+                            onSecondaryClick = onGoHome
+                        )
+                    }
+                }
+
                 else -> {
                     key(tab.id, tab.isIncognito) {
                         AndroidView(

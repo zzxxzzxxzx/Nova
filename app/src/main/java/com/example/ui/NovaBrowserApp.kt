@@ -88,31 +88,11 @@ fun NovaBrowserApp(
     val tabs by viewModel.tabs.collectAsStateWithLifecycle()
     val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
-    val history by viewModel.history.collectAsStateWithLifecycle()
-    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
-    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
-    val blockRules by viewModel.blockRules.collectAsStateWithLifecycle()
-    val sitePermissions by viewModel.sitePermissions.collectAsStateWithLifecycle()
-    val readingList by viewModel.readingList.collectAsStateWithLifecycle()
-    val webNotes by viewModel.webNotes.collectAsStateWithLifecycle()
-    val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
-    val domainReports by viewModel.domainReports.collectAsStateWithLifecycle()
-    val diagnosticsEntries by viewModel.diagnosticsEntries.collectAsStateWithLifecycle()
-    val diagnosticReport by viewModel.diagnosticReport.collectAsStateWithLifecycle()
-    val isRunningDiagnostics by viewModel.isRunningDiagnostics.collectAsStateWithLifecycle()
-
     val activeTab = sessionSnapshot.activeTab
     val activeSessionTabCount = if (activeTab.isIncognito) {
         sessionSnapshot.privateSession.tabs.size
     } else {
         sessionSnapshot.normal.tabs.size
-    }
-    val isCurrentBookmarked = remember(bookmarks, activeTab.url) {
-        activeTab.url.isNotBlank() && bookmarks.any { it.url == activeTab.url }
-    }
-    val isSiteAdBlockExcepted = remember(blockRules, activeTab.url) {
-        viewModel.adBlockerEngine.isSiteExcepted(activeTab.url)
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -313,6 +293,7 @@ fun NovaBrowserApp(
                                         onUnlock = authenticatePrivateTabs
                                     )
                                 } else if (activeTab.isHomePage) {
+                                    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
                                     HomeScreen(
                                         settings = settings,
                                         favorites = favorites,
@@ -349,6 +330,13 @@ fun NovaBrowserApp(
                                         onOpenDiagnostics = { viewModel.navigateToScreen(NovaScreen.DIAGNOSTICS) }
                                     )
                                 } else {
+                                    val isCurrentBookmarked by remember(activeTab.url) {
+                                        viewModel.observeIsBookmarked(activeTab.url)
+                                    }.collectAsStateWithLifecycle(initialValue = false)
+                                    val blockRules by viewModel.blockRules.collectAsStateWithLifecycle()
+                                    val isSiteAdBlockExcepted = remember(blockRules, activeTab.url) {
+                                        viewModel.adBlockerEngine.isSiteExcepted(activeTab.url)
+                                    }
                                     BrowserWebViewScreen(
                                         tab = activeTab,
                                         tabCount = activeSessionTabCount,
@@ -420,6 +408,7 @@ fun NovaBrowserApp(
                             }
 
                             NovaScreen.TAB_OVERVIEW -> {
+                                val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
                                 TabOverviewScreen(
                                     tabs = tabs,
                                     activeTabId = activeTabId,
@@ -493,6 +482,7 @@ fun NovaBrowserApp(
                             }
 
                             NovaScreen.BOOKMARKS -> {
+                                val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
                                 BookmarksScreen(
                                     bookmarks = bookmarks,
                                     onOpenUrl = { url ->
@@ -506,6 +496,7 @@ fun NovaBrowserApp(
                             }
 
                             NovaScreen.HISTORY -> {
+                                val history by viewModel.history.collectAsStateWithLifecycle()
                                 HistoryScreen(
                                     history = history,
                                     onOpenUrl = { url ->
@@ -519,6 +510,7 @@ fun NovaBrowserApp(
                             }
 
                             NovaScreen.DOWNLOADS -> {
+                                val downloads by viewModel.downloads.collectAsStateWithLifecycle()
                                 DownloadsScreen(
                                     downloads = downloads,
                                     storageBytes = uiState.downloadStorageBytes,
@@ -553,6 +545,9 @@ fun NovaBrowserApp(
                             }
 
                             NovaScreen.SECURITY_DASHBOARD -> {
+                                val blockRules by viewModel.blockRules.collectAsStateWithLifecycle()
+                                val sitePermissions by viewModel.sitePermissions.collectAsStateWithLifecycle()
+                                val domainReports by viewModel.domainReports.collectAsStateWithLifecycle()
                                 SecurityDashboardScreen(
                                     settings = settings,
                                     activeTab = activeTab,
@@ -572,6 +567,7 @@ fun NovaBrowserApp(
                             }
 
                             NovaScreen.READING_LIST -> {
+                                val readingList by viewModel.readingList.collectAsStateWithLifecycle()
                                 ReadingListScreen(
                                     items = readingList,
                                     onOpenUrl = { url ->
@@ -585,6 +581,7 @@ fun NovaBrowserApp(
                             }
 
                             NovaScreen.NOTES_CLIPS -> {
+                                val webNotes by viewModel.webNotes.collectAsStateWithLifecycle()
                                 WebNotesScreen(
                                     notes = webNotes,
                                     activePageUrl = activeTab.url,
@@ -603,6 +600,9 @@ fun NovaBrowserApp(
                             }
 
                             NovaScreen.DIAGNOSTICS -> {
+                                val diagnosticsEntries by viewModel.diagnosticsEntries.collectAsStateWithLifecycle()
+                                val diagnosticReport by viewModel.diagnosticReport.collectAsStateWithLifecycle()
+                                val isRunningDiagnostics by viewModel.isRunningDiagnostics.collectAsStateWithLifecycle()
                                 DiagnosticsScreen(
                                     report = diagnosticReport,
                                     isRunningDiagnostics = isRunningDiagnostics,

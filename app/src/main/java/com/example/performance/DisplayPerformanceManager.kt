@@ -76,6 +76,42 @@ object DisplayPerformanceManager {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pendingRunnables = mutableListOf<Runnable>()
 
+    private val frameThreadLock = Any()
+    private var frameHandlerThread: android.os.HandlerThread? = null
+    private var frameMetricsHandler: Handler? = null
+
+    private val frameStatsLock = Any()
+    private var fmCount: Long = 0L
+    private var fmSlowCount: Long = 0L
+    private var fmAvgMs: Float = 0f
+    private var fmAvgJitterMs: Float = 0f
+    private var fmMaxMs: Float = 0f
+    private var lastTelemetryPublishElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastAppliedActivityIdentity: Int = 0
+    @Volatile
+    private var lastAppliedMode: DisplayRefreshMode? = null
+    @Volatile
+    private var lastAppliedElapsedMs: Long = 0L
+
+    private fun getOrCreateFrameMetricsHandler(): Handler {
+        synchronized(frameThreadLock) {
+            val existing = frameMetricsHandler
+            if (existing != null && frameHandlerThread?.isAlive == true) {
+                return existing
+            }
+            val thread = android.os.HandlerThread(
+                "NovaFrameMetrics",
+                android.os.Process.THREAD_PRIORITY_BACKGROUND
+            ).apply { start() }
+            val handler = Handler(thread.looper)
+            frameHandlerThread = thread
+            frameMetricsHandler = handler
+            return handler
+        }
+    }
+
     fun resolveDisplay(context: Context): Display? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && context is Activity) {
             runCatching { context.display }.getOrNull()?.let { return it }
@@ -84,6 +120,8 @@ object DisplayPerformanceManager {
         return dm?.getDisplay(Display.DEFAULT_DISPLAY)
             ?: @Suppress("DEPRECATION") (context as? Activity)?.windowManager?.defaultDisplay
     }
+
+    private fun monotonicMillis(): Long = System.nanoTime() / 1_000_000L
 
     fun inspectDisplay(context: Context): DisplayTelemetry {
         val display = resolveDisplay(context)
@@ -164,6 +202,18 @@ object DisplayPerformanceManager {
         requestedMode: DisplayRefreshMode,
         isActivelyInteracting: Boolean = true
     ) {
+        val activityId = System.identityHashCode(activity)
+        val nowElapsed = monotonicMillis()
+        if (lastAppliedActivityIdentity == activityId &&
+            lastAppliedMode == requestedMode &&
+            nowElapsed - lastAppliedElapsedMs < 1500L
+        ) {
+            return
+        }
+        lastAppliedActivityIdentity = activityId
+        lastAppliedMode = requestedMode
+        lastAppliedElapsedMs = nowElapsed
+
         val snapshot = inspectDisplay(activity)
         val window = activity.window ?: return
         val display = resolveDisplay(activity)
@@ -240,17 +290,16 @@ object DisplayPerformanceManager {
         }
 
         val currentParams = window.attributes
-        val newParams = WindowManager.LayoutParams().apply {
-            copyFrom(currentParams)
-            preferredDisplayModeId = targetModeId
-            preferredRefreshRate = targetRate
-        }
-
         val modeChanged = currentParams.preferredDisplayModeId != targetModeId
         val rateChanged = abs(currentParams.preferredRefreshRate - targetRate) > 0.25f
 
         val hasChanges = modeChanged || rateChanged
         if (hasChanges) {
+            val newParams = WindowManager.LayoutParams().apply {
+                copyFrom(currentParams)
+                preferredDisplayModeId = targetModeId
+                preferredRefreshRate = targetRate
+            }
             window.attributes = newParams
         }
 
@@ -273,7 +322,9 @@ object DisplayPerformanceManager {
             )
         }
 
-        scheduleVerification(activity, requestedMode, targetRate)
+        if (hasChanges || !initialConsistent) {
+            scheduleVerification(activity, requestedMode, targetRate)
+        }
     }
 
     private fun scheduleVerification(
@@ -284,7 +335,7 @@ object DisplayPerformanceManager {
         pendingRunnables.forEach { mainHandler.removeCallbacks(it) }
         pendingRunnables.clear()
 
-        val delays = longArrayOf(150L, 450L, 1000L)
+        val delays = longArrayOf(180L, 650L)
         for (delay in delays) {
             val runnable = Runnable {
                 if (!activity.isFinishing && !activity.isDestroyed) {
@@ -352,6 +403,7 @@ object DisplayPerformanceManager {
             override fun onDisplayRemoved(displayId: Int) = Unit
             override fun onDisplayChanged(displayId: Int) {
                 if (displayId == targetDisplayId || displayId == Display.DEFAULT_DISPLAY) {
+                    lastAppliedMode = null
                     val currentMode = currentModeProvider()
                     inspectDisplay(activity)
                     val targetHz = when (currentMode) {
@@ -370,6 +422,7 @@ object DisplayPerformanceManager {
     }
 
     fun unregisterDisplayListener(context: Context) {
+        lastAppliedMode = null
         pendingRunnables.forEach { mainHandler.removeCallbacks(it) }
         pendingRunnables.clear()
         val listener = displayListener ?: return
@@ -382,10 +435,20 @@ object DisplayPerformanceManager {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
         if (frameListener != null) return
 
+        synchronized(frameStatsLock) {
+            val current = _telemetry.value
+            fmCount = current.measuredFrameCount
+            fmSlowCount = current.slowFrameCount
+            fmAvgMs = current.avgFrameTimeMs
+            fmAvgJitterMs = current.avgJitterMs
+            fmMaxMs = current.maxFrameTimeMs
+            lastTelemetryPublishElapsedMs = android.os.SystemClock.elapsedRealtime()
+        }
+
         val listener = createFrameListener()
         frameListener = listener
         runCatching {
-            window.addOnFrameMetricsAvailableListener(listener, mainHandler)
+            window.addOnFrameMetricsAvailableListener(listener, getOrCreateFrameMetricsHandler())
         }
     }
 
@@ -395,6 +458,32 @@ object DisplayPerformanceManager {
         frameListener = null
         runCatching {
             window.removeOnFrameMetricsAvailableListener(listener)
+        }
+        publishFrameTelemetrySnapshot()
+    }
+
+    private fun publishFrameTelemetrySnapshot() {
+        val count: Long
+        val slow: Long
+        val avg: Float
+        val jitter: Float
+        val maxMs: Float
+        synchronized(frameStatsLock) {
+            count = fmCount
+            slow = fmSlowCount
+            avg = fmAvgMs
+            jitter = fmAvgJitterMs
+            maxMs = fmMaxMs
+        }
+        _telemetry.update { cur ->
+            if (cur.measuredFrameCount == count && cur.slowFrameCount == slow) cur
+            else cur.copy(
+                measuredFrameCount = count,
+                slowFrameCount = slow,
+                avgFrameTimeMs = (avg * 10f).roundToInt() / 10f,
+                avgJitterMs = (jitter * 10f).roundToInt() / 10f,
+                maxFrameTimeMs = (maxMs * 10f).roundToInt() / 10f
+            )
         }
     }
 
@@ -412,21 +501,47 @@ object DisplayPerformanceManager {
             val budgetMs = (1000f / hz) + 1.5f
             val isSlow = frameMs > budgetMs || dropCount > 0
 
-            _telemetry.update { cur ->
-                val newCount = cur.measuredFrameCount + 1L
-                val newSlow = cur.slowFrameCount + if (isSlow) 1L else 0L
+            val shouldPublish: Boolean
+            val count: Long
+            val slow: Long
+            val avg: Float
+            val jitter: Float
+            val maxMs: Float
+            val nowElapsed = android.os.SystemClock.elapsedRealtime()
+
+            synchronized(frameStatsLock) {
+                val prevCount = fmCount
+                fmCount = prevCount + 1L
+                if (isSlow) fmSlowCount += 1L
                 val alpha = 0.08f
-                val newAvg = if (cur.measuredFrameCount == 0L) frameMs else (cur.avgFrameTimeMs * (1f - alpha) + frameMs * alpha)
-                val newJitter = if (cur.measuredFrameCount <= 1L) jitterSample else (cur.avgJitterMs * (1f - alpha) + jitterSample * alpha)
-                val newMax = maxOf(cur.maxFrameTimeMs, frameMs).coerceAtMost(250f)
-                cur.copy(
-                    measuredFrameCount = newCount,
-                    slowFrameCount = newSlow,
-                    avgFrameTimeMs = (newAvg * 10f).roundToInt() / 10f,
-                    avgJitterMs = (newJitter * 10f).roundToInt() / 10f,
-                    maxFrameTimeMs = (newMax * 10f).roundToInt() / 10f
-                )
+                fmAvgMs = if (prevCount == 0L) frameMs else (fmAvgMs * (1f - alpha) + frameMs * alpha)
+                fmAvgJitterMs = if (prevCount <= 1L) jitterSample else (fmAvgJitterMs * (1f - alpha) + jitterSample * alpha)
+                fmMaxMs = maxOf(fmMaxMs, frameMs).coerceAtMost(250f)
+
+                shouldPublish = nowElapsed - lastTelemetryPublishElapsedMs >= FRAME_TELEMETRY_PUBLISH_INTERVAL_MS
+                if (shouldPublish) {
+                    lastTelemetryPublishElapsedMs = nowElapsed
+                }
+                count = fmCount
+                slow = fmSlowCount
+                avg = fmAvgMs
+                jitter = fmAvgJitterMs
+                maxMs = fmMaxMs
+            }
+
+            if (shouldPublish) {
+                _telemetry.update { cur ->
+                    cur.copy(
+                        measuredFrameCount = count,
+                        slowFrameCount = slow,
+                        avgFrameTimeMs = (avg * 10f).roundToInt() / 10f,
+                        avgJitterMs = (jitter * 10f).roundToInt() / 10f,
+                        maxFrameTimeMs = (maxMs * 10f).roundToInt() / 10f
+                    )
+                }
             }
         }
     }
+
+    private const val FRAME_TELEMETRY_PUBLISH_INTERVAL_MS = 500L
 }

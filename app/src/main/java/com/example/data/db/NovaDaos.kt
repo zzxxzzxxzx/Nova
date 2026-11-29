@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -186,3 +187,43 @@ interface SitePermissionDao {
     @Query("DELETE FROM site_permissions")
     suspend fun clearAll()
 }
+
+@Dao
+interface TabSessionDao {
+    @Query("SELECT * FROM tab_sessions WHERE isIncognito = 0 ORDER BY sortOrder ASC")
+    suspend fun getAllNormalTabs(): List<TabSessionEntity>
+
+    @Query("SELECT * FROM tab_session_metadata WHERE sessionKey = 'normal' LIMIT 1")
+    suspend fun getNormalMetadata(): TabSessionMetadataEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTabs(tabs: List<TabSessionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMetadata(metadata: TabSessionMetadataEntity)
+
+    @Query("DELETE FROM tab_sessions")
+    suspend fun clearAllTabs()
+
+    @Query("DELETE FROM tab_session_metadata")
+    suspend fun clearMetadata()
+
+    @Transaction
+    suspend fun replaceNormalSession(
+        tabs: List<TabSessionEntity>,
+        metadata: TabSessionMetadataEntity
+    ) {
+        clearAllTabs()
+        if (tabs.isNotEmpty()) {
+            insertTabs(tabs)
+        }
+        upsertMetadata(metadata)
+    }
+
+    @Transaction
+    suspend fun clearNormalSession() {
+        clearAllTabs()
+        clearMetadata()
+    }
+}
+

@@ -176,6 +176,7 @@ fun TabOverviewScreen(
         if (!sessionTopicGroupingActive) emptyMap()
         else filteredTabs.groupBy { it.topicGroup ?: "General Browsing" }
     }
+    val nowMillis = remember(filteredTabs, showingIncognito) { System.currentTimeMillis() }
 
     Column(
         modifier = Modifier
@@ -357,6 +358,7 @@ fun TabOverviewScreen(
                             CompactTabRow(
                                 tab = tab,
                                 isActive = tab.id == sessionActiveTabId,
+                                nowMillis = nowMillis,
                                 onSelect = { onSelectTab(tab.id) },
                                 onClose = { onCloseTab(tab.id) }
                             )
@@ -372,6 +374,7 @@ fun TabOverviewScreen(
                         CompactTabRow(
                             tab = tab,
                             isActive = tab.id == sessionActiveTabId,
+                            nowMillis = nowMillis,
                             onSelect = { onSelectTab(tab.id) },
                             onClose = { onCloseTab(tab.id) }
                         )
@@ -394,6 +397,7 @@ fun TabOverviewScreen(
                             TabPreviewCard(
                                 tab = tab,
                                 isActive = tab.id == sessionActiveTabId,
+                                nowMillis = nowMillis,
                                 onSelect = { onSelectTab(tab.id) },
                                 onClose = { onCloseTab(tab.id) }
                             )
@@ -565,12 +569,13 @@ fun TabOverviewScreen(
 private fun CompactTabRow(
     tab: TabSession,
     isActive: Boolean,
+    nowMillis: Long,
     onSelect: () -> Unit,
     onClose: () -> Unit
 ) {
     val glass = LocalNovaGlass.current
     val dismissThresholdPx = with(LocalDensity.current) { 96.dp.toPx() }
-    val isIdle = tab.isSuspended || (System.currentTimeMillis() - tab.lastActiveAt > 10 * 60_000L && !isActive && !tab.isHomePage)
+    val isIdle = tab.isSuspended || (nowMillis - tab.lastActiveAt > 10 * 60_000L && !isActive && !tab.isHomePage)
     var swipeOffset by remember { mutableFloatStateOf(0f) }
     val swipeAlpha = (1f - (abs(swipeOffset) / (dismissThresholdPx * 2.4f))).coerceIn(0.25f, 1f)
 
@@ -678,13 +683,14 @@ private fun TabSegmentPill(label: String, selected: Boolean, onClick: () -> Unit
 private fun TabPreviewCard(
     tab: TabSession,
     isActive: Boolean,
+    nowMillis: Long,
     onSelect: () -> Unit,
     onClose: () -> Unit
 ) {
     val glass = LocalNovaGlass.current
     val dismissThresholdPx = with(LocalDensity.current) { 92.dp.toPx() }
     val border = if (isActive) BorderStroke(2.dp, glass.accent) else BorderStroke(1.dp, glass.glassBorder)
-    val isIdle = tab.isSuspended || (System.currentTimeMillis() - tab.lastActiveAt > 10 * 60_000L && !isActive && !tab.isHomePage)
+    val isIdle = tab.isSuspended || (nowMillis - tab.lastActiveAt > 10 * 60_000L && !isActive && !tab.isHomePage)
     var swipeOffset by remember { mutableFloatStateOf(0f) }
     val swipeAlpha = (1f - (abs(swipeOffset) / (dismissThresholdPx * 2.4f))).coerceIn(0.25f, 1f)
 

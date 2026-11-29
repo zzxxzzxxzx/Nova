@@ -229,12 +229,22 @@ class WebViewPoolManager(
     // Thread-safe URL cache so shouldInterceptRequest (Chromium IO thread) NEVER calls WebView.getUrl()
     private val activeUrlByTab = ConcurrentHashMap<String, String>()
     private val crashCountByTab = ConcurrentHashMap<String, Int>()
+    private val pausedTabIds = ConcurrentHashMap.newKeySet<String>()
     private val allowedHttpOnce = ConcurrentHashMap.newKeySet<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var currentSettings: BrowserSettings = BrowserSettings()
+    @Volatile
+    private var lastAppliedWebSettings: WebViewConfigSnapshot? = null
     private val certDateFormat = SimpleDateFormat("MMM d, yyyy", Locale.US)
+
+    private data class WebViewConfigSnapshot(
+        val safeBrowsingEnabled: Boolean,
+        val textZoomPercent: Int,
+        val forceDarkWebContent: Boolean,
+        val blockThirdPartyCookies: Boolean
+    )
 
     private val defaultUserAgent: String by lazy {
         runCatching { WebSettings.getDefaultUserAgent(appContext) }
@@ -246,6 +256,15 @@ class WebViewPoolManager(
 
     fun updateSettings(settings: BrowserSettings) {
         currentSettings = settings
+        val nextConfig = WebViewConfigSnapshot(
+            safeBrowsingEnabled = settings.safeBrowsingEnabled,
+            textZoomPercent = settings.textZoomPercent.coerceIn(75, 180),
+            forceDarkWebContent = settings.forceDarkWebContent,
+            blockThirdPartyCookies = settings.blockThirdPartyCookies
+        )
+        if (lastAppliedWebSettings == nextConfig) return
+        lastAppliedWebSettings = nextConfig
+
         normalPool.forEach { (tabId, webView) ->
             if (!webView.isTerminatedOrDestroyed) {
                 runCatching { applySettingsToWebView(webView, settings, isIncognito = false) }
@@ -498,12 +517,29 @@ class WebViewPoolManager(
             val list = wv.restoreState(savedState)
             val restoredUrl = list?.currentItem?.url.orEmpty()
             if (list != null && list.size > 0 && restoredUrl.isNotBlank() && BrowserUrlUtils.isAllowedWebUrl(restoredUrl)) {
-                activeUrlByTab[tabId] = restoredUrl
+                if (expectedUrl.isNotBlank() && restoredUrl.trimEnd('/') != expectedUrl.trimEnd('/')) {
+                    activeUrlByTab[tabId] = expectedUrl
+                    wv.loadUrl(expectedUrl)
+                } else {
+                    activeUrlByTab[tabId] = restoredUrl
+                }
                 callbacks.onNavigationStateChanged(tabId, wv.canGoBack(), wv.canGoForward())
                 true
             } else {
+                NovaDiagnostics.logSessionDebug(
+                    title = "WebView bundle restore incomplete",
+                    detail = "Tab=$tabId fell back to URL load (listSize=${list?.size ?: 0})"
+                )
                 false
             }
+        }.onFailure { err ->
+            NovaDiagnostics.log(
+                category = DiagnosticCategory.SESSION,
+                severity = DiagnosticSeverity.WARNING,
+                title = "WebView bundle restore failed",
+                detail = "Tab=$tabId will reload URL directly.",
+                throwable = err
+            )
         }.getOrDefault(false)
     }
 
@@ -1004,8 +1040,9 @@ class WebViewPoolManager(
     private fun extractQuickSnippetAndMetrics(webView: WebView, tabId: String) {
         if ((webView as? NovaWebView)?.isTerminatedOrDestroyed == true) return
         runCatching {
+            // Use textContent instead of innerText to avoid triggering a synchronous layout/reflow pass on page finish
             webView.evaluateJavascript(
-                "(function(){ var t=(document.body&&document.body.innerText)?document.body.innerText.slice(0,420):''; var d=document.getElementsByTagName('*').length; var h=(window.performance&&window.performance.memory)?(window.performance.memory.usedJSHeapSize/(1024*1024)):(d*0.015); return JSON.stringify({s:t,d:d,h:h}); })();"
+                "(function(){ var raw=(document.body&&document.body.textContent)?document.body.textContent:''; var t=raw.replace(/\\s+/g,' ').trim().slice(0,420); var d=document.getElementsByTagName('*').length; var h=(window.performance&&window.performance.memory)?(window.performance.memory.usedJSHeapSize/(1024*1024)):(d*0.015); return JSON.stringify({s:t,d:d,h:h}); })();"
             ) { raw ->
                 val jsonStr = PageIntelligenceExtractor.unescapeEvalResult(raw)
                 if (jsonStr.isNotBlank()) {
@@ -1216,26 +1253,31 @@ class WebViewPoolManager(
     }
 
     fun pauseInactiveTabs(activeTabId: String?, allowBackgroundMedia: Boolean) {
+        val pauseAll = !allowBackgroundMedia && activeTabId == null
         val allPools = listOf(normalPool, privatePool)
         allPools.forEach { sessionPool ->
             sessionPool.forEach { (id, webView) ->
                 if (!webView.isTerminatedOrDestroyed) {
-                    runCatching {
-                        if (id != activeTabId) {
-                            webView.onPause()
-                        } else {
-                            webView.onResume()
+                    val shouldPause = pauseAll || id != activeTabId
+                    if (shouldPause) {
+                        if (pausedTabIds.add(id)) {
+                            runCatching { webView.onPause() }
+                        }
+                    } else {
+                        if (pausedTabIds.remove(id)) {
+                            runCatching { webView.onResume() }
                         }
                     }
                 }
             }
         }
-        if (!allowBackgroundMedia && activeTabId == null) {
-            allPools.forEach { sessionPool ->
-                sessionPool.values.forEach { wv ->
-                    if (!wv.isTerminatedOrDestroyed) {
-                        runCatching { wv.onPause() }
-                    }
+    }
+
+    fun clearInactiveCaches(activeTabId: String?, includeDiskFiles: Boolean = false) {
+        listOf(normalPool, privatePool).forEach { sessionPool ->
+            sessionPool.forEach { (id, webView) ->
+                if (id != activeTabId && !webView.isTerminatedOrDestroyed) {
+                    runCatching { webView.clearCache(includeDiskFiles) }
                 }
             }
         }
@@ -1243,6 +1285,7 @@ class WebViewPoolManager(
 
     fun suspendTab(tabId: String, isIncognito: Boolean) {
         activeUrlByTab.remove(tabId)
+        pausedTabIds.remove(tabId)
         poolFor(isIncognito).remove(tabId)?.let { webView ->
             webView.isTerminatedOrDestroyed = true
             detachFromParent(webView)
@@ -1274,6 +1317,7 @@ class WebViewPoolManager(
             incognitoMap.remove(tabId)
             activeUrlByTab.remove(tabId)
             crashCountByTab.remove(tabId)
+            pausedTabIds.remove(tabId)
         }
         poolFor(isIncognito).remove(tabId)?.let { webView ->
             webView.isTerminatedOrDestroyed = true
@@ -1336,6 +1380,7 @@ class WebViewPoolManager(
         incognitoMap.clear()
         activeUrlByTab.clear()
         crashCountByTab.clear()
+        pausedTabIds.clear()
     }
 
     companion object {
