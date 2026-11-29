@@ -4,14 +4,35 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Patterns
 import com.example.data.settings.SearchEngine
+import com.example.data.settings.SearchShortcut
+import com.example.data.settings.SearchShortcutRegistry
 import com.example.security.DetectionSource
 import com.example.security.SecurityCheckStatus
 import com.example.security.SecurityRiskLevel
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import java.net.URI
 import java.net.URLEncoder
 import java.util.UUID
 
+@JsonClass(generateAdapter = true)
+data class TabTimelineEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val url: String,
+    val title: String,
+    val visitedAt: Long = System.currentTimeMillis()
+)
+
+data class MatchedSearchShortcut(
+    val shortcut: SearchShortcut,
+    val query: String,
+    val resolvedUrl: String
+)
+
 data class TabSession(
     val id: String = UUID.randomUUID().toString(),
+    val profileId: String = "default",
     val isIncognito: Boolean = false,
     val isHomePage: Boolean = true,
     val url: String = "",
@@ -21,6 +42,7 @@ data class TabSession(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val isDesktopMode: Boolean = false,
+    val desktopOverride: Boolean? = null,
     val isSecureHttps: Boolean = false,
     val favicon: Bitmap? = null,
     val thumbnail: Bitmap? = null,
@@ -63,9 +85,145 @@ data class TabSession(
     val extractedSnippet: String = "",
     val estimatedDomNodes: Int = 0,
     val estimatedHeapMb: Double = 0.0,
+    val timeline: List<TabTimelineEntry> = emptyList(),
+    val timelineIndex: Int = -1,
     val lastActiveAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+object TabTimelineHelper {
+    private const val MAX_TIMELINE_ENTRIES = 40
+
+    private val moshi: Moshi by lazy { Moshi.Builder().build() }
+    private val listAdapter by lazy {
+        val type = Types.newParameterizedType(List::class.java, TabTimelineEntry::class.java)
+        moshi.adapter<List<TabTimelineEntry>>(type)
+    }
+
+    fun encodeTimeline(entries: List<TabTimelineEntry>): String {
+        if (entries.isEmpty()) return "[]"
+        return runCatching { listAdapter.toJson(entries.takeLast(MAX_TIMELINE_ENTRIES)) }.getOrDefault("[]")
+    }
+
+    fun decodeTimeline(rawJson: String?): List<TabTimelineEntry> {
+        val trimmed = rawJson?.trim().orEmpty()
+        if (trimmed.isBlank() || trimmed == "[]") return emptyList()
+        return runCatching { listAdapter.fromJson(trimmed).orEmpty() }
+            .getOrDefault(emptyList())
+            .filter { it.url.isNotBlank() }
+            .takeLast(MAX_TIMELINE_ENTRIES)
+    }
+
+    fun recordNavigation(
+        current: List<TabTimelineEntry>,
+        currentIndex: Int,
+        url: String,
+        title: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<List<TabTimelineEntry>, Int> {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank() || cleanUrl.startsWith("about:") || cleanUrl.startsWith("data:")) {
+            return current to currentIndex
+        }
+
+        val resolvedTitle = title.trim().ifBlank { BrowserUrlUtils.extractDisplayHost(cleanUrl) }
+        val normNew = normalizeTimelineUrl(cleanUrl)
+
+        val validIdx = if (currentIndex in current.indices) currentIndex else current.lastIndex
+
+        if (validIdx in current.indices && normalizeTimelineUrl(current[validIdx].url) == normNew) {
+            val existing = current[validIdx]
+            val betterTitle = if (resolvedTitle.isNotBlank() && resolvedTitle != cleanUrl && existing.title != resolvedTitle) {
+                resolvedTitle
+            } else {
+                existing.title
+            }
+            if (betterTitle == existing.title && existing.url == cleanUrl) {
+                return current to validIdx
+            }
+            val updated = current.toMutableList()
+            updated[validIdx] = existing.copy(url = cleanUrl, title = betterTitle)
+            return updated to validIdx
+        }
+
+        // Preserve forward timeline when moving backward/forward via WebView Back/Forward buttons
+        if (validIdx - 1 >= 0 && normalizeTimelineUrl(current[validIdx - 1].url) == normNew) {
+            return current to (validIdx - 1)
+        }
+        if (validIdx + 1 <= current.lastIndex && normalizeTimelineUrl(current[validIdx + 1].url) == normNew) {
+            return current to (validIdx + 1)
+        }
+
+        val baseList = if (validIdx in 0 until current.lastIndex) {
+            current.subList(0, validIdx + 1).toMutableList()
+        } else {
+            current.toMutableList()
+        }
+
+        baseList.add(
+            TabTimelineEntry(
+                url = cleanUrl,
+                title = resolvedTitle,
+                visitedAt = nowMillis
+            )
+        )
+
+        val trimmed = if (baseList.size > MAX_TIMELINE_ENTRIES) {
+            baseList.takeLast(MAX_TIMELINE_ENTRIES)
+        } else {
+            baseList
+        }
+        return trimmed to trimmed.lastIndex
+    }
+
+    fun updateTitleForUrl(
+        current: List<TabTimelineEntry>,
+        url: String,
+        title: String
+    ): List<TabTimelineEntry> {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank() || current.isEmpty() || url.isBlank()) return current
+        val normTarget = normalizeTimelineUrl(url)
+        val idx = current.indexOfLast { normalizeTimelineUrl(it.url) == normTarget }
+        if (idx < 0 || current[idx].title == cleanTitle) return current
+        return current.toMutableList().apply {
+            this[idx] = this[idx].copy(title = cleanTitle)
+        }
+    }
+
+    private fun normalizeTimelineUrl(url: String): String =
+        url.trim().trimEnd('/')
+}
+
+object SmartDesktopResolver {
+    fun normalizeDomain(urlOrHost: String): String {
+        val raw = urlOrHost.trim()
+        if (raw.isBlank() || raw.startsWith("about:") || raw.startsWith("data:") || raw.startsWith("nova:")) {
+            return ""
+        }
+        val withScheme = if (raw.contains("://")) raw else "https://$raw"
+        val host = runCatching { URI(withScheme).host.orEmpty() }
+            .getOrElse { "" }
+            .ifBlank {
+                raw.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore(':')
+            }
+        return host.lowercase().removePrefix("www.")
+    }
+
+    fun resolveDesktopMode(
+        url: String,
+        tabOverride: Boolean?,
+        sitePrefs: Map<String, Boolean>,
+        defaultDesktopMode: Boolean
+    ): Boolean {
+        if (tabOverride != null) return tabOverride
+        val domain = normalizeDomain(url)
+        if (domain.isNotBlank()) {
+            sitePrefs[domain]?.let { return it }
+        }
+        return defaultDesktopMode
+    }
+}
 
 object TopicClassifier {
     fun inferTopic(title: String, url: String): String {
@@ -103,9 +261,50 @@ object BrowserUrlUtils {
 
     private val ALLOWED_WEB_SCHEMES = setOf("http", "https", "about", "data")
 
-    fun resolveInputToUrl(rawInput: String, searchEngine: SearchEngine): String {
+    fun detectShortcutPrefix(
+        rawInput: String,
+        shortcuts: List<SearchShortcut>
+    ): Pair<SearchShortcut, String>? {
+        val trimmed = rawInput.replace("\n", " ").replace("\r", " ").trimStart()
+        val colonIdx = trimmed.indexOf(':')
+        if (colonIdx <= 0) return null
+        val prefix = trimmed.substring(0, colonIdx).trim().lowercase()
+        if (prefix in setOf("http", "https", "about", "data", "nova", "file", "content", "javascript")) {
+            return null
+        }
+        val matched = shortcuts.firstOrNull {
+            it.isEnabled && SearchShortcutRegistry.normalizeKeyword(it.keyword) == prefix
+        } ?: return null
+        val query = trimmed.substring(colonIdx + 1).trim()
+        return matched to query
+    }
+
+    fun matchSearchShortcut(
+        rawInput: String,
+        shortcuts: List<SearchShortcut>
+    ): MatchedSearchShortcut? {
+        val (shortcut, query) = detectShortcutPrefix(rawInput, shortcuts) ?: return null
+        if (query.isBlank()) return null
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val resolvedUrl = shortcut.urlTemplate.replace("%s", encoded)
+        return MatchedSearchShortcut(
+            shortcut = shortcut,
+            query = query,
+            resolvedUrl = resolvedUrl
+        )
+    }
+
+    fun resolveInputToUrl(
+        rawInput: String,
+        searchEngine: SearchEngine,
+        shortcuts: List<SearchShortcut> = SearchShortcutRegistry.DEFAULT_SHORTCUTS
+    ): String {
         val trimmed = rawInput.replace("\n", " ").replace("\r", " ").trim()
         if (trimmed.isEmpty()) return ""
+
+        matchSearchShortcut(trimmed, shortcuts)?.let { matched ->
+            return matched.resolvedUrl
+        }
 
         val lower = trimmed.lowercase()
         if (lower.startsWith("http://") ||
@@ -136,10 +335,15 @@ object BrowserUrlUtils {
     fun isAllowedWebUrl(url: String): Boolean {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return false
-        val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
-        val scheme = uri.scheme?.lowercase() ?: return false
-        if (scheme !in ALLOWED_WEB_SCHEMES) return false
-        if ((scheme == "http" || scheme == "https") && uri.host.isNullOrBlank()) return false
+        val androidUri = runCatching { Uri.parse(trimmed) }.getOrNull()
+        val (scheme, host) = if (androidUri != null) {
+            androidUri.scheme?.lowercase() to androidUri.host
+        } else {
+            val jvmUri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+            jvmUri.scheme?.lowercase() to jvmUri.host
+        }
+        if (scheme == null || scheme !in ALLOWED_WEB_SCHEMES) return false
+        if ((scheme == "http" || scheme == "https") && host.isNullOrBlank()) return false
         return true
     }
 
@@ -153,8 +357,10 @@ object BrowserUrlUtils {
     fun extractDisplayHost(url: String): String {
         if (url.isBlank()) return ""
         return runCatching {
-            val host = Uri.parse(url).host.orEmpty()
-            host.removePrefix("www.").ifBlank { url }
+            val host = URI(url).host.orEmpty()
+            host.removePrefix("www.").ifBlank {
+                Uri.parse(url).host.orEmpty().removePrefix("www.").ifBlank { url }
+            }
         }.getOrDefault(url)
     }
 

@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 
 @Database(
     entities = [
+        BrowserProfileEntity::class,
+        SiteDesktopPreferenceEntity::class,
         BookmarkEntity::class,
         HistoryEntity::class,
         FavoriteEntity::class,
@@ -22,15 +24,18 @@ import kotlinx.coroutines.launch
         CustomBlockRuleEntity::class,
         ReadingListEntity::class,
         WebNoteEntity::class,
+        ClipboardEntryEntity::class,
         WorkspaceEntity::class,
         SitePermissionEntity::class,
         TabSessionEntity::class,
         TabSessionMetadataEntity::class
     ],
-    version = 5,
+    version = 7,
     exportSchema = false
 )
 abstract class NovaDatabase : RoomDatabase() {
+    abstract fun browserProfileDao(): BrowserProfileDao
+    abstract fun siteDesktopPreferenceDao(): SiteDesktopPreferenceDao
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun historyDao(): HistoryDao
     abstract fun favoriteDao(): FavoriteDao
@@ -38,6 +43,7 @@ abstract class NovaDatabase : RoomDatabase() {
     abstract fun blockRuleDao(): BlockRuleDao
     abstract fun readingListDao(): ReadingListDao
     abstract fun webNoteDao(): WebNoteDao
+    abstract fun clipboardDao(): ClipboardDao
     abstract fun workspaceDao(): WorkspaceDao
     abstract fun sitePermissionDao(): SitePermissionDao
     abstract fun tabSessionDao(): TabSessionDao
@@ -80,6 +86,43 @@ abstract class NovaDatabase : RoomDatabase() {
                 }
             }
         }
+
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runLoggedMigration(5, 6) {
+                    ensurePhase1TablesAndProfileColumns(db)
+                }
+            }
+        }
+
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runLoggedMigration(6, 7) {
+                    ensurePhase2TablesAndHighlightColumns(db)
+                }
+            }
+        }
+
+        internal const val SQL_CREATE_BROWSER_PROFILES = """
+            CREATE TABLE IF NOT EXISTS browser_profiles (
+                id TEXT NOT NULL PRIMARY KEY,
+                name TEXT NOT NULL,
+                iconKey TEXT NOT NULL,
+                accentHex INTEGER NOT NULL,
+                isDefault INTEGER NOT NULL,
+                searchEngine TEXT NOT NULL,
+                desktopModeDefault INTEGER NOT NULL,
+                createdAt INTEGER NOT NULL
+            )
+        """
+
+        internal const val SQL_CREATE_SITE_DESKTOP_PREFS = """
+            CREATE TABLE IF NOT EXISTS site_desktop_prefs (
+                domain TEXT NOT NULL PRIMARY KEY,
+                desktopEnabled INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL
+            )
+        """
 
         internal const val SQL_CREATE_DOWNLOADS = """
             CREATE TABLE IF NOT EXISTS downloads (
@@ -127,9 +170,41 @@ abstract class NovaDatabase : RoomDatabase() {
                 linkedUrl TEXT NOT NULL,
                 linkedTitle TEXT NOT NULL,
                 isClip INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL,
+                isHighlight INTEGER NOT NULL DEFAULT 0,
+                highlightColor TEXT NOT NULL DEFAULT '',
+                annotation TEXT NOT NULL DEFAULT '',
+                contextSnippet TEXT NOT NULL DEFAULT '',
+                tags TEXT NOT NULL DEFAULT '',
+                profileId TEXT NOT NULL DEFAULT 'default'
+            )
+        """
+
+        internal const val SQL_CREATE_WEB_NOTES_PROFILE_INDEX =
+            "CREATE INDEX IF NOT EXISTS index_web_notes_profileId ON web_notes(profileId)"
+
+        internal const val SQL_CREATE_WEB_NOTES_URL_INDEX =
+            "CREATE INDEX IF NOT EXISTS index_web_notes_linkedUrl ON web_notes(linkedUrl)"
+
+        internal const val SQL_CREATE_CLIPBOARD_ENTRIES = """
+            CREATE TABLE IF NOT EXISTS clipboard_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                content TEXT NOT NULL,
+                isUrl INTEGER NOT NULL,
+                isPinned INTEGER NOT NULL,
+                sourceTitle TEXT NOT NULL,
+                sourceHost TEXT NOT NULL,
+                profileId TEXT NOT NULL DEFAULT 'default',
+                createdAt INTEGER NOT NULL,
                 updatedAt INTEGER NOT NULL
             )
         """
+
+        internal const val SQL_CREATE_CLIPBOARD_PROFILE_INDEX =
+            "CREATE INDEX IF NOT EXISTS index_clipboard_entries_profileId ON clipboard_entries(profileId)"
+
+        internal const val SQL_CREATE_CLIPBOARD_CREATED_INDEX =
+            "CREATE INDEX IF NOT EXISTS index_clipboard_entries_createdAt ON clipboard_entries(createdAt)"
 
         internal const val SQL_CREATE_WORKSPACES = """
             CREATE TABLE IF NOT EXISTS workspaces (
@@ -137,9 +212,13 @@ abstract class NovaDatabase : RoomDatabase() {
                 name TEXT NOT NULL,
                 tabsJson TEXT NOT NULL,
                 tabCount INTEGER NOT NULL,
-                updatedAt INTEGER NOT NULL
+                updatedAt INTEGER NOT NULL,
+                profileId TEXT NOT NULL DEFAULT 'default'
             )
         """
+
+        internal const val SQL_CREATE_WORKSPACES_PROFILE_INDEX =
+            "CREATE INDEX IF NOT EXISTS index_workspaces_profileId ON workspaces(profileId)"
 
         internal const val SQL_CREATE_SITE_PERMISSIONS = """
             CREATE TABLE IF NOT EXISTS site_permissions (
@@ -165,21 +244,31 @@ abstract class NovaDatabase : RoomDatabase() {
                 topicGroup TEXT,
                 isIncognito INTEGER NOT NULL,
                 lastActiveAt INTEGER NOT NULL,
-                updatedAt INTEGER NOT NULL
+                updatedAt INTEGER NOT NULL,
+                profileId TEXT NOT NULL DEFAULT 'default',
+                desktopOverride INTEGER,
+                timelineJson TEXT NOT NULL DEFAULT '[]'
             )
         """
 
         internal const val SQL_CREATE_TAB_SESSIONS_INDEX =
             "CREATE INDEX IF NOT EXISTS index_tab_sessions_sortOrder ON tab_sessions(sortOrder)"
 
+        internal const val SQL_CREATE_TAB_SESSIONS_PROFILE_INDEX =
+            "CREATE INDEX IF NOT EXISTS index_tab_sessions_profileId ON tab_sessions(profileId)"
+
         internal const val SQL_CREATE_TAB_SESSION_METADATA = """
             CREATE TABLE IF NOT EXISTS tab_session_metadata (
                 sessionKey TEXT NOT NULL PRIMARY KEY,
                 activeTabId TEXT NOT NULL,
                 tabCount INTEGER NOT NULL,
-                savedAt INTEGER NOT NULL
+                savedAt INTEGER NOT NULL,
+                profileId TEXT NOT NULL DEFAULT 'default'
             )
         """
+
+        internal const val SQL_CREATE_TAB_SESSION_METADATA_PROFILE_INDEX =
+            "CREATE INDEX IF NOT EXISTS index_tab_session_metadata_profileId ON tab_session_metadata(profileId)"
 
         private data class ExpectedColumnSpec(
             val type: String,
@@ -295,6 +384,11 @@ abstract class NovaDatabase : RoomDatabase() {
             db.execSQL(SQL_CREATE_BLOCK_RULES)
             db.execSQL(SQL_CREATE_READING_LIST)
             db.execSQL(SQL_CREATE_WEB_NOTES)
+            db.execSQL(SQL_CREATE_WEB_NOTES_PROFILE_INDEX)
+            db.execSQL(SQL_CREATE_WEB_NOTES_URL_INDEX)
+            db.execSQL(SQL_CREATE_CLIPBOARD_ENTRIES)
+            db.execSQL(SQL_CREATE_CLIPBOARD_PROFILE_INDEX)
+            db.execSQL(SQL_CREATE_CLIPBOARD_CREATED_INDEX)
             db.execSQL(SQL_CREATE_WORKSPACES)
             db.execSQL(SQL_CREATE_SITE_PERMISSIONS)
             db.execSQL(SQL_CREATE_SITE_PERMISSIONS_INDEX)
@@ -325,6 +419,77 @@ abstract class NovaDatabase : RoomDatabase() {
             db.execSQL(SQL_CREATE_TAB_SESSIONS)
             db.execSQL(SQL_CREATE_TAB_SESSIONS_INDEX)
             db.execSQL(SQL_CREATE_TAB_SESSION_METADATA)
+        }
+
+        private fun ensurePhase1TablesAndProfileColumns(db: SupportSQLiteDatabase) {
+            db.execSQL(SQL_CREATE_BROWSER_PROFILES)
+            db.execSQL(SQL_CREATE_SITE_DESKTOP_PREFS)
+            seedDefaultProfileRow(db)
+
+            ensureColumn(db, "bookmarks", "profileId", "TEXT NOT NULL DEFAULT 'default'")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_bookmarks_profileId ON bookmarks(profileId)")
+
+            ensureColumn(db, "history", "profileId", "TEXT NOT NULL DEFAULT 'default'")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_history_profileId ON history(profileId)")
+
+            ensureColumn(db, "favorites", "profileId", "TEXT NOT NULL DEFAULT 'default'")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_favorites_profileId ON favorites(profileId)")
+
+            ensureColumn(db, "workspaces", "profileId", "TEXT NOT NULL DEFAULT 'default'")
+            db.execSQL(SQL_CREATE_WORKSPACES_PROFILE_INDEX)
+
+            ensureTabSessionTables(db)
+            ensureColumn(db, "tab_sessions", "profileId", "TEXT NOT NULL DEFAULT 'default'")
+            ensureColumn(db, "tab_sessions", "desktopOverride", "INTEGER")
+            ensureColumn(db, "tab_sessions", "timelineJson", "TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL(SQL_CREATE_TAB_SESSIONS_PROFILE_INDEX)
+
+            ensureColumn(db, "tab_session_metadata", "profileId", "TEXT NOT NULL DEFAULT 'default'")
+            db.execSQL(SQL_CREATE_TAB_SESSION_METADATA_PROFILE_INDEX)
+        }
+
+        private fun ensurePhase2TablesAndHighlightColumns(db: SupportSQLiteDatabase) {
+            if (readTableColumns(db, "web_notes").isEmpty()) {
+                db.execSQL(SQL_CREATE_WEB_NOTES)
+            } else {
+                ensureColumn(db, "web_notes", "isHighlight", "INTEGER NOT NULL DEFAULT 0")
+                ensureColumn(db, "web_notes", "highlightColor", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, "web_notes", "annotation", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, "web_notes", "contextSnippet", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, "web_notes", "tags", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, "web_notes", "profileId", "TEXT NOT NULL DEFAULT 'default'")
+            }
+            db.execSQL(SQL_CREATE_WEB_NOTES_PROFILE_INDEX)
+            db.execSQL(SQL_CREATE_WEB_NOTES_URL_INDEX)
+
+            db.execSQL(SQL_CREATE_CLIPBOARD_ENTRIES)
+            db.execSQL(SQL_CREATE_CLIPBOARD_PROFILE_INDEX)
+            db.execSQL(SQL_CREATE_CLIPBOARD_CREATED_INDEX)
+        }
+
+        private fun seedDefaultProfileRow(db: SupportSQLiteDatabase) {
+            val now = System.currentTimeMillis()
+            db.execSQL(
+                """
+                INSERT OR IGNORE INTO browser_profiles (
+                    id, name, iconKey, accentHex, isDefault, searchEngine, desktopModeDefault, createdAt
+                ) VALUES (
+                    'default', 'Personal', 'person', ${0xFF0EA5E9L}, 1, 'GOOGLE', 0, $now
+                )
+                """.trimIndent()
+            )
+        }
+
+        private fun ensureColumn(
+            db: SupportSQLiteDatabase,
+            tableName: String,
+            columnName: String,
+            columnDefinition: String
+        ) {
+            val cols = readTableColumns(db, tableName)
+            if (cols.isNotEmpty() && columnName !in cols) {
+                db.execSQL("ALTER TABLE $tableName ADD COLUMN $columnName $columnDefinition")
+            }
         }
 
         private fun hasExactDownloadsSchema(db: SupportSQLiteDatabase): Boolean {
@@ -403,13 +568,14 @@ abstract class NovaDatabase : RoomDatabase() {
                 NovaDatabase::class.java,
                 "nova_browser.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
+                        seedDefaultProfileRow(db)
                         CoroutineScope(Dispatchers.IO).launch {
                             runCatching {
-                                seedStarterFavorites(getInstance(appContext).favoriteDao())
+                                seedStarterFavorites(getInstance(appContext).favoriteDao(), "default")
                             }.onFailure { err ->
                                 NovaDiagnostics.log(
                                     category = DiagnosticCategory.DATABASE,
@@ -420,6 +586,11 @@ abstract class NovaDatabase : RoomDatabase() {
                                 )
                             }
                         }
+                    }
+
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        runCatching { seedDefaultProfileRow(db) }
                     }
 
                     override fun onDestructiveMigration(db: SupportSQLiteDatabase) {
@@ -435,39 +606,44 @@ abstract class NovaDatabase : RoomDatabase() {
                 .build()
         }
 
-        private suspend fun seedStarterFavorites(dao: FavoriteDao) {
-            if (dao.count() == 0) {
+        internal suspend fun seedStarterFavorites(dao: FavoriteDao, profileId: String = "default") {
+            if (dao.count(profileId) == 0) {
                 dao.insertAll(
                     listOf(
                         FavoriteEntity(
                             title = "Wikipedia",
                             url = "https://en.m.wikipedia.org",
                             colorHex = 0xFF0284C7,
-                            sortOrder = 0
+                            sortOrder = 0,
+                            profileId = profileId
                         ),
                         FavoriteEntity(
                             title = "GitHub",
                             url = "https://github.com",
                             colorHex = 0xFF1E293B,
-                            sortOrder = 1
+                            sortOrder = 1,
+                            profileId = profileId
                         ),
                         FavoriteEntity(
                             title = "Hacker News",
                             url = "https://news.ycombinator.com",
                             colorHex = 0xFFEA580C,
-                            sortOrder = 2
+                            sortOrder = 2,
+                            profileId = profileId
                         ),
                         FavoriteEntity(
                             title = "MDN Docs",
                             url = "https://developer.mozilla.org",
                             colorHex = 0xFF4F46E5,
-                            sortOrder = 3
+                            sortOrder = 3,
+                            profileId = profileId
                         ),
                         FavoriteEntity(
                             title = "DuckDuckGo",
                             url = "https://duckduckgo.com",
                             colorHex = 0xFF0D9488,
-                            sortOrder = 4
+                            sortOrder = 4,
+                            profileId = profileId
                         )
                     )
                 )

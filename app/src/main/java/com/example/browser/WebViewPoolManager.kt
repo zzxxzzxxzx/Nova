@@ -37,6 +37,7 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.content.ContextCompat
+import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
@@ -58,9 +59,11 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 enum class TextSelectionAction(val title: String) {
+    HIGHLIGHT("Highlight"),
+    CLIP_NOTE("Clip to Notes"),
+    COPY_TO_NOVA("Copy to NOVA"),
     SEARCH("Search Selected"),
-    TRANSLATE("Translate"),
-    CLIP_NOTE("Clip to Notes")
+    TRANSLATE("Translate")
 }
 
 interface WebViewEventCallbacks {
@@ -99,6 +102,14 @@ interface WebViewEventCallbacks {
         allowMultiple: Boolean
     ): Boolean = false
     fun onSelectedTextAction(tabId: String, action: TextSelectionAction, selectedText: String)
+    fun onSelectedTextWithContext(
+        tabId: String,
+        action: TextSelectionAction,
+        selectedText: String,
+        contextSnippet: String
+    ) {
+        onSelectedTextAction(tabId, action, selectedText)
+    }
     fun onSnippetAndMetricsExtracted(tabId: String, snippet: String, domNodes: Int, heapMb: Double)
     fun onPermissionRequested(tabId: String, request: PermissionRequest)
     fun onPermissionRequestCanceled(tabId: String, request: PermissionRequest) {}
@@ -109,7 +120,7 @@ interface WebViewEventCallbacks {
 class NovaWebView(
     private val mutableContext: MutableContextWrapper,
     private val appContext: Context,
-    private val onSelectionMenuAction: (TextSelectionAction, String) -> Unit
+    private val onSelectionMenuAction: (TextSelectionAction, String, String) -> Unit
 ) : WebView(mutableContext) {
 
     @Volatile
@@ -175,10 +186,19 @@ class NovaWebView(
                 val matched = TextSelectionAction.entries.getOrNull(actionIndex)
                 if (matched != null) {
                     if (!isTerminatedOrDestroyed) {
-                        evaluateJavascript("(function(){ return window.getSelection ? window.getSelection().toString() : ''; })();") { raw ->
-                            val selected = PageIntelligenceExtractor.unescapeEvalResult(raw).trim()
-                            if (selected.isNotBlank()) {
-                                onSelectionMenuAction(matched, selected)
+                        if (matched == TextSelectionAction.HIGHLIGHT) {
+                            evaluateJavascript(WebHighlightEngine.JS_EXTRACT_SELECTION_WITH_CONTEXT) { raw ->
+                                val (selected, contextSnippet) = WebHighlightEngine.parseSelectionWithContextJson(raw)
+                                if (selected.isNotBlank()) {
+                                    onSelectionMenuAction(matched, selected, contextSnippet)
+                                }
+                            }
+                        } else {
+                            evaluateJavascript("(function(){ return window.getSelection ? window.getSelection().toString() : ''; })();") { raw ->
+                                val selected = PageIntelligenceExtractor.unescapeEvalResult(raw).trim()
+                                if (selected.isNotBlank()) {
+                                    onSelectionMenuAction(matched, selected, "")
+                                }
                             }
                         }
                     }
@@ -226,12 +246,16 @@ class WebViewPoolManager(
     private val normalPool = ConcurrentHashMap<String, NovaWebView>()
     private val privatePool = ConcurrentHashMap<String, NovaWebView>()
     private val incognitoMap = ConcurrentHashMap<String, Boolean>()
+    private val tabProfileMap = ConcurrentHashMap<String, String>()
     // Thread-safe URL cache so shouldInterceptRequest (Chromium IO thread) NEVER calls WebView.getUrl()
     private val activeUrlByTab = ConcurrentHashMap<String, String>()
     private val crashCountByTab = ConcurrentHashMap<String, Int>()
     private val pausedTabIds = ConcurrentHashMap.newKeySet<String>()
     private val allowedHttpOnce = ConcurrentHashMap.newKeySet<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun isMultiProfileIsolationSupported(): Boolean =
+        WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
 
     @Volatile
     private var currentSettings: BrowserSettings = BrowserSettings()
@@ -314,8 +338,10 @@ class WebViewPoolManager(
         tabId: String,
         isIncognito: Boolean,
         isDesktopMode: Boolean,
-        hostContext: Context? = null
+        hostContext: Context? = null,
+        profileId: String = "default"
     ): NovaWebView? {
+        val resolvedProfileId = if (isIncognito) "incognito" else profileId.trim().ifBlank { "default" }
         // Never cross session boundaries: reject/purge any stale WebView in the opposite session pool
         poolFor(!isIncognito).remove(tabId)?.let { crossSessionView ->
             crossSessionView.isTerminatedOrDestroyed = true
@@ -326,7 +352,8 @@ class WebViewPoolManager(
 
         val targetPool = poolFor(isIncognito)
         targetPool[tabId]?.let { existing ->
-            if (!existing.isTerminatedOrDestroyed && incognitoMap[tabId] == isIncognito) {
+            val profileMatches = isIncognito || tabProfileMap[tabId] == resolvedProfileId
+            if (!existing.isTerminatedOrDestroyed && incognitoMap[tabId] == isIncognito && profileMatches) {
                 if (hostContext != null) {
                     existing.attachActivityContext(hostContext)
                 }
@@ -341,8 +368,8 @@ class WebViewPoolManager(
 
         return try {
             val wrappedContext = MutableContextWrapper(hostContext ?: appContext)
-            val webView = NovaWebView(wrappedContext, appContext) { action, selectedText ->
-                callbacks.onSelectedTextAction(tabId, action, selectedText)
+            val webView = NovaWebView(wrappedContext, appContext) { action, selectedText, contextSnippet ->
+                callbacks.onSelectedTextWithContext(tabId, action, selectedText, contextSnippet)
             }.apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -367,22 +394,41 @@ class WebViewPoolManager(
                 }
             }
 
-            if (isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                runCatching {
-                    ProfileStore.getInstance().getOrCreateProfile(INCOGNITO_PROFILE_NAME)
-                    WebViewCompat.setProfile(webView, INCOGNITO_PROFILE_NAME)
-                }.onFailure { err ->
-                    NovaDiagnostics.log(
-                        category = DiagnosticCategory.WEBVIEW_INIT,
-                        severity = DiagnosticSeverity.WARNING,
-                        title = "Incognito profile setup failed",
-                        detail = "Falling back to cleared default cookie separation.",
-                        throwable = err
-                    )
+            if (isMultiProfileIsolationSupported()) {
+                if (isIncognito) {
+                    runCatching {
+                        ProfileStore.getInstance().getOrCreateProfile(INCOGNITO_PROFILE_NAME)
+                        WebViewCompat.setProfile(webView, INCOGNITO_PROFILE_NAME)
+                    }.onFailure { err ->
+                        NovaDiagnostics.log(
+                            category = DiagnosticCategory.WEBVIEW_INIT,
+                            severity = DiagnosticSeverity.WARNING,
+                            title = "Incognito profile setup failed",
+                            detail = "Falling back to cleared default cookie separation.",
+                            throwable = err
+                        )
+                    }
+                } else {
+                    val webProfileName = resolveWebViewProfileName(resolvedProfileId)
+                    runCatching {
+                        if (webProfileName != Profile.DEFAULT_PROFILE_NAME) {
+                            ProfileStore.getInstance().getOrCreateProfile(webProfileName)
+                        }
+                        WebViewCompat.setProfile(webView, webProfileName)
+                    }.onFailure { err ->
+                        NovaDiagnostics.log(
+                            category = DiagnosticCategory.WEBVIEW_INIT,
+                            severity = DiagnosticSeverity.WARNING,
+                            title = "Browser profile setup failed",
+                            detail = "Profile=$resolvedProfileId fell back to default WebView profile.",
+                            throwable = err
+                        )
+                    }
                 }
             }
 
             incognitoMap[tabId] = isIncognito
+            tabProfileMap[tabId] = resolvedProfileId
             configureWebView(webView, tabId, isIncognito, isDesktopMode)
             targetPool[tabId] = webView
             webView
@@ -407,9 +453,16 @@ class WebViewPoolManager(
         isIncognito: Boolean,
         isDesktopMode: Boolean,
         container: ViewGroup,
-        hostContext: Context
+        hostContext: Context,
+        profileId: String = "default"
     ): Boolean {
-        val webView = getOrCreateWebView(tabId, isIncognito, isDesktopMode, hostContext) ?: return false
+        val webView = getOrCreateWebView(
+            tabId = tabId,
+            isIncognito = isIncognito,
+            isDesktopMode = isDesktopMode,
+            hostContext = hostContext,
+            profileId = profileId
+        ) ?: return false
         if (webView.isTerminatedOrDestroyed) return false
         webView.attachActivityContext(hostContext)
         if (webView.parent !== container) {
@@ -454,7 +507,8 @@ class WebViewPoolManager(
         tabId: String,
         url: String,
         isIncognito: Boolean,
-        isDesktopMode: Boolean
+        isDesktopMode: Boolean,
+        profileId: String = "default"
     ): Boolean {
         if (!BrowserUrlUtils.isAllowedWebUrl(url)) {
             NovaDiagnostics.log(
@@ -467,7 +521,12 @@ class WebViewPoolManager(
             return false
         }
 
-        val wv = getOrCreateWebView(tabId, isIncognito, isDesktopMode) ?: return false
+        val wv = getOrCreateWebView(
+            tabId = tabId,
+            isIncognito = isIncognito,
+            isDesktopMode = isDesktopMode,
+            profileId = profileId
+        ) ?: return false
         if (wv.isTerminatedOrDestroyed) return false
         return try {
             activeUrlByTab[tabId] = url
@@ -484,6 +543,31 @@ class WebViewPoolManager(
             callbacks.onNetworkError(tabId, t.localizedMessage ?: "Navigation failed.")
             false
         }
+    }
+
+    fun navigateToTimelineEntry(
+        tabId: String,
+        isIncognito: Boolean,
+        isDesktopMode: Boolean,
+        profileId: String,
+        stepsDelta: Int,
+        targetUrl: String
+    ): Boolean {
+        val existing = getExistingWebView(tabId, isIncognito)
+        if (existing != null && stepsDelta != 0 && existing.canGoBackOrForward(stepsDelta)) {
+            val historyList = runCatching { existing.copyBackForwardList() }.getOrNull()
+            val candidateIndex = (historyList?.currentIndex ?: -1) + stepsDelta
+            val historyUrl = if (historyList != null && candidateIndex in 0 until historyList.size) {
+                historyList.getItemAtIndex(candidateIndex)?.url.orEmpty()
+            } else ""
+            if (historyUrl.isNotBlank() && historyUrl.trimEnd('/') == targetUrl.trimEnd('/')) {
+                activeUrlByTab[tabId] = targetUrl
+                existing.goBackOrForward(stepsDelta)
+                callbacks.onNavigationStateChanged(tabId, existing.canGoBack(), existing.canGoForward())
+                return true
+            }
+        }
+        return safeLoadUrl(tabId, targetUrl, isIncognito, isDesktopMode, profileId)
     }
 
     fun normalPoolTabIds(): Set<String> = normalPool.keys.toSet()
@@ -503,12 +587,17 @@ class WebViewPoolManager(
         expectedUrl: String,
         isIncognito: Boolean,
         isDesktopMode: Boolean,
-        savedState: Bundle
+        savedState: Bundle,
+        profileId: String = "default"
     ): Boolean {
         if (isIncognito || savedState.isEmpty) return false
         if (expectedUrl.isNotBlank() && !BrowserUrlUtils.isAllowedWebUrl(expectedUrl)) return false
-        val wv = getOrCreateWebView(tabId, isIncognito = false, isDesktopMode = isDesktopMode)
-            ?: return false
+        val wv = getOrCreateWebView(
+            tabId = tabId,
+            isIncognito = false,
+            isDesktopMode = isDesktopMode,
+            profileId = profileId
+        ) ?: return false
         if (wv.isTerminatedOrDestroyed) return false
         return runCatching {
             if (expectedUrl.isNotBlank()) {
@@ -1088,7 +1177,7 @@ class WebViewPoolManager(
     }
 
     private fun getCookieManagerForWebView(webView: WebView, isIncognito: Boolean): CookieManager {
-        if (isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        if (isMultiProfileIsolationSupported()) {
             val profile = runCatching { WebViewCompat.getProfile(webView) }.getOrNull()
             if (profile != null) return profile.cookieManager
         }
@@ -1188,6 +1277,218 @@ class WebViewPoolManager(
                 onResult(title, content)
             }
         }.onFailure { onResult("", "") }
+    }
+
+    fun evaluateJavascriptSafe(
+        tabId: String,
+        script: String,
+        isIncognito: Boolean? = null,
+        onResult: (String?) -> Unit = {}
+    ) {
+        val webView = getExistingWebView(tabId, isIncognito)
+        if (webView == null || webView.isTerminatedOrDestroyed) {
+            onResult(null)
+            return
+        }
+        runCatching {
+            webView.evaluateJavascript(script) { raw -> onResult(raw) }
+        }.onFailure {
+            onResult(null)
+        }
+    }
+
+    fun applyHighlightsToTab(
+        tabId: String,
+        isIncognito: Boolean,
+        highlights: List<HighlightAnchorPayload>,
+        scrollToId: Long? = null,
+        onResult: (applied: Int, missing: Int) -> Unit = { _, _ -> }
+    ) {
+        if (isIncognito || highlights.isEmpty()) {
+            onResult(0, 0)
+            return
+        }
+        val webView = getExistingWebView(tabId, isIncognito = false)
+        if (webView == null || webView.isTerminatedOrDestroyed) {
+            onResult(0, highlights.size)
+            return
+        }
+        val script = WebHighlightEngine.buildHighlightInjectionJs(highlights, scrollToId)
+        runCatching {
+            webView.evaluateJavascript(script) { raw ->
+                val (applied, missing) = WebHighlightEngine.parseHighlightApplyReport(raw)
+                onResult(applied, missing)
+            }
+        }.onFailure {
+            onResult(0, highlights.size)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun createEphemeralComparisonWebView(
+        hostContext: Context,
+        isIncognito: Boolean,
+        profileId: String,
+        onUrlUpdated: (String) -> Unit,
+        onTitleUpdated: (String) -> Unit,
+        onProgressUpdated: (Int) -> Unit,
+        onNavStateUpdated: (canGoBack: Boolean, canGoForward: Boolean) -> Unit,
+        onError: (String) -> Unit
+    ): NovaWebView? {
+        return try {
+            val wrappedContext = MutableContextWrapper(hostContext)
+            val webView = NovaWebView(wrappedContext, appContext) { _, _, _ -> }.apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                attachActivityContext(hostContext)
+                setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+            if (isMultiProfileIsolationSupported()) {
+                val targetProfile = if (isIncognito) INCOGNITO_PROFILE_NAME else resolveWebViewProfileName(profileId)
+                runCatching {
+                    if (targetProfile != Profile.DEFAULT_PROFILE_NAME) {
+                        ProfileStore.getInstance().getOrCreateProfile(targetProfile)
+                    }
+                    WebViewCompat.setProfile(webView, targetProfile)
+                }
+            }
+            webView.settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = !isIncognito
+                @Suppress("DEPRECATION")
+                saveFormData = !isIncognito
+                allowFileAccess = false
+                allowContentAccess = true
+                setSupportMultipleWindows(false)
+                javaScriptCanOpenWindowsAutomatically = false
+                builtInZoomControls = true
+                displayZoomControls = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                cacheMode = if (isIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+                userAgentString = defaultUserAgent
+            }
+            applySettingsToWebView(webView, currentSettings, isIncognito)
+
+            val activePaneUrlRef = java.util.concurrent.atomic.AtomicReference("")
+            webView.webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    mainHandler.post { onProgressUpdated(newProgress) }
+                }
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    if (!title.isNullOrBlank()) {
+                        mainHandler.post { onTitleUpdated(title) }
+                    }
+                }
+            }
+            webView.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return false
+                    val urlStr = uri.toString()
+                    val scheme = uri.scheme?.lowercase().orEmpty()
+                    if (scheme != "http" && scheme != "https") return true
+                    if (scheme == "http" && currentSettings.httpsOnlyWarning && request.isForMainFrame) {
+                        mainHandler.post { onError("HTTPS-Only warning: $urlStr uses insecure HTTP.") }
+                        return true
+                    }
+                    if (request.isForMainFrame) activePaneUrlRef.set(urlStr)
+                    return false
+                }
+
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    return try {
+                        val reqUrl = request?.url?.toString() ?: return null
+                        val pageUrl = activePaneUrlRef.get().ifBlank { reqUrl }
+                        val s = currentSettings
+                        val decision = adBlockerEngine.evaluateRequest(
+                            requestUrl = reqUrl,
+                            pageUrl = pageUrl,
+                            adBlockerEnabled = s.adBlockerEnabled,
+                            trackerProtectionEnabled = s.trackerProtectionEnabled
+                        )
+                        if (decision.shouldBlock) adBlockerEngine.emptyWebResponse() else null
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    val u = url.orEmpty()
+                    if (u.isNotBlank()) {
+                        activePaneUrlRef.set(u)
+                        mainHandler.post { onUrlUpdated(u) }
+                    }
+                    view?.let { v -> mainHandler.post { onNavStateUpdated(v.canGoBack(), v.canGoForward()) } }
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    val u = url.orEmpty()
+                    if (u.isNotBlank()) {
+                        activePaneUrlRef.set(u)
+                        mainHandler.post { onUrlUpdated(u) }
+                    }
+                    val t = view?.title.orEmpty()
+                    if (t.isNotBlank()) {
+                        mainHandler.post { onTitleUpdated(t) }
+                    }
+                    view?.let { v -> mainHandler.post { onNavStateUpdated(v.canGoBack(), v.canGoForward()) } }
+                }
+
+                override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                    handler?.cancel()
+                    mainHandler.post { onError("Blocked: TLS/SSL certificate could not be verified.") }
+                }
+
+                override fun onSafeBrowsingHit(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    threatType: Int,
+                    callback: SafeBrowsingResponse?
+                ) {
+                    callback?.backToSafety(true)
+                    mainHandler.post { onError("Blocked by Safe Browsing protection.") }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        val msg = error?.description?.toString().orEmpty().ifBlank { "Unable to load webpage." }
+                        mainHandler.post { onError(msg) }
+                    }
+                }
+            }
+            webView
+        } catch (t: Throwable) {
+            NovaDiagnostics.log(
+                category = DiagnosticCategory.WEBVIEW_INIT,
+                severity = DiagnosticSeverity.WARNING,
+                title = "Comparison WebView init failed",
+                detail = t.message ?: "Unknown error",
+                throwable = t
+            )
+            null
+        }
+    }
+
+    fun destroyEphemeralComparisonWebView(webView: NovaWebView?, isIncognito: Boolean) {
+        if (webView == null) return
+        webView.isTerminatedOrDestroyed = true
+        detachFromParent(webView)
+        webView.detachActivityContext()
+        runCatching { webView.stopLoading() }
+        if (isIncognito) {
+            runCatching {
+                webView.clearCache(true)
+                webView.clearFormData()
+                webView.clearHistory()
+            }
+        }
+        runCatching { webView.destroy() }
     }
 
     fun extractPageIntelligence(tabId: String, onResult: (PageIntelligenceResult) -> Unit) {
@@ -1315,6 +1616,7 @@ class WebViewPoolManager(
     fun destroyTab(tabId: String, isIncognito: Boolean, remainingIncognitoCount: Int) {
         if (incognitoMap[tabId] == isIncognito || !incognitoMap.containsKey(tabId)) {
             incognitoMap.remove(tabId)
+            tabProfileMap.remove(tabId)
             activeUrlByTab.remove(tabId)
             crashCountByTab.remove(tabId)
             pausedTabIds.remove(tabId)
@@ -1338,8 +1640,39 @@ class WebViewPoolManager(
         }
     }
 
+    fun suspendNormalProfileWebViews() {
+        normalPool.keys.toList().forEach { id ->
+            incognitoMap.remove(id)
+            tabProfileMap.remove(id)
+            activeUrlByTab.remove(id)
+            pausedTabIds.remove(id)
+            normalPool.remove(id)?.let { wv ->
+                wv.isTerminatedOrDestroyed = true
+                detachFromParent(wv)
+                wv.detachActivityContext()
+                runCatching { wv.stopLoading() }
+                runCatching { wv.destroy() }
+            }
+        }
+    }
+
+    fun wipeCustomProfileStorage(profileId: String) {
+        val cleanId = profileId.trim()
+        if (cleanId.isBlank() || cleanId == "default") return
+        if (isMultiProfileIsolationSupported()) {
+            val webProfileName = resolveWebViewProfileName(cleanId)
+            runCatching {
+                val store = ProfileStore.getInstance()
+                val profile = store.getProfile(webProfileName)
+                profile?.cookieManager?.removeAllCookies(null)
+                profile?.webStorage?.deleteAllData()
+                store.deleteProfile(webProfileName)
+            }
+        }
+    }
+
     fun wipeIncognitoSessionData() {
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        if (isMultiProfileIsolationSupported()) {
             runCatching {
                 val profile = ProfileStore.getInstance().getProfile(INCOGNITO_PROFILE_NAME)
                 profile?.cookieManager?.removeAllCookies(null)
@@ -1349,11 +1682,20 @@ class WebViewPoolManager(
         }
     }
 
-    fun clearAllBrowsingCookiesAndStorage() {
+    fun clearAllBrowsingCookiesAndStorage(profileId: String = "default") {
         runCatching {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-            WebStorage.getInstance().deleteAllData()
+            val cleanProfileId = profileId.trim().ifBlank { "default" }
+            if (cleanProfileId != "default" && isMultiProfileIsolationSupported()) {
+                val webProfileName = resolveWebViewProfileName(cleanProfileId)
+                val profile = ProfileStore.getInstance().getProfile(webProfileName)
+                profile?.cookieManager?.removeAllCookies(null)
+                profile?.cookieManager?.flush()
+                profile?.webStorage?.deleteAllData()
+            } else {
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+                WebStorage.getInstance().deleteAllData()
+            }
             normalPool.values.forEach { wv ->
                 if (!wv.isTerminatedOrDestroyed) wv.clearCache(true)
             }
@@ -1378,9 +1720,17 @@ class WebViewPoolManager(
         }
         if (hadPrivate) wipeIncognitoSessionData()
         incognitoMap.clear()
+        tabProfileMap.clear()
         activeUrlByTab.clear()
         crashCountByTab.clear()
         pausedTabIds.clear()
+    }
+
+    private fun resolveWebViewProfileName(profileId: String): String {
+        val clean = profileId.trim().ifBlank { "default" }
+        if (clean == "default") return Profile.DEFAULT_PROFILE_NAME
+        val safe = clean.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return "nova_profile_$safe"
     }
 
     companion object {

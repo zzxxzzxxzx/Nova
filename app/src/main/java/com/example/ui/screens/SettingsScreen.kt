@@ -610,5 +610,5 @@ private fun categoryLiveSummary(
     SettingsCategory.ADVANCED ->
         "${settings.addressBarPosition.label} bar • ${settings.textZoomPercent}% zoom"
     SettingsCategory.ABOUT ->
-        "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+        "Version ${BuildConfig.VERSION_NAME}"
 }

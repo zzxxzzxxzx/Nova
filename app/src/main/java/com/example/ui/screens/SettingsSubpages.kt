@@ -80,6 +80,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.db.PermissionPolicy
 import com.example.data.db.SitePermissionType
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Close
 import com.example.data.settings.AddressBarPosition
 import com.example.data.settings.BrowserSettings
 import com.example.data.settings.DisplayRefreshMode
@@ -87,6 +90,8 @@ import com.example.data.settings.QuickLinkItem
 import com.example.data.settings.TabOverviewLayout
 import com.example.data.settings.ThemeMode
 import com.example.data.settings.ToolbarAction
+import com.example.data.settings.ToolbarConfigDefaults
+import com.example.data.settings.ToolbarLayoutStyle
 import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.UiDensity
 import com.example.performance.DisplayPerformanceManager
@@ -113,9 +118,11 @@ data class SettingsSearchEntry(
 
 val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     // General
+    SettingsSearchEntry("profiles", "Browser Profiles", "Manage independent browsing profiles, cookies & sessions", "profiles account work personal switch", SettingsCategory.GENERAL),
     SettingsSearchEntry("restore_session", "Restore Previous Session", "Reopen normal tabs after restarting NOVA", "startup tabs restore session", SettingsCategory.GENERAL),
     SettingsSearchEntry("open_new_tabs", "Open Links in New Tabs", "Automatically open clicked links in new tabs", "links tabs behavior", SettingsCategory.GENERAL),
     SettingsSearchEntry("desktop_mode", "Desktop Mode by Default", "Request desktop site layout on new tabs", "desktop user agent viewport", SettingsCategory.GENERAL),
+    SettingsSearchEntry("site_desktop_rules", "Per-Site Desktop Rules", "Configure Always Desktop or Always Mobile per domain", "desktop mobile site domain rules", SettingsCategory.GENERAL),
     // Appearance & Personalization
     SettingsSearchEntry("theme", "Theme", "Light Glass, Dark AMOLED, or System Default", "dark mode light amoled theme contrast", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("dynamic_color", "Dynamic Color", "Adapt accent palette to device wallpaper", "material you android 12 wallpaper color", SettingsCategory.APPEARANCE),
@@ -126,6 +133,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("wallpaper_studio", "Homepage Wallpaper & Studio", "57 wallpapers across 18 categories, custom photo import, framing & blur", "wallpaper photo studio custom blur dim transparency background nature ocean mountains futuristic space texture monochrome japanese urban", SettingsCategory.APPEARANCE),
     // Homepage & Search
     SettingsSearchEntry("search_engine", "Default Search Engine", "Google, DuckDuckGo, Bing, Brave, or Startpage", "search google bing duckduckgo", SettingsCategory.HOMEPAGE_SEARCH),
+    SettingsSearchEntry("search_shortcuts", "Search Engine Shortcuts", "Keyword prefixes like yt:, wiki:, gh: and custom engines", "search shortcuts bang keyword youtube wikipedia github", SettingsCategory.HOMEPAGE_SEARCH),
     SettingsSearchEntry("search_suggestions", "Search Suggestions", "Show live search and history autocomplete", "autocomplete omnibox suggestions", SettingsCategory.HOMEPAGE_SEARCH),
     SettingsSearchEntry("homepage_url", "Homepage URL", "Use nova://home or a custom website URL", "start page home url", SettingsCategory.HOMEPAGE_SEARCH),
     SettingsSearchEntry("home_greeting", "Header Greeting", "Show time-of-day greeting on homepage", "homepage greeting", SettingsCategory.HOMEPAGE_SEARCH),
@@ -161,15 +169,16 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("background_media", "Background Media Playback", "Keep audio playback and notification active", "audio video background pip media", SettingsCategory.PERFORMANCE),
     // Advanced Settings
     SettingsSearchEntry("address_bar", "Address Bar Position", "Top or Bottom one-handed toolbar placement", "omnibox url bar top bottom", SettingsCategory.ADVANCED),
+    SettingsSearchEntry("toolbar_layout", "Toolbar Layout Style", "Standard, Compact Focus, or Split Action Bar", "toolbar layout compact split bar style", SettingsCategory.ADVANCED),
     SettingsSearchEntry("tab_layout", "Tab Overview Layout", "Visual Grid or Compact List switcher", "tabs overview grid list", SettingsCategory.ADVANCED),
-    SettingsSearchEntry("toolbar_actions", "Toolbar Quick Actions", "Customize up to 3 address bar shortcuts", "toolbar reload reader bookmark share", SettingsCategory.ADVANCED),
+    SettingsSearchEntry("toolbar_actions", "Toolbar Quick Actions", "Customize, reorder, or reset address bar shortcuts", "toolbar reload reader bookmark share reorder", SettingsCategory.ADVANCED),
     SettingsSearchEntry("swipe_nav", "Edge Swipe Back / Forward", "Swipe from screen edges to navigate pages", "gestures swipe back forward", SettingsCategory.ADVANCED),
     SettingsSearchEntry("text_zoom", "Webpage Text Zoom", "Scale webpage font size from 75% to 180%", "accessibility font size zoom scale", SettingsCategory.ADVANCED),
     SettingsSearchEntry("animations", "Smooth Animations", "Enable glass motion transitions", "reduce motion animations", SettingsCategory.ADVANCED),
     SettingsSearchEntry("reading_list", "Reading List", "View saved offline articles", "articles reading list", SettingsCategory.ADVANCED),
     SettingsSearchEntry("notes_clips", "Notes & Web Clips", "View integrated webpage notes and excerpts", "notes web clipper", SettingsCategory.ADVANCED),
     // About NOVA
-    SettingsSearchEntry("version", "NOVA Browser Version", "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) release details", "about version build", SettingsCategory.ABOUT),
+    SettingsSearchEntry("version", "NOVA Browser Version", "Version ${BuildConfig.VERSION_NAME} release details", "about version", SettingsCategory.ABOUT),
     SettingsSearchEntry("diagnostics", "NOVA Diagnostics", "7-domain system health, memory, GPU, network & privacy audit", "diagnostics logs crash gpu webview health export", SettingsCategory.ABOUT),
     SettingsSearchEntry("privacy_policy", "Privacy Policy", "How NOVA handles local storage, zero-telemetry, and private tabs", "privacy policy terms privacy", SettingsCategory.ABOUT),
     SettingsSearchEntry("licenses", "Open-Source Licenses", "Jetpack Compose, AndroidX WebKit, Room, Material 3", "open source notices licenses", SettingsCategory.ABOUT)
@@ -413,6 +422,20 @@ fun SettingsCategorySubpage(
 
     when (category) {
         SettingsCategory.GENERAL -> {
+            val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
+            val profilesList by viewModel.profiles.collectAsStateWithLifecycle()
+            val siteDesktopRules by viewModel.siteDesktopPreferences.collectAsStateWithLifecycle()
+
+            SettingsGroupSurface("Browser Profiles") {
+                HighlightableSettingItem(highlightedSettingKey == "profiles") {
+                    SettingsNavRow(
+                        title = "Active Profile: ${activeProfile?.name ?: "Personal"}",
+                        subtitle = "${profilesList.size} ${if (profilesList.size == 1) "profile" else "profiles"} • Independent tabs, history, bookmarks & cookies",
+                        onClick = { viewModel.openProfilesDialog() }
+                    )
+                }
+            }
+
             SettingsGroupSurface("Startup & Session") {
                 HighlightableSettingItem(highlightedSettingKey == "restore_session") {
                     SettingsSwitchRow(
@@ -440,6 +463,14 @@ fun SettingsCategorySubpage(
                         subtitle = "Request desktop site layout when opening new tabs",
                         checked = settings.desktopModeDefault,
                         onCheckedChange = viewModel::updateDesktopModeDefault
+                    )
+                }
+                SettingsRowDivider()
+                HighlightableSettingItem(highlightedSettingKey == "site_desktop_rules") {
+                    SettingsNavRow(
+                        title = "Per-Site Desktop Rules",
+                        subtitle = if (siteDesktopRules.isEmpty()) "No site overrides stored" else "${siteDesktopRules.size} saved domain layout rules",
+                        onClick = { viewModel.openSiteDesktopRulesDialog() }
                     )
                 }
             }
@@ -611,6 +642,16 @@ fun SettingsCategorySubpage(
             SettingsGroupSurface("Search Engine & Start Page") {
                 HighlightableSettingItem(highlightedSettingKey == "search_engine") {
                     SettingsNavRow("Default Search Engine", settings.searchEngine.label, onClick = onShowSearchEngineDialog)
+                }
+                SettingsRowDivider()
+                HighlightableSettingItem(highlightedSettingKey == "search_shortcuts") {
+                    val enabledShortcuts = settings.searchShortcuts.filter { it.isEnabled }
+                    val previewCodes = enabledShortcuts.take(4).joinToString(", ") { "${it.keyword}:" }
+                    SettingsNavRow(
+                        title = "Search Engine Shortcuts",
+                        subtitle = "${enabledShortcuts.size} active ($previewCodes)",
+                        onClick = { viewModel.openSearchShortcutsDialog() }
+                    )
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "search_suggestions") {
@@ -1001,6 +1042,26 @@ fun SettingsCategorySubpage(
                     }
                 }
                 SettingsRowDivider()
+                HighlightableSettingItem(highlightedSettingKey == "toolbar_layout") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Toolbar Layout Style", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ToolbarLayoutStyle.entries.forEach { style ->
+                                FilterChip(
+                                    selected = settings.toolbarLayoutStyle == style,
+                                    onClick = { viewModel.updateToolbarLayoutStyle(style) },
+                                    label = { Text(style.label) }
+                                )
+                            }
+                        }
+                        Text(
+                            text = settings.toolbarLayoutStyle.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "tab_layout") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Tab Overview Layout", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -1017,8 +1078,80 @@ fun SettingsCategorySubpage(
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "toolbar_actions") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Toolbar Quick Actions (up to 3)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    val orderedActive = remember(settings.toolbarActionOrder, settings.toolbarActions) {
+                        settings.toolbarActionOrder.filter { it in settings.toolbarActions }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Toolbar Quick Actions (${orderedActive.size}/${ToolbarConfigDefaults.MAX_QUICK_ACTIONS})",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Reorder active buttons or pick up to ${ToolbarConfigDefaults.MAX_QUICK_ACTIONS}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(
+                                onClick = { viewModel.resetToolbarDefaults() },
+                                modifier = Modifier.testTag("reset_toolbar_defaults_button")
+                            ) {
+                                Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Reset")
+                            }
+                        }
+                        orderedActive.forEachIndexed { idx, act ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = glass.glassSurfaceElevated,
+                                border = BorderStroke(1.dp, glass.glassBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. ${act.label}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { viewModel.moveToolbarAction(act, -1) },
+                                        enabled = idx > 0,
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Move ${act.label} earlier")
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.moveToolbarAction(act, 1) },
+                                        enabled = idx < orderedActive.lastIndex,
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Move ${act.label} later")
+                                    }
+                                    if (orderedActive.size > ToolbarConfigDefaults.MIN_QUICK_ACTIONS) {
+                                        IconButton(
+                                            onClick = { viewModel.toggleToolbarAction(act) },
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.Close, contentDescription = "Remove ${act.label}", modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ToolbarAction.entries.forEach { act ->
                                 FilterChip(
@@ -1067,7 +1200,7 @@ fun SettingsCategorySubpage(
         SettingsCategory.ABOUT -> {
             SettingsGroupSurface("Application") {
                 HighlightableSettingItem(highlightedSettingKey == "version") {
-                    SettingsNavRow("NOVA Browser", "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Performance, Privacy & Diagnostics", showChevron = false) {}
+                    SettingsNavRow("NOVA Browser", "Version ${BuildConfig.VERSION_NAME} • Performance, Privacy & Diagnostics", showChevron = false) {}
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "diagnostics") {

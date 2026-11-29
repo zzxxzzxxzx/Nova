@@ -9,27 +9,72 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+interface BrowserProfileDao {
+    @Query("SELECT * FROM browser_profiles ORDER BY isDefault DESC, createdAt ASC")
+    fun observeAll(): Flow<List<BrowserProfileEntity>>
+
+    @Query("SELECT * FROM browser_profiles WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): BrowserProfileEntity?
+
+    @Query("SELECT COUNT(*) FROM browser_profiles")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(profile: BrowserProfileEntity)
+
+    @Update
+    suspend fun update(profile: BrowserProfileEntity)
+
+    @Query("DELETE FROM browser_profiles WHERE id = :id AND isDefault = 0")
+    suspend fun deleteCustomProfile(id: String)
+}
+
+@Dao
+interface SiteDesktopPreferenceDao {
+    @Query("SELECT * FROM site_desktop_prefs ORDER BY domain ASC")
+    fun observeAll(): Flow<List<SiteDesktopPreferenceEntity>>
+
+    @Query("SELECT * FROM site_desktop_prefs WHERE LOWER(domain) = LOWER(:domain) LIMIT 1")
+    suspend fun getByDomain(domain: String): SiteDesktopPreferenceEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(pref: SiteDesktopPreferenceEntity)
+
+    @Query("DELETE FROM site_desktop_prefs WHERE LOWER(domain) = LOWER(:domain)")
+    suspend fun deleteByDomain(domain: String)
+
+    @Query("DELETE FROM site_desktop_prefs")
+    suspend fun clearAll()
+}
+
+@Dao
 interface BookmarkDao {
+    @Query("SELECT * FROM bookmarks WHERE profileId = :profileId ORDER BY createdAt DESC")
+    fun observeAllForProfile(profileId: String = "default"): Flow<List<BookmarkEntity>>
+
     @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<BookmarkEntity>>
 
-    @Query("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE url = :url)")
-    fun observeIsBookmarked(url: String): Flow<Boolean>
+    @Query("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE url = :url AND profileId = :profileId)")
+    fun observeIsBookmarked(url: String, profileId: String = "default"): Flow<Boolean>
 
-    @Query("SELECT * FROM bookmarks WHERE title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY createdAt DESC LIMIT 8")
-    suspend fun search(query: String): List<BookmarkEntity>
+    @Query("SELECT * FROM bookmarks WHERE profileId = :profileId AND (title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%') ORDER BY createdAt DESC LIMIT 8")
+    suspend fun search(query: String, profileId: String = "default"): List<BookmarkEntity>
 
-    @Query("SELECT * FROM bookmarks WHERE url = :url LIMIT 1")
-    suspend fun getByUrl(url: String): BookmarkEntity?
+    @Query("SELECT * FROM bookmarks WHERE url = :url AND profileId = :profileId LIMIT 1")
+    suspend fun getByUrl(url: String, profileId: String = "default"): BookmarkEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(bookmark: BookmarkEntity): Long
 
-    @Query("DELETE FROM bookmarks WHERE url = :url")
-    suspend fun deleteByUrl(url: String)
+    @Query("DELETE FROM bookmarks WHERE url = :url AND profileId = :profileId")
+    suspend fun deleteByUrl(url: String, profileId: String = "default")
 
     @Query("DELETE FROM bookmarks WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM bookmarks WHERE profileId = :profileId")
+    suspend fun clearForProfile(profileId: String = "default")
 
     @Query("DELETE FROM bookmarks")
     suspend fun clearAll()
@@ -37,11 +82,14 @@ interface BookmarkDao {
 
 @Dao
 interface HistoryDao {
+    @Query("SELECT * FROM history WHERE profileId = :profileId ORDER BY visitedAt DESC")
+    fun observeAllForProfile(profileId: String = "default"): Flow<List<HistoryEntity>>
+
     @Query("SELECT * FROM history ORDER BY visitedAt DESC")
     fun observeAll(): Flow<List<HistoryEntity>>
 
-    @Query("SELECT * FROM history WHERE title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY visitedAt DESC LIMIT 8")
-    suspend fun search(query: String): List<HistoryEntity>
+    @Query("SELECT * FROM history WHERE profileId = :profileId AND (title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%') ORDER BY visitedAt DESC LIMIT 8")
+    suspend fun search(query: String, profileId: String = "default"): List<HistoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: HistoryEntity)
@@ -49,17 +97,23 @@ interface HistoryDao {
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM history WHERE profileId = :profileId")
+    suspend fun clearForProfile(profileId: String = "default")
+
     @Query("DELETE FROM history")
     suspend fun clearAll()
 }
 
 @Dao
 interface FavoriteDao {
+    @Query("SELECT * FROM favorites WHERE profileId = :profileId ORDER BY sortOrder ASC, id ASC")
+    fun observeAllForProfile(profileId: String = "default"): Flow<List<FavoriteEntity>>
+
     @Query("SELECT * FROM favorites ORDER BY sortOrder ASC, id ASC")
     fun observeAll(): Flow<List<FavoriteEntity>>
 
-    @Query("SELECT COUNT(*) FROM favorites")
-    suspend fun count(): Int
+    @Query("SELECT COUNT(*) FROM favorites WHERE profileId = :profileId")
+    suspend fun count(profileId: String = "default"): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(favorite: FavoriteEntity): Long
@@ -75,6 +129,9 @@ interface FavoriteDao {
 
     @Query("DELETE FROM favorites WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM favorites WHERE profileId = :profileId")
+    suspend fun clearForProfile(profileId: String = "default")
 }
 
 @Dao
@@ -139,6 +196,19 @@ interface WebNoteDao {
     @Query("SELECT * FROM web_notes ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<WebNoteEntity>>
 
+    @Query("SELECT * FROM web_notes WHERE profileId = :profileId ORDER BY updatedAt DESC")
+    fun observeAllForProfile(profileId: String = "default"): Flow<List<WebNoteEntity>>
+
+    @Query("SELECT * FROM web_notes WHERE isHighlight = 1 AND profileId = :profileId ORDER BY updatedAt DESC")
+    suspend fun getHighlightsForProfile(profileId: String = "default"): List<WebNoteEntity>
+
+    @Query("SELECT * FROM web_notes WHERE isHighlight = 1 AND linkedUrl = :normalizedUrl AND content = :content AND profileId = :profileId LIMIT 1")
+    suspend fun findDuplicateHighlight(
+        normalizedUrl: String,
+        content: String,
+        profileId: String = "default"
+    ): WebNoteEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(note: WebNoteEntity): Long
 
@@ -147,21 +217,60 @@ interface WebNoteDao {
 
     @Query("DELETE FROM web_notes WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM web_notes WHERE profileId = :profileId")
+    suspend fun clearForProfile(profileId: String = "default")
+}
+
+@Dao
+interface ClipboardDao {
+    @Query("SELECT * FROM clipboard_entries WHERE profileId = :profileId ORDER BY isPinned DESC, updatedAt DESC, createdAt DESC")
+    fun observeAllForProfile(profileId: String = "default"): Flow<List<ClipboardEntryEntity>>
+
+    @Query("SELECT * FROM clipboard_entries WHERE profileId = :profileId ORDER BY isPinned DESC, updatedAt DESC, createdAt DESC")
+    suspend fun getAllForProfileSync(profileId: String = "default"): List<ClipboardEntryEntity>
+
+    @Query("SELECT * FROM clipboard_entries WHERE content = :content AND profileId = :profileId LIMIT 1")
+    suspend fun findByContent(content: String, profileId: String = "default"): ClipboardEntryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entry: ClipboardEntryEntity): Long
+
+    @Update
+    suspend fun update(entry: ClipboardEntryEntity)
+
+    @Query("UPDATE clipboard_entries SET isPinned = :pinned, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setPinned(id: Long, pinned: Boolean, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM clipboard_entries WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM clipboard_entries WHERE profileId = :profileId AND isPinned = 0")
+    suspend fun clearUnpinnedForProfile(profileId: String = "default")
+
+    @Query("DELETE FROM clipboard_entries WHERE profileId = :profileId")
+    suspend fun clearAllForProfile(profileId: String = "default")
 }
 
 @Dao
 interface WorkspaceDao {
+    @Query("SELECT * FROM workspaces WHERE profileId = :profileId ORDER BY updatedAt DESC")
+    fun observeAllForProfile(profileId: String = "default"): Flow<List<WorkspaceEntity>>
+
     @Query("SELECT * FROM workspaces ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<WorkspaceEntity>>
 
-    @Query("SELECT * FROM workspaces WHERE LOWER(name) = LOWER(:name) LIMIT 1")
-    suspend fun getByName(name: String): WorkspaceEntity?
+    @Query("SELECT * FROM workspaces WHERE profileId = :profileId AND LOWER(name) = LOWER(:name) LIMIT 1")
+    suspend fun getByName(name: String, profileId: String = "default"): WorkspaceEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(workspace: WorkspaceEntity): Long
 
     @Query("DELETE FROM workspaces WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM workspaces WHERE profileId = :profileId")
+    suspend fun clearForProfile(profileId: String = "default")
 }
 
 @Dao
@@ -190,17 +299,23 @@ interface SitePermissionDao {
 
 @Dao
 interface TabSessionDao {
-    @Query("SELECT * FROM tab_sessions WHERE isIncognito = 0 ORDER BY sortOrder ASC")
-    suspend fun getAllNormalTabs(): List<TabSessionEntity>
+    @Query("SELECT * FROM tab_sessions WHERE isIncognito = 0 AND profileId = :profileId ORDER BY sortOrder ASC")
+    suspend fun getAllNormalTabs(profileId: String = "default"): List<TabSessionEntity>
 
-    @Query("SELECT * FROM tab_session_metadata WHERE sessionKey = 'normal' LIMIT 1")
-    suspend fun getNormalMetadata(): TabSessionMetadataEntity?
+    @Query("SELECT * FROM tab_session_metadata WHERE profileId = :profileId LIMIT 1")
+    suspend fun getNormalMetadata(profileId: String = "default"): TabSessionMetadataEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTabs(tabs: List<TabSessionEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMetadata(metadata: TabSessionMetadataEntity)
+
+    @Query("DELETE FROM tab_sessions WHERE profileId = :profileId")
+    suspend fun clearTabsForProfile(profileId: String = "default")
+
+    @Query("DELETE FROM tab_session_metadata WHERE profileId = :profileId")
+    suspend fun clearMetadataForProfile(profileId: String = "default")
 
     @Query("DELETE FROM tab_sessions")
     suspend fun clearAllTabs()
@@ -211,9 +326,10 @@ interface TabSessionDao {
     @Transaction
     suspend fun replaceNormalSession(
         tabs: List<TabSessionEntity>,
-        metadata: TabSessionMetadataEntity
+        metadata: TabSessionMetadataEntity,
+        profileId: String = "default"
     ) {
-        clearAllTabs()
+        clearTabsForProfile(profileId)
         if (tabs.isNotEmpty()) {
             insertTabs(tabs)
         }
@@ -221,9 +337,8 @@ interface TabSessionDao {
     }
 
     @Transaction
-    suspend fun clearNormalSession() {
-        clearAllTabs()
-        clearMetadata()
+    suspend fun clearNormalSession(profileId: String = "default") {
+        clearTabsForProfile(profileId)
+        clearMetadataForProfile(profileId)
     }
 }
-

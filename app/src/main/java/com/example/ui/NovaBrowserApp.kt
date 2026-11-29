@@ -50,24 +50,35 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.browser.PrivateClipboardStore
 import com.example.data.settings.TabOverviewLayout
 import com.example.performance.DisplayPerformanceManager
 import com.example.security.AppLockManager
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.BookmarksScreen
+import com.example.ui.screens.BrowserProfilesDialog
 import com.example.ui.screens.BrowserWebViewScreen
+import com.example.ui.screens.ClipboardManagerSheet
 import com.example.ui.screens.DiagnosticsScreen
 import com.example.ui.screens.DownloadsScreen
+import com.example.ui.screens.HighlightComposerDialog
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.OmniboxOverlay
+import com.example.ui.screens.PageComparisonOverlay
 import com.example.ui.screens.PageIntelligenceSheet
 import com.example.ui.screens.PrivateTabsLockGate
 import com.example.ui.screens.QrScannerScreen
 import com.example.ui.screens.ReadingListScreen
+import com.example.ui.screens.ScheduledRefreshDialog
+import com.example.ui.screens.ScreenshotCaptureOverlay
+import com.example.ui.screens.ScreenshotPreviewDialog
+import com.example.ui.screens.SearchShortcutsDialog
 import com.example.ui.screens.SecurityDashboardScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SiteDesktopRulesDialog
 import com.example.ui.screens.TabOverviewScreen
+import com.example.ui.screens.TabTimelineDialog
 import com.example.ui.screens.TranslatePageDialog
 import com.example.ui.screens.WallpaperStudioScreen
 import com.example.ui.screens.WebNotesScreen
@@ -88,6 +99,12 @@ fun NovaBrowserApp(
     val tabs by viewModel.tabs.collectAsStateWithLifecycle()
     val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val profiles by viewModel.profiles.collectAsStateWithLifecycle()
+    val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
+    val siteDesktopPreferences by viewModel.siteDesktopPreferences.collectAsStateWithLifecycle()
+    val scheduledRefreshStates by viewModel.scheduledRefreshStates.collectAsStateWithLifecycle()
+    val clipboardEntries by viewModel.clipboardEntries.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val activeTab = sessionSnapshot.activeTab
     val activeSessionTabCount = if (activeTab.isIncognito) {
         sessionSnapshot.privateSession.tabs.size
@@ -245,6 +262,16 @@ fun NovaBrowserApp(
             uiState.isFindInPageVisible ||
             uiState.isIntelligenceSheetVisible ||
             uiState.isTranslateSheetVisible ||
+            uiState.isTabTimelineSheetVisible ||
+            uiState.isProfilesDialogVisible ||
+            uiState.isSearchShortcutsDialogVisible ||
+            uiState.isSiteDesktopRulesDialogVisible ||
+            uiState.screenshotCaptureProgress != null ||
+            uiState.screenshotPreview != null ||
+            uiState.pendingHighlightSelection != null ||
+            uiState.isScheduledRefreshDialogVisible ||
+            uiState.isClipboardSheetVisible ||
+            uiState.isPageComparisonVisible ||
             uiState.pendingDownload != null ||
             uiState.pendingPermissionPrompt != null ||
             uiState.isEditingFavorites ||
@@ -327,7 +354,11 @@ fun NovaBrowserApp(
                                         onDeleteFavorite = viewModel::deleteFavorite,
                                         onCreateNewTab = { viewModel.createNewTab(isIncognito = false) },
                                         onOpenTabOverview = { viewModel.navigateToScreen(NovaScreen.TAB_OVERVIEW) },
-                                        onOpenDiagnostics = { viewModel.navigateToScreen(NovaScreen.DIAGNOSTICS) }
+                                        onOpenDiagnostics = { viewModel.navigateToScreen(NovaScreen.DIAGNOSTICS) },
+                                        activeProfile = activeProfile,
+                                        onOpenProfiles = viewModel::openProfilesDialog,
+                                        onOpenClipboardManager = viewModel::openClipboardSheet,
+                                        onOpenPageComparison = { viewModel.openPageComparison() }
                                     )
                                 } else {
                                     val isCurrentBookmarked by remember(activeTab.url) {
@@ -402,7 +433,25 @@ fun NovaBrowserApp(
                                         onOpenLinkInNewTab = { url, incog ->
                                             viewModel.createNewTab(isIncognito = incog, initialUrl = url)
                                         },
-                                        onShowToast = viewModel::showMessage
+                                        onShowToast = viewModel::showMessage,
+                                        siteDesktopPreferences = siteDesktopPreferences,
+                                        activeProfile = activeProfile,
+                                        onOpenTabTimeline = viewModel::openTabTimelineSheet,
+                                        onSetSiteDesktopPreference = viewModel::setSiteDesktopPreference,
+                                        onClearTabDesktopOverride = viewModel::clearTabDesktopOverrideActiveTab,
+                                        onOpenProfiles = viewModel::openProfilesDialog,
+                                        scheduledRefreshState = scheduledRefreshStates[activeTab.id],
+                                        onOpenScheduledRefresh = viewModel::openScheduledRefreshDialog,
+                                        onOpenPageComparison = { viewModel.openPageComparison() },
+                                        onOpenClipboardManager = viewModel::openClipboardSheet,
+                                        onRecordCopiedText = { copied ->
+                                            viewModel.recordInAppCopy(
+                                                text = copied,
+                                                sourceTitle = activeTab.title,
+                                                sourceUrl = activeTab.url,
+                                                isIncognito = activeTab.isIncognito
+                                            )
+                                        }
                                     )
                                 }
                             }
@@ -451,7 +500,9 @@ fun NovaBrowserApp(
                                     onCloseAllTabs = viewModel::closeAllTabs,
                                     onCloseOtherTabs = viewModel::closeOtherTabs,
                                     onNewTab = { incog -> viewModel.createNewTab(isIncognito = incog) },
-                                    onBack = { viewModel.navigateBackInApp() }
+                                    onBack = { viewModel.navigateBackInApp() },
+                                    activeProfile = activeProfile,
+                                    onOpenProfiles = viewModel::openProfilesDialog
                                 )
                             }
 
@@ -590,6 +641,7 @@ fun NovaBrowserApp(
                                         viewModel.loadUrlInTab(activeTab.id, url)
                                         viewModel.navigateToScreen(NovaScreen.BROWSER)
                                     },
+                                    onLocateHighlight = viewModel::openAndLocateHighlight,
                                     onSaveNote = { title, content, url, pageTitle ->
                                         viewModel.saveNote(title, content, url, pageTitle, isClip = false)
                                     },
@@ -640,6 +692,7 @@ fun NovaBrowserApp(
                         OmniboxOverlay(
                             query = uiState.omniboxQuery,
                             suggestions = uiState.suggestions,
+                            searchShortcuts = settings.searchShortcuts,
                             onQueryChange = viewModel::updateOmniboxQuery,
                             onSubmitQuery = viewModel::loadInputInActiveTab,
                             onOpenQrScanner = {
@@ -676,6 +729,132 @@ fun NovaBrowserApp(
                             currentUrl = activeTab.url,
                             onSelectLanguage = viewModel::translateWithGoogleTranslate,
                             onDismiss = viewModel::dismissTranslateSheet
+                        )
+                    }
+
+                    if (uiState.isProfilesDialogVisible) {
+                        BrowserProfilesDialog(
+                            profiles = profiles,
+                            activeProfileId = activeProfile?.id ?: settings.activeProfileId,
+                            isMultiProfileIsolationSupported = viewModel.webViewPool.isMultiProfileIsolationSupported(),
+                            onSwitchProfile = viewModel::switchProfile,
+                            onCreateProfile = viewModel::createProfile,
+                            onUpdateProfile = viewModel::updateProfileDetails,
+                            onDeleteProfile = viewModel::deleteCustomProfile,
+                            onDismiss = viewModel::dismissProfilesDialog
+                        )
+                    }
+
+                    if (uiState.isTabTimelineSheetVisible) {
+                        TabTimelineDialog(
+                            tab = activeTab,
+                            onJumpToEntry = viewModel::jumpToTabTimelineEntry,
+                            onClearTimeline = viewModel::clearActiveTabTimeline,
+                            onDismiss = viewModel::dismissTabTimelineSheet
+                        )
+                    }
+
+                    if (uiState.isSearchShortcutsDialogVisible) {
+                        SearchShortcutsDialog(
+                            shortcuts = settings.searchShortcuts,
+                            onUpsertShortcut = viewModel::upsertSearchShortcut,
+                            onToggleEnabled = viewModel::toggleSearchShortcutEnabled,
+                            onDeleteShortcut = viewModel::deleteSearchShortcut,
+                            onResetDefaults = viewModel::resetSearchShortcuts,
+                            onDismiss = viewModel::dismissSearchShortcutsDialog
+                        )
+                    }
+
+                    if (uiState.isSiteDesktopRulesDialogVisible) {
+                        SiteDesktopRulesDialog(
+                            rules = siteDesktopPreferences,
+                            currentUrl = activeTab.url,
+                            onSetRule = viewModel::setSiteDesktopPreference,
+                            onDismiss = viewModel::dismissSiteDesktopRulesDialog
+                        )
+                    }
+
+                    if (uiState.isPageComparisonVisible) {
+                        val sessionTabs = if (activeTab.isIncognito) {
+                            sessionSnapshot.privateSession.tabs
+                        } else {
+                            sessionSnapshot.normal.tabs
+                        }
+                        PageComparisonOverlay(
+                            leftUrl = uiState.comparisonLeftUrl,
+                            rightUrl = uiState.comparisonRightUrl,
+                            isIncognito = activeTab.isIncognito,
+                            profileId = activeProfile?.id ?: settings.activeProfileId,
+                            searchEngine = settings.searchEngine,
+                            searchShortcuts = settings.searchShortcuts,
+                            openTabs = sessionTabs,
+                            bookmarks = bookmarks,
+                            webViewPool = viewModel.webViewPool,
+                            onUpdateUrls = viewModel::setComparisonUrls,
+                            onSwapPanes = viewModel::swapComparisonUrls,
+                            onOpenInTab = { url ->
+                                viewModel.createNewTab(
+                                    isIncognito = activeTab.isIncognito,
+                                    initialUrl = url,
+                                    switchToTab = true
+                                )
+                                viewModel.dismissPageComparison()
+                            },
+                            onClose = viewModel::dismissPageComparison
+                        )
+                    }
+
+                    if (uiState.isScheduledRefreshDialogVisible) {
+                        ScheduledRefreshDialog(
+                            tabTitle = activeTab.title,
+                            tabUrl = activeTab.url,
+                            currentState = scheduledRefreshStates[activeTab.id],
+                            onApply = { enabled, intervalSeconds ->
+                                viewModel.configureScheduledRefresh(activeTab.id, enabled, intervalSeconds)
+                            },
+                            onDismiss = viewModel::dismissScheduledRefreshDialog
+                        )
+                    }
+
+                    uiState.pendingHighlightSelection?.let { selection ->
+                        HighlightComposerDialog(
+                            selection = selection,
+                            onSave = viewModel::saveWebHighlight,
+                            onDismiss = viewModel::dismissHighlightComposer
+                        )
+                    }
+
+                    uiState.screenshotCaptureProgress?.let { progress ->
+                        ScreenshotCaptureOverlay(
+                            progress = progress,
+                            onCancel = viewModel::cancelFullPageCapture
+                        )
+                    }
+
+                    uiState.screenshotPreview?.let { result ->
+                        ScreenshotPreviewDialog(
+                            result = result,
+                            onSaveToGallery = viewModel::savePreviewScreenshotToGallery,
+                            onShare = { viewModel.sharePreviewScreenshot(context) },
+                            onDiscard = viewModel::discardPreviewScreenshot
+                        )
+                    }
+
+                    if (uiState.isClipboardSheetVisible) {
+                        ClipboardManagerSheet(
+                            entries = clipboardEntries,
+                            isPrivateMode = activeTab.isIncognito,
+                            onCaptureSystemClipboard = { viewModel.captureSystemClipboardExplicitly(context) },
+                            onAddManualClip = viewModel::addManualClipboardText,
+                            onCopyEntry = { entry ->
+                                PrivateClipboardStore.copyTextToSystemClipboard(context, "NOVA Clipboard", entry.content)
+                                viewModel.showMessage("Copied to clipboard")
+                            },
+                            onOpenUrl = viewModel::openClipboardUrlInNova,
+                            onTogglePin = viewModel::toggleClipboardPin,
+                            onDeleteEntry = viewModel::deleteClipboardEntry,
+                            onClearHistory = viewModel::clearClipboardHistory,
+                            onDismiss = viewModel::dismissClipboardSheet
                         )
                     }
 

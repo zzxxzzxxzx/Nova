@@ -1,33 +1,65 @@
 package com.example.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "bookmarks")
+@Entity(tableName = "browser_profiles")
+data class BrowserProfileEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val iconKey: String = "person",
+    val accentHex: Long = 0xFF0EA5E9,
+    val isDefault: Boolean = false,
+    val searchEngine: String = "GOOGLE",
+    val desktopModeDefault: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "site_desktop_prefs")
+data class SiteDesktopPreferenceEntity(
+    @PrimaryKey val domain: String,
+    val desktopEnabled: Boolean,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "bookmarks",
+    indices = [Index(value = ["profileId"])]
+)
 data class BookmarkEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val url: String,
     val folder: String = "General",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "'default'") val profileId: String = "default"
 )
 
-@Entity(tableName = "history")
+@Entity(
+    tableName = "history",
+    indices = [Index(value = ["profileId"])]
+)
 data class HistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val url: String,
-    val visitedAt: Long = System.currentTimeMillis()
+    val visitedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "'default'") val profileId: String = "default"
 )
 
-@Entity(tableName = "favorites")
+@Entity(
+    tableName = "favorites",
+    indices = [Index(value = ["profileId"])]
+)
 data class FavoriteEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val url: String,
     val colorHex: Long = 0xFF0284C7,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    @ColumnInfo(defaultValue = "'default'") val profileId: String = "default"
 )
 
 enum class DownloadStatus {
@@ -84,7 +116,22 @@ data class ReadingListEntity(
     val savedAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "web_notes")
+enum class HighlightColor(
+    val label: String,
+    val swatchHex: Long,
+    val cssRgba: String
+) {
+    AMBER("Amber", 0xFFF59E0B, "rgba(245, 158, 11, 0.36)"),
+    BLUE("Blue", 0xFF38BDF8, "rgba(56, 189, 248, 0.34)"),
+    GREEN("Green", 0xFF10B981, "rgba(16, 185, 129, 0.32)"),
+    PINK("Rose", 0xFFF472B6, "rgba(244, 114, 182, 0.32)"),
+    PURPLE("Violet", 0xFFA78BFA, "rgba(167, 139, 250, 0.34)")
+}
+
+@Entity(
+    tableName = "web_notes",
+    indices = [Index(value = ["profileId"]), Index(value = ["linkedUrl"])]
+)
 data class WebNoteEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
@@ -92,16 +139,42 @@ data class WebNoteEntity(
     val linkedUrl: String = "",
     val linkedTitle: String = "",
     val isClip: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0") val isHighlight: Boolean = false,
+    @ColumnInfo(defaultValue = "''") val highlightColor: String = "",
+    @ColumnInfo(defaultValue = "''") val annotation: String = "",
+    @ColumnInfo(defaultValue = "''") val contextSnippet: String = "",
+    @ColumnInfo(defaultValue = "''") val tags: String = "",
+    @ColumnInfo(defaultValue = "'default'") val profileId: String = "default"
+)
+
+@Entity(
+    tableName = "clipboard_entries",
+    indices = [Index(value = ["profileId"]), Index(value = ["createdAt"])]
+)
+data class ClipboardEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val content: String,
+    val isUrl: Boolean = false,
+    val isPinned: Boolean = false,
+    val sourceTitle: String = "",
+    val sourceHost: String = "",
+    @ColumnInfo(defaultValue = "'default'") val profileId: String = "default",
+    val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "workspaces")
+@Entity(
+    tableName = "workspaces",
+    indices = [Index(value = ["profileId"])]
+)
 data class WorkspaceEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val tabsJson: String,
     val tabCount: Int = 1,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "'default'") val profileId: String = "default"
 )
 
 enum class SitePermissionType(val label: String, val androidPermission: String?) {
@@ -131,7 +204,7 @@ data class SitePermissionEntity(
 
 @Entity(
     tableName = "tab_sessions",
-    indices = [Index(value = ["sortOrder"])]
+    indices = [Index(value = ["sortOrder"]), Index(value = ["profileId"])]
 )
 data class TabSessionEntity(
     @PrimaryKey val id: String,
@@ -143,14 +216,20 @@ data class TabSessionEntity(
     val topicGroup: String? = null,
     val isIncognito: Boolean = false,
     val lastActiveAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "'default'") val profileId: String = "default",
+    val desktopOverride: Boolean? = null,
+    @ColumnInfo(defaultValue = "'[]'") val timelineJson: String = "[]"
 )
 
-@Entity(tableName = "tab_session_metadata")
+@Entity(
+    tableName = "tab_session_metadata",
+    indices = [Index(value = ["profileId"])]
+)
 data class TabSessionMetadataEntity(
     @PrimaryKey val sessionKey: String = "normal",
     val activeTabId: String,
     val tabCount: Int,
-    val savedAt: Long
+    val savedAt: Long,
+    @ColumnInfo(defaultValue = "'default'") val profileId: String = "default"
 )
-

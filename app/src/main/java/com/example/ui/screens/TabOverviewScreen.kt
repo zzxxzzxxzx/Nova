@@ -63,6 +63,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -92,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.browser.BrowserUrlUtils
 import com.example.browser.TabSession
+import com.example.data.db.BrowserProfileEntity
 import com.example.data.db.WorkspaceEntity
 import com.example.data.settings.TabOverviewLayout
 import com.example.ui.theme.GlassCard
@@ -140,7 +142,9 @@ fun TabOverviewScreen(
     onCloseAllTabs: (Boolean) -> Unit,
     onCloseOtherTabs: (String) -> Unit = {},
     onNewTab: (Boolean) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    activeProfile: BrowserProfileEntity? = null,
+    onOpenProfiles: () -> Unit = {}
 ) {
     val glass = LocalNovaGlass.current
     val activeTab = tabs.firstOrNull { it.id == activeTabId }
@@ -289,6 +293,15 @@ fun TabOverviewScreen(
                 .padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (!showingIncognito && activeProfile != null) {
+                FilterChip(
+                    selected = false,
+                    onClick = onOpenProfiles,
+                    leadingIcon = { ProfileAvatarBadge(profile = activeProfile, size = 18.dp) },
+                    label = { Text(activeProfile.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("tabs_profile_chip")
+                )
+            }
             FilterChip(
                 selected = sessionTopicGroupingActive,
                 onClick = {
@@ -777,6 +790,13 @@ private fun TabPreviewCard(
                 contentAlignment = Alignment.Center
             ) {
                 val thumb = tab.thumbnail
+                val displayHost = remember(tab.url, tab.isHomePage, tab.isIncognito) {
+                    when {
+                        tab.isHomePage && tab.isIncognito -> "Private Home"
+                        tab.isHomePage -> "NOVA Home"
+                        else -> BrowserUrlUtils.extractDisplayHost(tab.url).ifBlank { tab.url }
+                    }
+                }
                 if (!tab.isHomePage && thumb != null) {
                     Image(
                         bitmap = thumb.asImageBitmap(),
@@ -784,12 +804,30 @@ private fun TabPreviewCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                    if (displayHost.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.Black.copy(alpha = 0.62f),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                        ) {
+                            Text(
+                                text = displayHost,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(10.dp)) {
                         NovaOrbLogo(size = 40.dp)
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (tab.isHomePage) (if (tab.isIncognito) "Private Home" else "NOVA Home") else BrowserUrlUtils.extractDisplayHost(tab.url),
+                            text = displayHost,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -797,7 +835,33 @@ private fun TabPreviewCard(
                         )
                     }
                 }
-                if (isIdle) {
+                if (tab.isLoading) {
+                    LinearProgressIndicator(
+                        progress = { (tab.progress / 100f).coerceIn(0.08f, 1f) },
+                        color = glass.accent,
+                        trackColor = Color.Transparent,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(3.dp)
+                    )
+                }
+                if (tab.isRendererCrashed) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = glass.errorColor.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = "Crashed • Tap to recover",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                } else if (isIdle) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = Color.Black.copy(alpha = 0.65f),
@@ -807,6 +871,21 @@ private fun TabPreviewCard(
                     ) {
                         Text(
                             text = if (tab.isSuspended) "Sleeping" else "Inactive",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                } else if (tab.isIncognito && !tab.isHomePage) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Black.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = "Private",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

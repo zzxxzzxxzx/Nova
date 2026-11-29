@@ -3,18 +3,26 @@ package com.example.ui
 import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.View
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.example.browser.BrowserUrlUtils
 import com.example.browser.BrowsingSessionMode
+import com.example.browser.ClipboardFilterDecision
+import com.example.browser.ClipboardPrivacyFilter
+import com.example.browser.FullPageCaptureEngine
+import com.example.browser.FullPageCaptureProgress
+import com.example.browser.FullPageCaptureResult
 import com.example.browser.NormalSessionBackend
 import com.example.browser.NormalSessionCodec
 import com.example.browser.NormalSessionPersistenceController
@@ -22,26 +30,38 @@ import com.example.browser.NormalSessionReconciler
 import com.example.browser.NormalTabSessionStore
 import com.example.browser.OmniboxSuggestion
 import com.example.browser.PageIntelligenceExtractor
+import com.example.browser.PendingHighlightSelection
 import com.example.browser.PersistedTabRecord
+import com.example.browser.PrivateClipboardStore
+import com.example.browser.RefreshEnvironmentSnapshot
 import com.example.browser.RestoredNormalSession
+import com.example.browser.ScheduledRefreshController
+import com.example.browser.ScheduledRefreshTabState
 import com.example.browser.SearchSuggestionsClient
 import com.example.browser.SessionDecodeReport
 import com.example.browser.SessionRestorationState
+import com.example.browser.SmartDesktopResolver
 import com.example.browser.TabSession
 import com.example.browser.TabSessionCoordinator
 import com.example.browser.TabSessionsSnapshot
+import com.example.browser.TabTimelineHelper
 import com.example.browser.TextSelectionAction
 import com.example.browser.TopicClassifier
+import com.example.browser.WebHighlightEngine
 import com.example.browser.WebViewEventCallbacks
 import com.example.browser.WebViewPoolManager
 import com.example.data.db.BookmarkEntity
 import com.example.data.db.BrowserDataRepository
+import com.example.data.db.BrowserProfileEntity
+import com.example.data.db.ClipboardEntryEntity
 import com.example.data.db.CustomBlockRuleEntity
 import com.example.data.db.DownloadEntity
 import com.example.data.db.FavoriteEntity
+import com.example.data.db.HighlightColor
 import com.example.data.db.HistoryEntity
 import com.example.data.db.NovaDatabase
 import com.example.data.db.ReadingListEntity
+import com.example.data.db.SiteDesktopPreferenceEntity
 import com.example.data.db.TabSessionEntity
 import com.example.data.db.WebNoteEntity
 import com.example.data.db.WorkspaceEntity
@@ -50,10 +70,15 @@ import com.example.data.settings.BrowserSettings
 import com.example.data.settings.DisplayRefreshMode
 import com.example.data.settings.QuickLinkItem
 import com.example.data.settings.SearchEngine
+import com.example.data.settings.SearchShortcut
+import com.example.data.settings.SearchShortcutRegistry
+import com.example.data.settings.SearchShortcutValidationResult
 import com.example.data.settings.SettingsRepository
 import com.example.data.settings.TabOverviewLayout
 import com.example.data.settings.ThemeMode
 import com.example.data.settings.ToolbarAction
+import com.example.data.settings.ToolbarConfigDefaults
+import com.example.data.settings.ToolbarLayoutStyle
 import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.UiDensity
 import com.example.data.settings.WallpaperOption
@@ -105,11 +130,14 @@ import com.example.media.NovaMediaLifecycleManager
 import com.example.performance.AdaptiveMemoryManager
 import com.example.security.PrivacyUrlCleaner
 import com.example.security.SitePermissionManager
+import java.io.File
 import java.net.URLEncoder
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 class NovaBrowserViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -152,6 +180,19 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     val webNotes: StateFlow<List<WebNoteEntity>> = dataRepository.webNotes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val profiles: StateFlow<List<BrowserProfileEntity>> = dataRepository.profiles
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val activeProfile: StateFlow<BrowserProfileEntity?> = combine(profiles, settings) { list, s ->
+        list.firstOrNull { it.id == s.activeProfileId } ?: list.firstOrNull { it.isDefault }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val siteDesktopPreferences: StateFlow<List<SiteDesktopPreferenceEntity>> = dataRepository.siteDesktopPreferences
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val isMultiProfileIsolationSupported: Boolean
+        get() = webViewPool.isMultiProfileIsolationSupported()
 
     val workspaces: StateFlow<List<WorkspaceEntity>> = dataRepository.workspaces
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -196,10 +237,22 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     private val _uiState = MutableStateFlow(BrowserUiState())
     val uiState: StateFlow<BrowserUiState> = _uiState.asStateFlow()
     private val navigationHistory = NavigationHistoryManager()
+    private val privateClipboardStore = PrivateClipboardStore()
+    val clipboardEntries: StateFlow<List<ClipboardEntryEntity>> = combine(
+        _activeBrowsingMode,
+        dataRepository.clipboardEntries,
+        privateClipboardStore.entries
+    ) { mode, normalList, privateList ->
+        if (mode == BrowsingSessionMode.PRIVATE) privateList else normalList
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var suggestionJob: Job? = null
+    private var screenshotJob: Job? = null
     private var normalUndoTabTimerJob: Job? = null
     private var privateUndoTabTimerJob: Job? = null
+    @Volatile
+    private var isAppInBackground: Boolean = false
+    private var pendingLocateHighlight: Pair<String, Long>? = null
     private var externalIntentLauncher: ((Intent) -> Unit)? = null
     private var fileChooserLauncher: ((acceptTypes: Array<String>, allowMultiple: Boolean) -> Unit)? = null
     private var osPermissionLauncher: ((permission: String) -> Unit)? = null
@@ -227,36 +280,46 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             activeTabId: String,
             savedAt: Long
         ): Result<Int> {
+            val pid = currentActiveProfileId()
             val entities = tabs
                 .filter { !it.isIncognito }
                 .mapIndexed { idx, tab ->
                     val cleanUrl = if (tab.isHomePage) "" else tab.url.trim()
                     TabSessionEntity(
                         id = tab.id,
+                        profileId = pid,
                         sortOrder = idx,
                         url = cleanUrl,
                         title = tab.title.ifBlank { if (tab.isHomePage) "New Tab" else cleanUrl },
                         isHomePage = tab.isHomePage || cleanUrl.isBlank(),
                         isDesktopMode = tab.isDesktopMode,
+                        desktopOverride = tab.desktopOverride,
                         topicGroup = tab.topicGroup,
+                        timelineJson = TabTimelineHelper.encodeTimeline(tab.timeline),
                         isIncognito = false,
                         lastActiveAt = tab.lastActiveAt,
                         updatedAt = tab.updatedAt
                     )
                 }
-            return dataRepository.saveNormalSession(entities, activeTabId, savedAt)
+            return dataRepository.saveNormalSession(entities, activeTabId, savedAt, profileId = pid)
         }
 
         override fun saveToFastBackupSync(
             tabs: List<TabSession>,
             activeTabId: String,
             savedAt: Long
-        ): Boolean = normalSessionStore.saveSessionSync(tabs, activeTabId, savedAt)
+        ): Boolean = normalSessionStore.saveSessionSync(
+            tabs = tabs,
+            activeTabId = activeTabId,
+            savedAt = savedAt,
+            profileId = currentActiveProfileId()
+        )
 
-        override suspend fun clearRoom(): Result<Unit> = dataRepository.clearNormalSession()
+        override suspend fun clearRoom(): Result<Unit> =
+            dataRepository.clearNormalSession(currentActiveProfileId())
 
         override fun clearFastBackupSync() {
-            normalSessionStore.clearSessionSync()
+            normalSessionStore.clearSessionSync(currentActiveProfileId())
         }
     }
     private val sessionPersistenceController = NormalSessionPersistenceController(
@@ -287,12 +350,26 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             }
             userDismissedMediaByTab.remove(tabId)
             val reset = MediaPlaybackPolicy.applyLifecycleReset(MediaTransitionEvent.PAGE_STARTED)
+            val resolvedDesktop = existing?.let { resolveDesktopModeForUrl(url, it.desktopOverride) }
+                ?: settings.value.desktopModeDefault
+            if (existing != null && resolvedDesktop != existing.isDesktopMode) {
+                webViewPool.getExistingWebView(tabId, existing.isIncognito)?.let { wv ->
+                    webViewPool.applyDesktopMode(wv, resolvedDesktop)
+                }
+            }
             updateTab(tabId) {
+                val (nextTimeline, nextIdx) = TabTimelineHelper.recordNavigation(
+                    current = it.timeline,
+                    currentIndex = it.timelineIndex,
+                    url = url,
+                    title = it.title
+                )
                 it.copy(
                     isHomePage = false,
                     url = url,
                     isLoading = true,
                     progress = 15,
+                    isDesktopMode = resolvedDesktop,
                     isSecureHttps = url.startsWith("https://", ignoreCase = true),
                     sslErrorMessage = null,
                     networkError = null,
@@ -306,6 +383,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     isRendererCrashed = false,
                     rendererUnresponsive = false,
                     isSuspended = false,
+                    timeline = nextTimeline,
+                    timelineIndex = nextIdx,
                     lastActiveAt = System.currentTimeMillis()
                 )
             }
@@ -337,7 +416,14 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 snap.normal.isTopicGroupingActive
             }
             val (bufferedAds, bufferedTrackers) = consumeBufferedTabBlocks(tabId)
+            val capturedThumb = webViewPool.captureThumbnail(tabId)
             updateTab(tabId) {
+                val (nextTimeline, nextIdx) = TabTimelineHelper.recordNavigation(
+                    current = it.timeline,
+                    currentIndex = it.timelineIndex,
+                    url = url,
+                    title = resolvedTitle
+                )
                 it.copy(
                     url = url,
                     title = resolvedTitle,
@@ -346,12 +432,17 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     isSecureHttps = url.startsWith("https://", ignoreCase = true),
                     adsBlocked = it.adsBlocked + bufferedAds,
                     trackersBlocked = it.trackersBlocked + bufferedTrackers,
-                    thumbnail = webViewPool.captureThumbnail(tabId) ?: it.thumbnail,
+                    thumbnail = capturedThumb ?: it.thumbnail,
                     topicGroup = if (groupingForTabSession) {
                         TopicClassifier.inferTopic(resolvedTitle, url)
                     } else it.topicGroup,
+                    timeline = nextTimeline,
+                    timelineIndex = nextIdx,
                     updatedAt = System.currentTimeMillis()
                 )
+            }
+            if (capturedThumb != null) {
+                persistAndTrimThumbnailIfNormal(tabId, tab?.isIncognito == true, tab?.profileId ?: currentActiveProfileId(), capturedThumb)
             }
             flushSecurityStatsAsync()
             if (tab != null && !tab.isIncognito && !url.startsWith("about:")) {
@@ -360,9 +451,11 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     persistNormalSessionNow("page_finished")
                 }
                 viewModelScope.launch {
-                    runCatching { dataRepository.recordHistory(resolvedTitle, url) }
+                    runCatching { dataRepository.recordHistory(resolvedTitle, url, profileId = tab.profileId) }
                 }
+                applySavedHighlightsIfNeeded(tabId, url)
             }
+            scheduledRefreshController.onPageLoadFinished(tabId)
         }
 
         override fun onProgressChanged(tabId: String, progress: Int) {
@@ -371,7 +464,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
         override fun onTitleReceived(tabId: String, title: String) {
             val tab = sessionCoordinator.findTab(tabId)
-            updateTab(tabId) { it.copy(title = title) }
+            updateTab(tabId) {
+                it.copy(
+                    title = title,
+                    timeline = TabTimelineHelper.updateTitleForUrl(it.timeline, it.url, title)
+                )
+            }
             if (tab != null && !tab.isIncognito && !tab.isHomePage &&
                 sessionPersistenceController.restorationState == SessionRestorationState.COMPLETED
             ) {
@@ -385,7 +483,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 updateTab(tabId) { it.copy(favicon = icon) }
                 if (tab != null && !tab.isIncognito) {
                     sessionPersistenceScope.launch {
-                        normalSessionStore.saveFaviconSync(tabId, icon)
+                        normalSessionStore.saveFaviconSync(tabId, icon, profileId = tab.profileId)
                     }
                 }
             }
@@ -630,19 +728,66 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             action: TextSelectionAction,
             selectedText: String
         ) {
+            onSelectedTextWithContext(tabId, action, selectedText, "")
+        }
+
+        override fun onSelectedTextWithContext(
+            tabId: String,
+            action: TextSelectionAction,
+            selectedText: String,
+            contextSnippet: String
+        ) {
             val tab = sessionCoordinator.findTab(tabId) ?: getActiveTab()
             when (action) {
+                TextSelectionAction.HIGHLIGHT -> {
+                    if (tab.isIncognito) {
+                        showMessage("Highlights are disabled in Private mode")
+                        return
+                    }
+                    if (!BrowserUrlUtils.isAllowedWebUrl(tab.url)) {
+                        showMessage("Open an HTTP/HTTPS page to highlight text")
+                        return
+                    }
+                    _uiState.update {
+                        it.copy(
+                            pendingHighlightSelection = PendingHighlightSelection(
+                                tabId = tab.id,
+                                pageUrl = tab.url,
+                                pageTitle = tab.title,
+                                selectedText = selectedText,
+                                contextSnippet = contextSnippet
+                            )
+                        )
+                    }
+                }
+
                 TextSelectionAction.CLIP_NOTE -> {
+                    if (tab.isIncognito) {
+                        showMessage("Notes and clips are disabled in Private mode")
+                        return
+                    }
                     viewModelScope.launch {
                         dataRepository.saveNote(
                             title = "Clip: ${tab.title.take(36)}",
                             content = selectedText,
                             linkedUrl = tab.url,
                             linkedTitle = tab.title,
-                            isClip = true
+                            isClip = true,
+                            profileId = tab.profileId
                         )
                         showMessage("Clipped selection to Notes")
                     }
+                }
+
+                TextSelectionAction.COPY_TO_NOVA -> {
+                    PrivateClipboardStore.copyTextToSystemClipboard(getApplication(), "NOVA Clip", selectedText)
+                    recordInAppCopy(
+                        text = selectedText,
+                        sourceTitle = tab.title,
+                        sourceUrl = tab.url,
+                        isIncognito = tab.isIncognito,
+                        showFeedback = true
+                    )
                 }
 
                 TextSelectionAction.SEARCH -> {
@@ -714,6 +859,39 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     val webViewPool: WebViewPoolManager = WebViewPoolManager(application, adBlockerEngine, webCallbacks, safeBrowsingChecker)
 
+    private val scheduledRefreshController = ScheduledRefreshController(
+        appContext = application,
+        scope = viewModelScope,
+        tabLookup = { tabId -> sessionCoordinator.findTab(tabId) },
+        environmentSnapshotProvider = {
+            val ui = _uiState.value
+            RefreshEnvironmentSnapshot(
+                activeTabId = _activeTabId.value,
+                isBrowserScreenVisible = ui.currentScreen == NovaScreen.BROWSER && !ui.isPageComparisonVisible,
+                isAppInBackground = isAppInBackground,
+                isUserTypingInChrome = ui.isOmniboxFocused || ui.isFindInPageVisible || ui.pendingHighlightSelection != null,
+                memoryPressure = AdaptiveMemoryManager.inspectMemoryPressure(getApplication())
+            )
+        },
+        checkWebFormBusy = { tabId, callback ->
+            val tab = sessionCoordinator.findTab(tabId)
+            if (tab == null || tab.isHomePage || tab.isSuspended) {
+                callback(false)
+            } else {
+                webViewPool.evaluateJavascriptSafe(
+                    tabId = tabId,
+                    isIncognito = tab.isIncognito,
+                    script = ScheduledRefreshController.JS_CHECK_FORM_BUSY
+                ) { raw ->
+                    val res = PageIntelligenceExtractor.unescapeEvalResult(raw)
+                    callback(res == "busy")
+                }
+            }
+        },
+        triggerReload = { tabId -> reloadTabForScheduledRefresh(tabId) }
+    )
+    val scheduledRefreshStates: StateFlow<Map<String, ScheduledRefreshTabState>> = scheduledRefreshController.states
+
     init {
         sessionPersistenceController.markRestoring()
 
@@ -767,7 +945,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 detail = "Reading settings and durable storage before restoring tabs."
             )
 
-            // Step 1: Initialize settings and storage cleanly before touching WebViews
+            // Step 1: Initialize settings, active profile, and storage cleanly before touching WebViews
             val initialSettings = runCatching { settingsRepository.settingsFlow.first() }
                 .onFailure { err ->
                     NovaDiagnostics.log(
@@ -780,6 +958,20 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 .getOrDefault(BrowserSettings())
 
+            val effectiveProfileId = withContext(Dispatchers.IO) {
+                dataRepository.ensureDefaultProfile()
+                val requestedPid = initialSettings.activeProfileId.trim().ifBlank { "default" }
+                if (requestedPid == "default" || dataRepository.getProfileById(requestedPid) != null) {
+                    requestedPid
+                } else {
+                    "default"
+                }
+            }
+            if (effectiveProfileId != initialSettings.activeProfileId) {
+                viewModelScope.launch { settingsRepository.updateActiveProfileId(effectiveProfileId) }
+            }
+            dataRepository.setActiveProfileId(effectiveProfileId)
+
             webViewPool.updateSettings(initialSettings)
             _uiState.update {
                 it.copy(
@@ -790,68 +982,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
             // Step 2 & 3 & 4: Always load and validate normal session metadata from Room + secondary stores on IO
             val reconciled = withContext(Dispatchers.IO) {
-                val roomLoadResult = dataRepository.loadNormalSession()
-                val roomReport = roomLoadResult.fold(
-                    onSuccess = { (meta, entities) ->
-                        if (entities.isEmpty()) {
-                            SessionDecodeReport(session = null, failureReason = "empty_room_table")
-                        } else {
-                            val records = entities.map { entity ->
-                                PersistedTabRecord(
-                                    id = entity.id,
-                                    url = entity.url,
-                                    title = entity.title,
-                                    isHomePage = entity.isHomePage,
-                                    isDesktopMode = entity.isDesktopMode,
-                                    lastActiveAt = entity.lastActiveAt,
-                                    updatedAt = entity.updatedAt,
-                                    topicGroup = entity.topicGroup,
-                                    isIncognito = entity.isIncognito
-                                )
-                            }
-                            NormalSessionCodec.validateRecords(
-                                records = records,
-                                activeTabId = meta?.activeTabId,
-                                activeIndexHint = 0,
-                                savedAt = meta?.savedAt ?: 0L,
-                                source = "room",
-                                isAllowedUrl = BrowserUrlUtils::isAllowedWebUrl
-                            )
-                        }
-                    },
-                    onFailure = { err ->
-                        SessionDecodeReport(
-                            session = null,
-                            failureReason = "room_error:${err.javaClass.simpleName}"
-                        )
-                    }
+                loadProfileSessionFromStorage(
+                    profileId = effectiveProfileId,
+                    legacySettingsJson = if (effectiveProfileId == "default") initialSettings.savedSessionJson else ""
                 )
-
-                val fileReport = normalSessionStore.loadSessionReportSync(BrowserUrlUtils::isAllowedWebUrl)
-                val legacyReport = if (initialSettings.savedSessionJson.isNotBlank()) {
-                    NormalSessionCodec.decodeToTabSessionsWithReport(
-                        rawJson = initialSettings.savedSessionJson,
-                        isAllowedUrl = BrowserUrlUtils::isAllowedWebUrl,
-                        source = "legacy_datastore"
-                    )
-                } else {
-                    null
-                }
-
-                val selection = NormalSessionReconciler.selectBestSession(
-                    roomReport = roomReport,
-                    fileReport = fileReport,
-                    legacyReport = legacyReport
-                )
-
-                val sessionWithFavicons = selection.session?.let { s ->
-                    val hydrated = s.tabs.map { tab ->
-                        if (tab.isHomePage || tab.favicon != null) tab
-                        else tab.copy(favicon = normalSessionStore.loadFaviconSync(tab.id))
-                    }
-                    s.copy(tabs = hydrated)
-                }
-                selection.copy(session = sessionWithFavicons)
             }
 
             // Step 5 & 6 & 7 & 8: Populate coordinator/UI flows & restore active tab on Main
@@ -860,11 +994,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 val activeRestoredId = restoredSession.tabs[restoredSession.activeIndex].id
                 val existingNormal = sessionCoordinator.normalTabs()
                 val finalSession = if (hasUserMutatedNormalSession && existingNormal.isNotEmpty()) {
-                    // Preserve any user-initiated tab added during the brief startup IO window
                     val restoredIds = restoredSession.tabs.mapTo(HashSet()) { it.id }
                     val extraTabs = existingNormal.filter { it.id !in restoredIds && (!it.isHomePage || it.url.isNotBlank()) }
                     if (extraTabs.isNotEmpty()) {
-                        val merged = restoredSession.tabs + extraTabs.map { it.copy(isIncognito = false, isSuspended = true) }
+                        val merged = restoredSession.tabs + extraTabs.map {
+                            it.copy(isIncognito = false, profileId = effectiveProfileId, isSuspended = true)
+                        }
                         restoredSession.copy(tabs = merged)
                     } else {
                         restoredSession
@@ -876,15 +1011,19 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 val restorePages = initialSettings.restorePreviousSession
                 applyRestoredNormalSession(
                     restored = finalSession,
+                    profileId = effectiveProfileId,
                     switchToNormalMode = true,
                     restorePages = restorePages
                 )
-                normalSessionStore.pruneOrphanedArtifacts(finalSession.tabs.mapTo(HashSet()) { it.id })
+                normalSessionStore.pruneOrphanedArtifacts(
+                    activeNormalTabIds = finalSession.tabs.mapTo(HashSet()) { it.id },
+                    profileId = effectiveProfileId
+                )
                 sessionPersistenceController.markRestorationCompleted()
 
                 NovaDiagnostics.logSessionDebug(
                     title = "Session restoration completed",
-                    detail = "restoredCount=${finalSession.tabs.size}, activeTabId=$activeRestoredId, restorePages=$restorePages, source=${finalSession.source}, reason=${reconciled.summaryReason}"
+                    detail = "profile=$effectiveProfileId, restoredCount=${finalSession.tabs.size}, activeTabId=$activeRestoredId, restorePages=$restorePages, source=${finalSession.source}, reason=${reconciled.summaryReason}"
                 )
 
                 if (reconciled.needsRoomBackfill || hasUserMutatedNormalSession) {
@@ -896,10 +1035,21 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }
             } else {
+                val activeProfileDesktop = withContext(Dispatchers.IO) {
+                    dataRepository.getProfileById(effectiveProfileId)?.desktopModeDefault
+                } ?: initialSettings.desktopModeDefault
+                val (_, snap) = sessionCoordinator.resetNormalSessionForProfileSwitch(
+                    profileId = effectiveProfileId,
+                    restoredTabs = null,
+                    activeIndex = 0,
+                    defaultDesktopMode = activeProfileDesktop,
+                    switchToNormalMode = false
+                )
+                syncFlowsFromCoordinator(snap)
                 sessionPersistenceController.markRestorationCompleted()
                 NovaDiagnostics.logSessionDebug(
                     title = "Session restoration fallback",
-                    detail = reconciled.summaryReason
+                    detail = "profile=$effectiveProfileId | ${reconciled.summaryReason}"
                 )
             }
 
@@ -1050,9 +1200,13 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             val active = snap.activeTab
             if (!active.isHomePage) {
                 val thumb = webViewPool.captureThumbnail(active.id)
-                if (thumb != null) updateTab(active.id) { it.copy(thumbnail = thumb) }
+                if (thumb != null) {
+                    updateTab(active.id) { it.copy(thumbnail = thumb) }
+                    persistAndTrimThumbnailIfNormal(active.id, active.isIncognito, active.profileId, thumb)
+                }
                 snap = sessionCoordinator.currentSnapshot()
             }
+            hydrateOverviewThumbnailsFromDisk(snap.normal.tabs)
             navigationHistory.push(NavDestination.TabOverview)
             val viewingPrivate = snap.activeMode == BrowsingSessionMode.PRIVATE
             _uiState.update {
@@ -1099,6 +1253,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
             syncUiSessionMirrors(sessionCoordinator.currentSnapshot())
+            scheduledRefreshController.reEvaluateAll()
             return
         }
 
@@ -1122,6 +1277,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
         syncUiSessionMirrors(sessionCoordinator.currentSnapshot())
+        scheduledRefreshController.reEvaluateAll()
     }
 
     fun selectSettingsCategory(category: SettingsCategory?, highlightedSettingKey: String? = null) {
@@ -1150,6 +1306,46 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         val state = _uiState.value
         if (state.fullscreenCustomView != null) {
             exitFullscreenVideo()
+            return true
+        }
+        if (state.screenshotCaptureProgress != null) {
+            cancelFullPageCapture()
+            return true
+        }
+        if (state.screenshotPreview != null) {
+            discardPreviewScreenshot()
+            return true
+        }
+        if (state.pendingHighlightSelection != null) {
+            dismissHighlightComposer()
+            return true
+        }
+        if (state.isScheduledRefreshDialogVisible) {
+            dismissScheduledRefreshDialog()
+            return true
+        }
+        if (state.isClipboardSheetVisible) {
+            dismissClipboardSheet()
+            return true
+        }
+        if (state.isPageComparisonVisible) {
+            dismissPageComparison()
+            return true
+        }
+        if (state.isTabTimelineSheetVisible) {
+            dismissTabTimelineSheet()
+            return true
+        }
+        if (state.isProfilesDialogVisible) {
+            dismissProfilesDialog()
+            return true
+        }
+        if (state.isSearchShortcutsDialogVisible) {
+            dismissSearchShortcutsDialog()
+            return true
+        }
+        if (state.isSiteDesktopRulesDialogVisible) {
+            dismissSiteDesktopRulesDialog()
             return true
         }
         if (state.isIntelligenceSheetVisible) {
@@ -1239,7 +1435,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     fun loadInputInActiveTab(rawInput: String) {
         val currentSettings = settings.value
-        val targetUrl = BrowserUrlUtils.resolveInputToUrl(rawInput, currentSettings.searchEngine)
+        val activeSearchEngine = activeProfileSearchEngine() ?: currentSettings.searchEngine
+        val targetUrl = BrowserUrlUtils.resolveInputToUrl(
+            rawInput = rawInput,
+            searchEngine = activeSearchEngine,
+            shortcuts = currentSettings.searchShortcuts
+        )
         if (targetUrl.isBlank()) {
             if (rawInput.isNotBlank()) {
                 NovaDiagnostics.log(
@@ -1297,12 +1498,24 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         val mediaReset = MediaPlaybackPolicy.applyLifecycleReset(MediaTransitionEvent.PAGE_STARTED)
 
         val targetTab = sessionCoordinator.findTab(tabId)
+        val resolvedDesktop = resolveDesktopModeForUrl(url, targetTab?.desktopOverride)
         updateTab(tabId) {
+            val (nextTimeline, nextIdx) = if (!isStartupRestore) {
+                TabTimelineHelper.recordNavigation(
+                    current = it.timeline,
+                    currentIndex = it.timelineIndex,
+                    url = url,
+                    title = it.title
+                )
+            } else {
+                it.timeline to it.timelineIndex
+            }
             it.copy(
                 isHomePage = false,
                 url = url,
                 isLoading = true,
                 progress = 10,
+                isDesktopMode = resolvedDesktop,
                 sslErrorMessage = null,
                 networkError = null,
                 pendingSafeBrowsingUrl = null,
@@ -1318,6 +1531,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 isReaderMode = false,
                 isSuspended = false,
                 isRendererCrashed = false,
+                timeline = nextTimeline,
+                timelineIndex = nextIdx,
                 lastActiveAt = System.currentTimeMillis()
             )
         }
@@ -1401,8 +1616,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
 
-        webViewPool.safeLoadUrl(tabId, url, tab.isIncognito, tab.isDesktopMode)
+        webViewPool.safeLoadUrl(tabId, url, tab.isIncognito, tab.isDesktopMode, profileId = tab.profileId)
         maybeAutoSuspendInactiveTabs(tab.isIncognito, tabId)
+        scheduledRefreshController.reEvaluateAll()
     }
 
     fun cancelUnsafeNavigation(tabId: String) {
@@ -1439,7 +1655,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 isLoading = true
             )
         }
-        webViewPool.safeLoadUrl(tabId, url, tab.isIncognito, tab.isDesktopMode)
+        webViewPool.safeLoadUrl(tabId, url, tab.isIncognito, tab.isDesktopMode, profileId = tab.profileId)
     }
 
     fun recordSecurityEvent(
@@ -1471,7 +1687,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         webViewPool.allowHttpOnce(url)
         updateTab(tabId) { it.copy(pendingHttpUrl = null, isLoading = true) }
         val tab = sessionCoordinator.findTab(tabId) ?: return
-        webViewPool.safeLoadUrl(tabId, url, tab.isIncognito, tab.isDesktopMode)
+        webViewPool.safeLoadUrl(tabId, url, tab.isIncognito, tab.isDesktopMode, profileId = tab.profileId)
     }
 
     fun upgradeHttpToHttps(tabId: String, httpUrl: String) {
@@ -1525,9 +1741,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (!tab.isIncognito) {
             hasUserMutatedNormalSession = true
-            normalSessionStore.deleteTabArtifacts(tab.id)
+            normalSessionStore.deleteTabArtifacts(tab.id, profileId = tab.profileId)
             persistNormalSessionNow("go_home")
         }
+        scheduledRefreshController.reEvaluateAll()
     }
 
     fun createNewTab(
@@ -1538,15 +1755,20 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         val current = getActiveTab()
         if (!current.isHomePage) {
             val thumb = webViewPool.captureThumbnail(current.id)
-            if (thumb != null) updateTab(current.id) { it.copy(thumbnail = thumb) }
+            if (thumb != null) {
+                updateTab(current.id) { it.copy(thumbnail = thumb) }
+                persistAndTrimThumbnailIfNormal(current.id, current.isIncognito, current.profileId, thumb)
+            }
             if (!current.isIncognito) {
-                captureNormalWebViewStateAsync(current.id)
+                captureNormalWebViewStateAsync(current.id, current.profileId)
             }
         }
+        val effectiveDesktopDefault = activeProfile.value?.desktopModeDefault ?: settings.value.desktopModeDefault
         val (newTab, snap) = sessionCoordinator.createTab(
             isIncognito = isIncognito,
-            isDesktopMode = settings.value.desktopModeDefault,
-            switchToTab = switchToTab
+            isDesktopMode = effectiveDesktopDefault,
+            switchToTab = switchToTab,
+            profileId = currentActiveProfileId()
         )
         syncFlowsFromCoordinator(snap)
 
@@ -1587,9 +1809,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         val current = getActiveTab()
         if (current.id != tabId && !current.isHomePage) {
             val thumb = webViewPool.captureThumbnail(current.id)
-            if (thumb != null) updateTab(current.id) { it.copy(thumbnail = thumb) }
+            if (thumb != null) {
+                updateTab(current.id) { it.copy(thumbnail = thumb) }
+                persistAndTrimThumbnailIfNormal(current.id, current.isIncognito, current.profileId, thumb)
+            }
             if (!current.isIncognito) {
-                captureNormalWebViewStateAsync(current.id)
+                captureNormalWebViewStateAsync(current.id, current.profileId)
             }
         }
         val target = sessionCoordinator.switchToTab(tabId) ?: return
@@ -1619,10 +1844,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             hasUserMutatedNormalSession = true
             persistNormalSessionNow("switch_tab")
         }
+        scheduledRefreshController.reEvaluateAll()
     }
 
     fun closeTab(tabId: String) {
         sitePermissionManager.cancelRequestsForTab(tabId)
+        scheduledRefreshController.cancelTab(tabId)
         val outcome = sessionCoordinator.closeTab(tabId) ?: return
         val closedIsIncognito = outcome.closedTab.isIncognito
 
@@ -1642,7 +1869,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         outcome.evictedUndoTab?.let { evicted ->
             webViewPool.destroyTab(evicted.id, evicted.isIncognito, outcome.remainingPrivateCount)
             if (!evicted.isIncognito) {
-                normalSessionStore.deleteTabArtifacts(evicted.id)
+                normalSessionStore.deleteTabArtifacts(evicted.id, profileId = evicted.profileId)
             }
         }
         if (outcome.destroyClosedImmediately) {
@@ -1652,7 +1879,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 outcome.remainingPrivateCount
             )
             if (!outcome.closedTab.isIncognito) {
-                normalSessionStore.deleteTabArtifacts(outcome.closedTab.id)
+                normalSessionStore.deleteTabArtifacts(outcome.closedTab.id, profileId = outcome.closedTab.profileId)
             }
         }
 
@@ -1786,10 +2013,11 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         syncFlowsFromCoordinator(sessionCoordinator.currentSnapshot())
         webViewPool.destroyTab(pending.id, pending.isIncognito, remainingPrivate)
         if (!pending.isIncognito) {
-            normalSessionStore.deleteTabArtifacts(pending.id)
+            normalSessionStore.deleteTabArtifacts(pending.id, profileId = pending.profileId)
         }
         if (forIncognito && remainingPrivate == 0) {
             sitePermissionManager.clearPrivateSessionPermissions()
+            privateClipboardStore.wipeAll()
         }
     }
 
@@ -1801,18 +2029,20 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         if (incognitoOnly) {
             privateUndoTabTimerJob?.cancel()
             sitePermissionManager.clearPrivateSessionPermissions()
+            privateClipboardStore.wipeAll()
         } else {
             normalUndoTabTimerJob?.cancel()
             hasUserMutatedNormalSession = true
         }
 
         (outcome.closedTabs + outcome.clearedPendingUndoTabs).forEach { tab ->
+            scheduledRefreshController.cancelTab(tab.id)
             sitePermissionManager.cancelRequestsForTab(tab.id)
             navSeqByTab.remove(tab.id)
             userDismissedMediaByTab.remove(tab.id)
             webViewPool.destroyTab(tab.id, incognitoOnly, outcome.remainingPrivateCount)
             if (!incognitoOnly) {
-                normalSessionStore.deleteTabArtifacts(tab.id)
+                normalSessionStore.deleteTabArtifacts(tab.id, profileId = tab.profileId)
             }
         }
 
@@ -1877,12 +2107,13 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         (outcome.closedTabs + outcome.clearedPendingUndoTabs).forEach { tab ->
+            scheduledRefreshController.cancelTab(tab.id)
             sitePermissionManager.cancelRequestsForTab(tab.id)
             navSeqByTab.remove(tab.id)
             userDismissedMediaByTab.remove(tab.id)
             webViewPool.destroyTab(tab.id, tab.isIncognito, outcome.remainingPrivateCount)
             if (!tab.isIncognito) {
-                normalSessionStore.deleteTabArtifacts(tab.id)
+                normalSessionStore.deleteTabArtifacts(tab.id, profileId = tab.profileId)
             }
         }
 
@@ -1946,7 +2177,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         val tab = sessionCoordinator.findTab(tabId) ?: return
         updateTab(tabId) { it.copy(isRendererCrashed = false, rendererUnresponsive = false, networkError = null) }
         if (!tab.isHomePage && tab.url.isNotBlank()) {
-            webViewPool.safeLoadUrl(tabId, tab.url, tab.isIncognito, tab.isDesktopMode)
+            webViewPool.safeLoadUrl(tabId, tab.url, tab.isIncognito, tab.isDesktopMode, profileId = tab.profileId)
         }
     }
 
@@ -1968,7 +2199,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun toggleDesktopModeActiveTab() {
         val tab = getActiveTab()
         val newMode = !tab.isDesktopMode
-        updateTab(tab.id) { it.copy(isDesktopMode = newMode) }
+        updateTab(tab.id) { it.copy(isDesktopMode = newMode, desktopOverride = newMode) }
         val wv = webViewPool.getExistingWebView(tab.id, tab.isIncognito)
         if (wv != null) {
             webViewPool.applyDesktopMode(wv, newMode)
@@ -1978,7 +2209,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             hasUserMutatedNormalSession = true
             persistNormalSessionNow("toggle_desktop_mode")
         }
-        showMessage(if (newMode) "Desktop site enabled" else "Mobile site enabled")
+        showMessage(if (newMode) "Desktop site enabled for this tab" else "Mobile site enabled for this tab")
     }
 
     fun toggleBookmarkActiveTab(currentlyBookmarked: Boolean) {
@@ -2073,14 +2304,32 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         content: String,
         linkedUrl: String = "",
         linkedTitle: String = "",
-        isClip: Boolean = false
+        isClip: Boolean = false,
+        tags: String = ""
     ) = viewModelScope.launch {
-        dataRepository.saveNote(title, content, linkedUrl, linkedTitle, isClip)
+        dataRepository.saveNote(
+            title = title,
+            content = content,
+            linkedUrl = linkedUrl,
+            linkedTitle = linkedTitle,
+            isClip = isClip,
+            tags = tags,
+            profileId = currentActiveProfileId()
+        )
         showMessage("Note saved")
     }
 
     fun updateNote(note: WebNoteEntity) = viewModelScope.launch {
         dataRepository.updateNote(note)
+        if (note.isHighlight && BrowserUrlUtils.isAllowedWebUrl(note.linkedUrl)) {
+            val active = getActiveTab()
+            if (!active.isIncognito && !active.isHomePage &&
+                WebHighlightEngine.normalizeUrlForHighlight(active.url) ==
+                WebHighlightEngine.normalizeUrlForHighlight(note.linkedUrl)
+            ) {
+                applySavedHighlightsIfNeeded(active.id, active.url)
+            }
+        }
         showMessage("Note updated")
     }
 
@@ -2090,7 +2339,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     fun captureFullPageScreenshot() {
         val tab = getActiveTab()
-        if (tab.isHomePage) {
+        if (tab.isHomePage || !BrowserUrlUtils.isAllowedWebUrl(tab.url)) {
             showMessage("Open a webpage to capture a full-page screenshot")
             return
         }
@@ -2098,20 +2347,34 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             showMessage("Screenshots are locked in Private mode")
             return
         }
-        val bitmap = webViewPool.captureFullPageBitmap(tab.id)
-        if (bitmap == null) {
+        val webView = webViewPool.getExistingWebView(tab.id, tab.isIncognito)
+        if (webView == null || webView.isTerminatedOrDestroyed || webView.width <= 0 || webView.height <= 0) {
             showMessage("Webpage is not ready to capture yet")
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            val res = PageIntelligenceExtractor.saveScreenshotToGallery(
-                getApplication(),
-                bitmap,
-                tab.title
+        discardPreviewScreenshot()
+        screenshotJob?.cancel()
+        _uiState.update {
+            it.copy(screenshotCaptureProgress = FullPageCaptureProgress(0, 1, "Preparing page capture…"))
+        }
+        screenshotJob = viewModelScope.launch {
+            val res = FullPageCaptureEngine.captureWebViewToTempFile(
+                context = getApplication(),
+                webView = webView,
+                pageTitle = tab.title,
+                pageUrl = tab.url,
+                isIncognito = tab.isIncognito,
+                onProgress = { progress ->
+                    _uiState.update { it.copy(screenshotCaptureProgress = progress) }
+                }
             )
-            withContext(Dispatchers.Main) {
-                res.onSuccess { path -> showMessage("Screenshot saved: $path") }
-                    .onFailure { showMessage(it.localizedMessage ?: "Failed to save screenshot") }
+            _uiState.update { it.copy(screenshotCaptureProgress = null) }
+            res.onSuccess { preview ->
+                _uiState.update { it.copy(screenshotPreview = preview) }
+            }.onFailure { err ->
+                if (err !is kotlinx.coroutines.CancellationException) {
+                    showMessage(err.localizedMessage ?: "Failed to capture webpage")
+                }
             }
         }
     }
@@ -2236,17 +2499,19 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         ) ?: return
         if (decoded.tabs.isNotEmpty()) {
             hasUserMutatedNormalSession = true
+            val pid = currentActiveProfileId()
             val (evictedNormal, snap) = sessionCoordinator.replaceNormalSessionTabs(
                 restoredTabs = decoded.tabs,
                 activeIndex = decoded.activeIndex,
-                switchToNormalMode = true
+                switchToNormalMode = true,
+                profileId = pid
             )
             val remainingPrivateCount = snap.privateSession.tabs.size
             evictedNormal.forEach { oldTab ->
                 navSeqByTab.remove(oldTab.id)
                 userDismissedMediaByTab.remove(oldTab.id)
                 webViewPool.destroyTab(oldTab.id, isIncognito = false, remainingIncognitoCount = remainingPrivateCount)
-                normalSessionStore.deleteTabArtifacts(oldTab.id)
+                normalSessionStore.deleteTabArtifacts(oldTab.id, profileId = oldTab.profileId)
             }
             syncFlowsFromCoordinator(snap)
             relockPrivateSessionIfEnabled()
@@ -2278,7 +2543,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun toggleFindInPage() {
         val next = !_uiState.value.isFindInPageVisible
         _uiState.update { it.copy(isFindInPageVisible = next) }
-        if (!next) closeFindInPage()
+        if (!next) closeFindInPage() else scheduledRefreshController.reEvaluateAll()
     }
 
     fun updateFindQuery(query: String) {
@@ -2302,6 +2567,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         webViewPool.getExistingWebView(tab.id)?.clearMatches()
         updateTab(tab.id) { it.copy(findQuery = "", findActiveIndex = 0, findTotalMatches = 0) }
         _uiState.update { it.copy(isFindInPageVisible = false) }
+        scheduledRefreshController.reEvaluateAll()
     }
 
     // Omnibox
@@ -2335,6 +2601,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 omniboxQuery = if (focused) getActiveTab().url else it.omniboxQuery
             )
         }
+        scheduledRefreshController.reEvaluateAll()
     }
 
     fun toggleFavoritesEditMode() {
@@ -2358,7 +2625,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         updateTab(tab.id) {
             it.copy(originalUrlBeforeTranslate = original, isTranslated = true)
         }
-        webViewPool.safeLoadUrl(tab.id, translatedUrl, tab.isIncognito, tab.isDesktopMode)
+        webViewPool.safeLoadUrl(tab.id, translatedUrl, tab.isIncognito, tab.isDesktopMode, profileId = tab.profileId)
         _uiState.update { it.copy(isTranslateSheetVisible = false) }
     }
 
@@ -2544,9 +2811,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         clearCache: Boolean,
         clearDownloadsList: Boolean
     ) {
+        val pid = currentActiveProfileId()
         viewModelScope.launch {
-            if (clearHistory) dataRepository.clearHistory()
-            if (clearCookiesAndStorage) webViewPool.clearAllBrowsingCookiesAndStorage()
+            if (clearHistory) dataRepository.clearHistory(pid)
+            if (clearCookiesAndStorage) webViewPool.clearAllBrowsingCookiesAndStorage(pid)
             if (clearCache) {
                 _tabs.value.forEach { webViewPool.getExistingWebView(it.id)?.clearCache(true) }
             }
@@ -2563,10 +2831,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     fun performExitCleanupIfEnabled() {
         sitePermissionManager.clearPrivateSessionPermissions()
+        privateClipboardStore.wipeAll()
+        val pid = currentActiveProfileId()
         if (settings.value.clearDataOnExit) {
-            webViewPool.clearAllBrowsingCookiesAndStorage()
+            webViewPool.clearAllBrowsingCookiesAndStorage(pid)
             viewModelScope.launch(Dispatchers.IO) {
-                dataRepository.clearHistory()
+                dataRepository.clearHistory(pid)
             }
         }
     }
@@ -2656,6 +2926,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun onAppBackgrounded() {
+        isAppInBackground = true
+        scheduledRefreshController.reEvaluateAll()
         flushNormalSessionSync()
         flushSecurityStatsAsync()
         if (_uiState.value.isInPipMode) return
@@ -2682,7 +2954,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun onAppForegrounded() {
+        isAppInBackground = false
         webViewPool.pauseInactiveTabs(_activeTabId.value, settings.value.backgroundMediaPlayback)
+        scheduledRefreshController.reEvaluateAll()
     }
 
     fun onTrimMemory(level: Int) {
@@ -2711,6 +2985,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 releaseInactiveThumbnails(activeId)
             }
         }
+        scheduledRefreshController.reEvaluateAll()
     }
 
     private fun releaseInactiveThumbnails(activeTabId: String) {
@@ -2830,11 +3105,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         if (sessionPersistenceController.restorationState != SessionRestorationState.COMPLETED) return
         val snap = sessionCoordinator.currentSnapshot()
         val normalList = snap.normal.tabs
+        val pid = snap.normal.profileId.ifBlank { currentActiveProfileId() }
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             normalList.forEach { tab ->
                 if (!tab.isIncognito && !tab.isHomePage && !tab.isSuspended) {
                     webViewPool.saveWebViewState(tab.id, isIncognito = false)?.let { bundle ->
-                        normalSessionStore.saveWebStateBundleSync(tab.id, bundle)
+                        normalSessionStore.saveWebStateBundleSync(tab.id, bundle, profileId = pid)
                     }
                 }
             }
@@ -2864,10 +3140,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
-    private fun captureNormalWebViewStateAsync(tabId: String) {
+    private fun captureNormalWebViewStateAsync(tabId: String, profileId: String = currentActiveProfileId()) {
         val bundle = webViewPool.saveWebViewState(tabId, isIncognito = false) ?: return
         sessionPersistenceScope.launch {
-            normalSessionStore.saveWebStateBundleSync(tabId, bundle)
+            normalSessionStore.saveWebStateBundleSync(tabId, bundle, profileId = profileId)
         }
     }
 
@@ -2878,14 +3154,15 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             }
             return
         }
-        val savedBundle = normalSessionStore.loadWebStateBundleSync(tab.id)
+        val savedBundle = normalSessionStore.loadWebStateBundleSync(tab.id, profileId = tab.profileId)
         if (savedBundle != null &&
             webViewPool.restoreWebViewState(
                 tabId = tab.id,
                 expectedUrl = tab.url,
                 isIncognito = false,
-                isDesktopMode = tab.isDesktopMode,
-                savedState = savedBundle
+                isDesktopMode = resolveDesktopModeForUrl(tab.url, tab.desktopOverride),
+                savedState = savedBundle,
+                profileId = tab.profileId
             )
         ) {
             updateTab(tab.id) {
@@ -2898,7 +3175,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             }
             return
         }
-        normalSessionStore.deleteTabArtifacts(tab.id)
+        normalSessionStore.deleteTabArtifacts(tab.id, profileId = tab.profileId)
         loadUrlInTab(tab.id, tab.url, isStartupRestore = isStartupRestore)
     }
 
@@ -2946,11 +3223,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun serializeTabsToJson(tabList: List<TabSession>): String {
         val activeId = sessionCoordinator.currentSnapshot().normal.activeTabId
-        return NormalSessionCodec.encode(tabList, activeId)
+        return NormalSessionCodec.encode(tabList, activeId, profileId = currentActiveProfileId())
     }
 
     private fun applyRestoredNormalSession(
         restored: RestoredNormalSession,
+        profileId: String = currentActiveProfileId(),
         switchToNormalMode: Boolean,
         restorePages: Boolean
     ) {
@@ -2959,7 +3237,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         val (_, snap) = sessionCoordinator.replaceNormalSessionTabs(
             restoredTabs = policyApplied.tabs,
             activeIndex = policyApplied.activeIndex,
-            switchToNormalMode = switchToNormalMode
+            switchToNormalMode = switchToNormalMode,
+            profileId = profileId
         )
         syncFlowsFromCoordinator(snap)
         val active = snap.normal.activeTab
@@ -2967,6 +3246,947 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         // Step 7: Load active webpage only when Restore Pages is ON; keep background (or all if OFF) lazy/deferred
         if (restorePages && !active.isHomePage && active.url.isNotBlank()) {
             restoreTabStateOrLoad(active, isStartupRestore = true)
+        }
+    }
+
+    private suspend fun loadProfileSessionFromStorage(
+        profileId: String,
+        legacySettingsJson: String = ""
+    ) = run {
+        val roomLoadResult = dataRepository.loadNormalSession(profileId)
+        val roomReport = roomLoadResult.fold(
+            onSuccess = { (meta, entities) ->
+                if (entities.isEmpty()) {
+                    SessionDecodeReport(session = null, failureReason = "empty_room_table")
+                } else {
+                    val records = entities.map { entity ->
+                        PersistedTabRecord(
+                            id = entity.id,
+                            url = entity.url,
+                            title = entity.title,
+                            isHomePage = entity.isHomePage,
+                            isDesktopMode = entity.isDesktopMode,
+                            desktopOverride = entity.desktopOverride,
+                            lastActiveAt = entity.lastActiveAt,
+                            updatedAt = entity.updatedAt,
+                            topicGroup = entity.topicGroup,
+                            timeline = TabTimelineHelper.decodeTimeline(entity.timelineJson),
+                            isIncognito = entity.isIncognito
+                        )
+                    }
+                    NormalSessionCodec.validateRecords(
+                        records = records,
+                        activeTabId = meta?.activeTabId,
+                        activeIndexHint = 0,
+                        savedAt = meta?.savedAt ?: 0L,
+                        source = "room",
+                        isAllowedUrl = BrowserUrlUtils::isAllowedWebUrl,
+                        profileId = profileId
+                    )
+                }
+            },
+            onFailure = { err ->
+                SessionDecodeReport(
+                    session = null,
+                    failureReason = "room_error:${err.javaClass.simpleName}"
+                )
+            }
+        )
+
+        val fileReport = normalSessionStore.loadSessionReportSync(
+            isAllowedUrl = BrowserUrlUtils::isAllowedWebUrl,
+            profileId = profileId
+        )
+        val legacyReport = if (legacySettingsJson.isNotBlank()) {
+            NormalSessionCodec.decodeToTabSessionsWithReport(
+                rawJson = legacySettingsJson,
+                isAllowedUrl = BrowserUrlUtils::isAllowedWebUrl,
+                source = "legacy_datastore",
+                profileId = profileId
+            )
+        } else {
+            null
+        }
+
+        val selection = NormalSessionReconciler.selectBestSession(
+            roomReport = roomReport,
+            fileReport = fileReport,
+            legacyReport = legacyReport
+        )
+
+        val sessionWithFavicons = selection.session?.let { s ->
+            val hydrated = s.tabs.map { tab ->
+                if (tab.isHomePage || tab.favicon != null) tab
+                else tab.copy(favicon = normalSessionStore.loadFaviconSync(tab.id, profileId))
+            }
+            s.copy(tabs = hydrated)
+        }
+        selection.copy(session = sessionWithFavicons)
+    }
+
+    private fun currentActiveProfileId(): String =
+        sessionCoordinator.currentSnapshot().normal.profileId.ifBlank {
+            settings.value.activeProfileId.ifBlank { "default" }
+        }
+
+    private fun activeProfileSearchEngine(): SearchEngine? {
+        val engineName = activeProfile.value?.searchEngine ?: return null
+        return runCatching { SearchEngine.valueOf(engineName) }.getOrNull()
+    }
+
+    fun resolveDesktopModeForUrl(url: String, tabOverride: Boolean?): Boolean {
+        val siteMap = siteDesktopPreferences.value.associate { it.domain to it.desktopEnabled }
+        val profileOrGlobalDefault = activeProfile.value?.desktopModeDefault ?: settings.value.desktopModeDefault
+        return SmartDesktopResolver.resolveDesktopMode(
+            url = url,
+            tabOverride = tabOverride,
+            sitePrefs = siteMap,
+            defaultDesktopMode = profileOrGlobalDefault
+        )
+    }
+
+    private fun persistAndTrimThumbnailIfNormal(
+        tabId: String,
+        isIncognito: Boolean,
+        profileId: String,
+        bitmap: Bitmap
+    ) {
+        if (!isIncognito) {
+            sessionPersistenceScope.launch {
+                normalSessionStore.saveThumbnailSync(tabId, bitmap, profileId)
+            }
+        }
+        val snap = sessionCoordinator.currentSnapshot()
+        val withThumbs = snap.combinedTabs.filter { !it.isHomePage && it.thumbnail != null }
+        if (withThumbs.size > MAX_IN_MEMORY_THUMBNAILS) {
+            val activeIds = setOfNotNull(snap.normal.activeTabId, snap.privateSession.activeTabId, tabId)
+            val evictIds = withThumbs
+                .filter { it.id !in activeIds }
+                .sortedBy { it.lastActiveAt }
+                .take(withThumbs.size - MAX_IN_MEMORY_THUMBNAILS)
+                .mapTo(HashSet()) { it.id }
+            if (evictIds.isNotEmpty()) {
+                listOf(false, true).forEach { inc ->
+                    sessionCoordinator.updateAllTabsInSession(inc) { t ->
+                        if (t.id in evictIds) t.copy(thumbnail = null) else t
+                    }
+                }
+                syncFlowsFromCoordinator(sessionCoordinator.currentSnapshot())
+            }
+        }
+    }
+
+    private fun hydrateOverviewThumbnailsFromDisk(normalTabs: List<TabSession>) {
+        val candidates = normalTabs
+            .filter { !it.isIncognito && !it.isHomePage && it.thumbnail == null }
+            .sortedByDescending { it.lastActiveAt }
+            .take(MAX_IN_MEMORY_THUMBNAILS)
+        if (candidates.isEmpty()) return
+        sessionPersistenceScope.launch {
+            val loaded = candidates.mapNotNull { tab ->
+                normalSessionStore.loadThumbnailSync(tab.id, tab.profileId)?.let { tab.id to it }
+            }.toMap()
+            if (loaded.isEmpty()) return@launch
+            withContext(Dispatchers.Main) {
+                sessionCoordinator.updateAllTabsInSession(false) { tab ->
+                    val bmp = loaded[tab.id]
+                    if (bmp != null && tab.thumbnail == null) tab.copy(thumbnail = bmp) else tab
+                }
+                syncFlowsFromCoordinator(sessionCoordinator.currentSnapshot())
+            }
+        }
+    }
+
+    // Phase 1A: Multi-Profile Management
+    fun openProfilesDialog() {
+        _uiState.update { it.copy(isProfilesDialogVisible = true) }
+    }
+
+    fun dismissProfilesDialog() {
+        _uiState.update { it.copy(isProfilesDialogVisible = false) }
+    }
+
+    fun switchProfile(targetProfileId: String) {
+        val cleanTarget = targetProfileId.trim().ifBlank { "default" }
+        val currentPid = currentActiveProfileId()
+        _uiState.update { it.copy(isProfilesDialogVisible = false) }
+        if (cleanTarget == currentPid) {
+            if (sessionCoordinator.currentSnapshot().activeMode == BrowsingSessionMode.PRIVATE) {
+                val nextSnap = sessionCoordinator.exitPrivateBrowsingToNormal()
+                syncFlowsFromCoordinator(nextSnap)
+            }
+            return
+        }
+        viewModelScope.launch {
+            scheduledRefreshController.cancelAll()
+            val currentActive = sessionCoordinator.currentSnapshot().normal.activeTab
+            if (!currentActive.isHomePage) {
+                val thumb = webViewPool.captureThumbnail(currentActive.id)
+                if (thumb != null) {
+                    normalSessionStore.saveThumbnailSync(currentActive.id, thumb, currentPid)
+                }
+                captureNormalWebViewStateAsync(currentActive.id, currentPid)
+            }
+            flushNormalSessionSync("profile_switch_out")
+            webViewPool.suspendNormalProfileWebViews()
+
+            val targetProfile = withContext(Dispatchers.IO) {
+                dataRepository.getProfileById(cleanTarget) ?: dataRepository.ensureDefaultProfile()
+            }
+            val effectiveId = targetProfile.id
+            dataRepository.setActiveProfileId(effectiveId)
+            settingsRepository.updateActiveProfileId(effectiveId)
+
+            val reconciled = withContext(Dispatchers.IO) {
+                loadProfileSessionFromStorage(profileId = effectiveId)
+            }
+            val restorePages = settings.value.restorePreviousSession
+            val restoredWithPolicy = reconciled.session?.let {
+                NormalSessionReconciler.applyRestorePolicy(it, restorePages)
+            }
+            val (evicted, nextSnap) = sessionCoordinator.resetNormalSessionForProfileSwitch(
+                profileId = effectiveId,
+                restoredTabs = restoredWithPolicy?.tabs,
+                activeIndex = restoredWithPolicy?.activeIndex ?: 0,
+                defaultDesktopMode = targetProfile.desktopModeDefault,
+                switchToNormalMode = true
+            )
+            evicted.forEach { oldTab ->
+                navSeqByTab.remove(oldTab.id)
+                userDismissedMediaByTab.remove(oldTab.id)
+            }
+            syncFlowsFromCoordinator(nextSnap)
+            relockPrivateSessionIfEnabled()
+            val active = nextSnap.normal.activeTab
+            navigationHistory.resetToBrowser()
+            _uiState.update {
+                it.copy(
+                    currentScreen = NovaScreen.BROWSER,
+                    navigationDepth = navigationHistory.depth(),
+                    omniboxQuery = active.url,
+                    isOmniboxFocused = false,
+                    isViewingPrivateTabOverview = false
+                )
+            }
+            if (restorePages && !active.isHomePage && active.url.isNotBlank()) {
+                restoreTabStateOrLoad(active, isStartupRestore = true)
+            }
+            if (reconciled.needsRoomBackfill) {
+                persistNormalSessionNow("profile_switch_backfill")
+            }
+            showMessage("Switched to ${targetProfile.name} profile")
+        }
+    }
+
+    fun createProfile(
+        name: String,
+        iconKey: String,
+        accentHex: Long,
+        switchImmediately: Boolean = true
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            showMessage("Enter a profile name")
+            return
+        }
+        val newId = "prof_${UUID.randomUUID().toString().take(8)}"
+        viewModelScope.launch {
+            dataRepository.createProfile(
+                id = newId,
+                name = cleanName,
+                iconKey = iconKey,
+                accentHex = accentHex,
+                searchEngine = settings.value.searchEngine.name,
+                desktopModeDefault = settings.value.desktopModeDefault
+            )
+            if (switchImmediately) {
+                switchProfile(newId)
+            } else {
+                showMessage("Created $cleanName profile")
+            }
+        }
+    }
+
+    fun updateProfileDetails(
+        profile: BrowserProfileEntity,
+        newName: String,
+        newIconKey: String,
+        newAccentHex: Long,
+        newDesktopDefault: Boolean = profile.desktopModeDefault
+    ) {
+        val cleanName = newName.trim().ifBlank { profile.name }
+        viewModelScope.launch {
+            dataRepository.updateProfile(
+                profile.copy(
+                    name = cleanName,
+                    iconKey = newIconKey,
+                    accentHex = newAccentHex,
+                    desktopModeDefault = newDesktopDefault
+                )
+            )
+            if (profile.isDefault && newDesktopDefault != settings.value.desktopModeDefault) {
+                settingsRepository.updateDesktopModeDefault(newDesktopDefault)
+            }
+            showMessage("Updated $cleanName profile")
+        }
+    }
+
+    fun deleteCustomProfile(profileId: String) {
+        if (profileId == "default") return
+        viewModelScope.launch {
+            if (currentActiveProfileId() == profileId) {
+                switchProfile("default")
+            }
+            withContext(Dispatchers.IO) {
+                dataRepository.deleteCustomProfile(profileId)
+                normalSessionStore.deleteCustomProfileStorageSync(profileId)
+            }
+            webViewPool.wipeCustomProfileStorage(profileId)
+            showMessage("Profile deleted")
+        }
+    }
+
+    // Phase 1B: Custom Toolbar
+    fun updateToolbarLayoutStyle(style: ToolbarLayoutStyle) {
+        viewModelScope.launch { settingsRepository.updateToolbarLayoutStyle(style) }
+    }
+
+    fun moveToolbarAction(action: ToolbarAction, direction: Int) {
+        viewModelScope.launch { settingsRepository.moveToolbarAction(action, direction) }
+    }
+
+    fun resetToolbarDefaults() {
+        viewModelScope.launch {
+            settingsRepository.resetToolbarDefaults()
+            showMessage("Toolbar restored to defaults")
+        }
+    }
+
+    // Phase 1C: Search Engine Shortcuts
+    fun openSearchShortcutsDialog() {
+        _uiState.update { it.copy(isSearchShortcutsDialogVisible = true) }
+    }
+
+    fun dismissSearchShortcutsDialog() {
+        _uiState.update { it.copy(isSearchShortcutsDialogVisible = false) }
+    }
+
+    fun upsertSearchShortcut(
+        editingId: String?,
+        keyword: String,
+        label: String,
+        urlTemplate: String
+    ): SearchShortcutValidationResult {
+        val current = settings.value.searchShortcuts
+        val validation = SearchShortcutRegistry.validateShortcut(
+            rawKeyword = keyword,
+            rawLabel = label,
+            rawUrlTemplate = urlTemplate,
+            existingShortcuts = current,
+            editingId = editingId
+        )
+        if (!validation.isValid) return validation
+
+        val updatedList = if (editingId == null) {
+            current + SearchShortcut(
+                id = "custom_${UUID.randomUUID().toString().take(8)}",
+                keyword = validation.normalizedKeyword,
+                label = label.trim(),
+                urlTemplate = urlTemplate.trim(),
+                isBuiltIn = false,
+                isEnabled = true
+            )
+        } else {
+            current.map { item ->
+                if (item.id == editingId) {
+                    item.copy(
+                        keyword = validation.normalizedKeyword,
+                        label = label.trim(),
+                        urlTemplate = urlTemplate.trim()
+                    )
+                } else item
+            }
+        }
+        viewModelScope.launch { settingsRepository.updateSearchShortcuts(updatedList) }
+        showMessage("Saved shortcut ${validation.normalizedKeyword}:")
+        return validation
+    }
+
+    fun toggleSearchShortcutEnabled(shortcutId: String) {
+        val updated = settings.value.searchShortcuts.map {
+            if (it.id == shortcutId) it.copy(isEnabled = !it.isEnabled) else it
+        }
+        viewModelScope.launch { settingsRepository.updateSearchShortcuts(updated) }
+    }
+
+    fun deleteSearchShortcut(shortcutId: String) {
+        val target = settings.value.searchShortcuts.firstOrNull { it.id == shortcutId } ?: return
+        if (target.isBuiltIn) {
+            toggleSearchShortcutEnabled(shortcutId)
+            return
+        }
+        val updated = settings.value.searchShortcuts.filterNot { it.id == shortcutId }
+        viewModelScope.launch { settingsRepository.updateSearchShortcuts(updated) }
+        showMessage("Shortcut ${target.keyword}: deleted")
+    }
+
+    fun resetSearchShortcuts() {
+        viewModelScope.launch {
+            settingsRepository.resetSearchShortcuts()
+            showMessage("Search shortcuts reset to defaults")
+        }
+    }
+
+    // Phase 1D: Tab History Timeline
+    fun openTabTimelineSheet() {
+        _uiState.update { it.copy(isTabTimelineSheetVisible = true) }
+    }
+
+    fun dismissTabTimelineSheet() {
+        _uiState.update { it.copy(isTabTimelineSheetVisible = false) }
+    }
+
+    fun jumpToTabTimelineEntry(entryId: String) {
+        val tab = getActiveTab()
+        val targetIdx = tab.timeline.indexOfFirst { it.id == entryId }
+        if (targetIdx !in tab.timeline.indices) return
+        val entry = tab.timeline[targetIdx]
+        val currentIdx = if (tab.timelineIndex in tab.timeline.indices) tab.timelineIndex else tab.timeline.lastIndex
+        val stepsDelta = targetIdx - currentIdx
+        val resolvedDesktop = resolveDesktopModeForUrl(entry.url, tab.desktopOverride)
+
+        updateTab(tab.id) {
+            it.copy(
+                isHomePage = false,
+                url = entry.url,
+                title = entry.title,
+                isLoading = true,
+                progress = 15,
+                isDesktopMode = resolvedDesktop,
+                timelineIndex = targetIdx,
+                isReaderMode = false,
+                isSuspended = false,
+                lastActiveAt = System.currentTimeMillis()
+            )
+        }
+        _uiState.update {
+            it.copy(
+                isTabTimelineSheetVisible = false,
+                omniboxQuery = entry.url
+            )
+        }
+        webViewPool.navigateToTimelineEntry(
+            tabId = tab.id,
+            isIncognito = tab.isIncognito,
+            isDesktopMode = resolvedDesktop,
+            profileId = tab.profileId,
+            stepsDelta = stepsDelta,
+            targetUrl = entry.url
+        )
+        if (!tab.isIncognito) {
+            hasUserMutatedNormalSession = true
+            scheduleDebouncedSessionPersist("timeline_jump")
+        }
+    }
+
+    fun clearActiveTabTimeline() {
+        val tab = getActiveTab()
+        updateTab(tab.id) {
+            it.copy(
+                timeline = emptyList(),
+                timelineIndex = -1
+            )
+        }
+        if (!tab.isIncognito) {
+            hasUserMutatedNormalSession = true
+            persistNormalSessionNow("clear_tab_timeline")
+        }
+        showMessage("Tab timeline cleared")
+    }
+
+    // Phase 1F: Smart Desktop Mode
+    fun openSiteDesktopRulesDialog() {
+        _uiState.update { it.copy(isSiteDesktopRulesDialogVisible = true) }
+    }
+
+    fun dismissSiteDesktopRulesDialog() {
+        _uiState.update { it.copy(isSiteDesktopRulesDialogVisible = false) }
+    }
+
+    fun setSiteDesktopPreference(urlOrDomain: String, enabled: Boolean?) {
+        val domain = SmartDesktopResolver.normalizeDomain(urlOrDomain)
+        if (domain.isBlank()) return
+        viewModelScope.launch {
+            dataRepository.setSiteDesktopPreference(domain, enabled)
+            val updatedSiteMap = siteDesktopPreferences.value
+                .associate { it.domain to it.desktopEnabled }
+                .toMutableMap()
+            if (enabled == null) updatedSiteMap.remove(domain) else updatedSiteMap[domain] = enabled
+            val defaultMode = activeProfile.value?.desktopModeDefault ?: settings.value.desktopModeDefault
+            reapplyDesktopModeForNonOverriddenTabs(updatedSiteMap, defaultMode, targetDomain = domain)
+            showMessage(
+                when (enabled) {
+                    true -> "Always Desktop enabled for $domain"
+                    false -> "Always Mobile enabled for $domain"
+                    null -> "Cleared site desktop rule for $domain"
+                }
+            )
+        }
+    }
+
+    fun clearTabDesktopOverrideActiveTab() {
+        val tab = getActiveTab()
+        val resolved = resolveDesktopModeForUrl(tab.url, tabOverride = null)
+        val changed = tab.isDesktopMode != resolved
+        updateTab(tab.id) { it.copy(desktopOverride = null, isDesktopMode = resolved) }
+        if (changed) {
+            val wv = webViewPool.getExistingWebView(tab.id, tab.isIncognito)
+            if (wv != null) {
+                webViewPool.applyDesktopMode(wv, resolved)
+                if (!tab.isHomePage) wv.reload()
+            }
+        }
+        if (!tab.isIncognito) {
+            hasUserMutatedNormalSession = true
+            persistNormalSessionNow("clear_tab_desktop_override")
+        }
+        showMessage("Using site/global desktop rule")
+    }
+
+    private fun reapplyDesktopModeForNonOverriddenTabs(
+        siteMap: Map<String, Boolean>,
+        defaultMode: Boolean,
+        targetDomain: String? = null
+    ) {
+        val activeId = _activeTabId.value
+        listOf(false, true).forEach { inc ->
+            sessionCoordinator.updateAllTabsInSession(inc) { tab ->
+                if (tab.desktopOverride != null) return@updateAllTabsInSession tab
+                if (targetDomain != null && SmartDesktopResolver.normalizeDomain(tab.url) != targetDomain) {
+                    return@updateAllTabsInSession tab
+                }
+                val resolved = SmartDesktopResolver.resolveDesktopMode(
+                    url = tab.url,
+                    tabOverride = null,
+                    sitePrefs = siteMap,
+                    defaultDesktopMode = defaultMode
+                )
+                if (resolved != tab.isDesktopMode) {
+                    webViewPool.getExistingWebView(tab.id, tab.isIncognito)?.let { wv ->
+                        webViewPool.applyDesktopMode(wv, resolved)
+                        if (tab.id == activeId && !tab.isHomePage) wv.reload()
+                    }
+                    tab.copy(isDesktopMode = resolved)
+                } else {
+                    tab
+                }
+            }
+        }
+        syncFlowsFromCoordinator(sessionCoordinator.currentSnapshot())
+    }
+
+    // Phase 2A: Scheduled Page Refresh
+    fun openScheduledRefreshDialog() {
+        _uiState.update { it.copy(isScheduledRefreshDialogVisible = true) }
+    }
+
+    fun dismissScheduledRefreshDialog() {
+        _uiState.update { it.copy(isScheduledRefreshDialogVisible = false) }
+    }
+
+    fun configureScheduledRefresh(tabId: String, enabled: Boolean, intervalSeconds: Int) {
+        scheduledRefreshController.configureTab(tabId, enabled, intervalSeconds)
+        if (enabled) {
+            showMessage("Auto-refresh every ${com.example.browser.ScheduledRefreshConfig.formatIntervalLabel(intervalSeconds)}")
+        } else {
+            showMessage("Scheduled refresh turned off")
+        }
+    }
+
+    private fun reloadTabForScheduledRefresh(tabId: String) {
+        val tab = sessionCoordinator.findTab(tabId) ?: return
+        if (tab.isLoading || tab.isSuspended || tab.isRendererCrashed || tab.isHomePage) return
+        val wv = webViewPool.getExistingWebView(tabId, tab.isIncognito) ?: return
+        if (!wv.isTerminatedOrDestroyed) {
+            wv.reload()
+        }
+    }
+
+    // Phase 2B: Web Notes & Highlights
+    fun dismissHighlightComposer() {
+        _uiState.update { it.copy(pendingHighlightSelection = null) }
+        scheduledRefreshController.reEvaluateAll()
+    }
+
+    fun saveWebHighlight(
+        color: HighlightColor,
+        annotation: String,
+        tags: String
+    ) {
+        val pending = _uiState.value.pendingHighlightSelection ?: return
+        val validated = WebHighlightEngine.validateHighlightPayload(
+            rawUrl = pending.pageUrl,
+            rawSelectedText = pending.selectedText,
+            rawContextSnippet = pending.contextSnippet
+        )
+        _uiState.update { it.copy(pendingHighlightSelection = null) }
+        scheduledRefreshController.reEvaluateAll()
+        if (validated == null) {
+            showMessage("Selected text could not be highlighted")
+            return
+        }
+        val tab = sessionCoordinator.findTab(pending.tabId)
+        if (tab != null && tab.isIncognito) {
+            showMessage("Highlights are disabled in Private mode")
+            return
+        }
+        val profileId = tab?.profileId ?: currentActiveProfileId()
+        viewModelScope.launch {
+            val savedId = dataRepository.saveHighlight(
+                selectedText = validated.selectedText,
+                normalizedUrl = validated.normalizedUrl,
+                pageTitle = pending.pageTitle,
+                highlightColor = color,
+                annotation = annotation,
+                contextSnippet = validated.contextSnippet,
+                tags = tags,
+                profileId = profileId
+            )
+            applySavedHighlightsIfNeeded(pending.tabId, pending.pageUrl, scrollToId = savedId)
+            showMessage("Highlight saved to Notes")
+        }
+    }
+
+    fun openAndLocateHighlight(note: WebNoteEntity) {
+        if (!BrowserUrlUtils.isAllowedWebUrl(note.linkedUrl)) return
+        val normalizedTarget = WebHighlightEngine.normalizeUrlForHighlight(note.linkedUrl)
+        pendingLocateHighlight = normalizedTarget to note.id
+        val snap = sessionCoordinator.currentSnapshot()
+        val normalTab = snap.normal.activeTab
+        if (snap.activeMode == BrowsingSessionMode.PRIVATE) {
+            val switchedSnap = sessionCoordinator.exitPrivateBrowsingToNormal()
+            syncFlowsFromCoordinator(switchedSnap)
+        }
+        val targetTab = sessionCoordinator.currentSnapshot().normal.activeTab
+        navigationHistory.resetToBrowser()
+        _uiState.update {
+            it.copy(
+                currentScreen = NovaScreen.BROWSER,
+                navigationDepth = navigationHistory.depth(),
+                selectedSettingsCategory = null,
+                highlightedSettingKey = null,
+                isOmniboxFocused = false,
+                isViewingPrivateTabOverview = false,
+                omniboxQuery = note.linkedUrl
+            )
+        }
+        if (!targetTab.isHomePage &&
+            !targetTab.isSuspended &&
+            WebHighlightEngine.normalizeUrlForHighlight(targetTab.url) == normalizedTarget &&
+            webViewPool.getExistingWebView(targetTab.id, isIncognito = false) != null
+        ) {
+            applySavedHighlightsIfNeeded(targetTab.id, targetTab.url)
+        } else {
+            loadUrlInTab(normalTab.id, note.linkedUrl)
+        }
+    }
+
+    private fun applySavedHighlightsIfNeeded(tabId: String, pageUrl: String, scrollToId: Long? = null) {
+        val tab = sessionCoordinator.findTab(tabId) ?: return
+        if (tab.isIncognito || tab.isHomePage || !BrowserUrlUtils.isAllowedWebUrl(pageUrl)) return
+        val normalizedUrl = WebHighlightEngine.normalizeUrlForHighlight(pageUrl)
+        if (normalizedUrl.isBlank()) return
+        val profileId = tab.profileId
+        viewModelScope.launch {
+            val profileHighlights = withContext(Dispatchers.IO) {
+                dataRepository.getHighlightsForProfileSync(profileId)
+            }
+            val matching = profileHighlights.filter {
+                WebHighlightEngine.normalizeUrlForHighlight(it.linkedUrl) == normalizedUrl
+            }
+            val requestedScrollId = scrollToId ?: pendingLocateHighlight?.let { (urlKey, id) ->
+                if (urlKey == normalizedUrl) {
+                    pendingLocateHighlight = null
+                    id
+                } else null
+            }
+            if (matching.isEmpty()) return@launch
+            val payloads = WebHighlightEngine.toAnchorPayloads(matching)
+            if (payloads.isEmpty()) return@launch
+            webViewPool.applyHighlightsToTab(
+                tabId = tabId,
+                isIncognito = false,
+                highlights = payloads,
+                scrollToId = requestedScrollId
+            ) { applied, _ ->
+                if (requestedScrollId != null && applied == 0) {
+                    showMessage("Highlight opened — page text may have changed")
+                }
+            }
+        }
+    }
+
+    // Phase 2C: Page Comparison
+    fun openPageComparison(
+        initialLeftUrl: String? = null,
+        initialRightUrl: String? = null
+    ) {
+        val snap = sessionCoordinator.currentSnapshot()
+        val active = snap.activeTab
+        val sessionTabs = if (active.isIncognito) snap.privateSession.tabs else snap.normal.tabs
+        val left = initialLeftUrl?.takeIf { BrowserUrlUtils.isAllowedWebUrl(it) }
+            ?: active.url.takeIf { BrowserUrlUtils.isAllowedWebUrl(it) }
+            ?: sessionTabs.firstOrNull { !it.isHomePage && BrowserUrlUtils.isAllowedWebUrl(it.url) }?.url
+            ?: ""
+        val right = initialRightUrl?.takeIf { BrowserUrlUtils.isAllowedWebUrl(it) }
+            ?: sessionTabs.firstOrNull { it.id != active.id && !it.isHomePage && BrowserUrlUtils.isAllowedWebUrl(it.url) }?.url
+            ?: bookmarks.value.firstOrNull { BrowserUrlUtils.isAllowedWebUrl(it.url) && it.url != left }?.url
+            ?: ""
+        _uiState.update {
+            it.copy(
+                isPageComparisonVisible = true,
+                comparisonLeftUrl = left,
+                comparisonRightUrl = right
+            )
+        }
+        scheduledRefreshController.reEvaluateAll()
+    }
+
+    fun dismissPageComparison() {
+        _uiState.update { it.copy(isPageComparisonVisible = false) }
+        scheduledRefreshController.reEvaluateAll()
+    }
+
+    fun setComparisonUrls(leftUrl: String, rightUrl: String) {
+        _uiState.update {
+            it.copy(
+                comparisonLeftUrl = leftUrl,
+                comparisonRightUrl = rightUrl
+            )
+        }
+    }
+
+    fun swapComparisonUrls() {
+        _uiState.update {
+            it.copy(
+                comparisonLeftUrl = it.comparisonRightUrl,
+                comparisonRightUrl = it.comparisonLeftUrl
+            )
+        }
+    }
+
+    // Phase 2D: Full-Page Screenshot Preview, Save & Share
+    fun cancelFullPageCapture() {
+        screenshotJob?.cancel()
+        screenshotJob = null
+        _uiState.update { it.copy(screenshotCaptureProgress = null) }
+    }
+
+    fun discardPreviewScreenshot() {
+        val existingPath = _uiState.value.screenshotPreview?.tempFilePath
+        _uiState.update { it.copy(screenshotPreview = null) }
+        if (!existingPath.isNullOrBlank()) {
+            sessionPersistenceScope.launch {
+                FullPageCaptureEngine.cleanupCaptureFile(existingPath)
+            }
+        }
+    }
+
+    fun savePreviewScreenshotToGallery() {
+        val preview = _uiState.value.screenshotPreview ?: return
+        _uiState.update { it.copy(screenshotPreview = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val bmp = runCatching { BitmapFactory.decodeFile(preview.tempFilePath) }.getOrNull()
+            if (bmp == null) {
+                FullPageCaptureEngine.cleanupCaptureFile(preview.tempFilePath)
+                withContext(Dispatchers.Main) { showMessage("Screenshot preview file expired") }
+                return@launch
+            }
+            val saveRes = try {
+                PageIntelligenceExtractor.saveScreenshotToGallery(
+                    getApplication(),
+                    bmp,
+                    preview.pageTitle
+                )
+            } finally {
+                bmp.recycle()
+                FullPageCaptureEngine.cleanupCaptureFile(preview.tempFilePath)
+            }
+            withContext(Dispatchers.Main) {
+                saveRes.onSuccess { path -> showMessage("Screenshot saved: $path") }
+                    .onFailure { showMessage(it.localizedMessage ?: "Failed to save screenshot") }
+            }
+        }
+    }
+
+    fun sharePreviewScreenshot(context: Context) {
+        val preview = _uiState.value.screenshotPreview ?: return
+        if (preview.isIncognito && settings.value.incognitoBlockScreenshots) {
+            showMessage("Screenshots are locked in Private mode")
+            return
+        }
+        val file = File(preview.tempFilePath)
+        if (!file.exists()) {
+            showMessage("Screenshot file is no longer available")
+            return
+        }
+        runCatching {
+            val authority = "${context.packageName}.fileprovider"
+            val uri = FileProvider.getUriForFile(context, authority, file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, preview.pageTitle.ifBlank { "NOVA Page Capture" })
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share webpage screenshot"))
+        }.onFailure {
+            showMessage("Unable to share screenshot on this device")
+        }
+    }
+
+    // Phase 2E: Clipboard Manager
+    fun openClipboardSheet() {
+        _uiState.update { it.copy(isClipboardSheetVisible = true) }
+    }
+
+    fun dismissClipboardSheet() {
+        _uiState.update { it.copy(isClipboardSheetVisible = false) }
+    }
+
+    fun captureSystemClipboardExplicitly(context: Context) {
+        val active = getActiveTab()
+        when (val decision = PrivateClipboardStore.readSystemClipboardExplicitly(context)) {
+            is ClipboardFilterDecision.Rejected -> showMessage(decision.reason)
+            is ClipboardFilterDecision.Allowed -> {
+                saveFilteredClipboardEntry(
+                    decision = decision,
+                    sourceTitle = if (active.isHomePage) "System Clipboard" else active.title,
+                    isIncognito = active.isIncognito,
+                    profileId = active.profileId
+                )
+                showMessage(if (active.isIncognito) "Saved to Private memory clipboard" else "Saved clipboard item")
+            }
+        }
+    }
+
+    fun addManualClipboardText(rawText: String) {
+        val active = getActiveTab()
+        when (val decision = ClipboardPrivacyFilter.evaluateText(rawText)) {
+            is ClipboardFilterDecision.Rejected -> showMessage(decision.reason)
+            is ClipboardFilterDecision.Allowed -> {
+                saveFilteredClipboardEntry(
+                    decision = decision,
+                    sourceTitle = "Manual Clip",
+                    isIncognito = active.isIncognito,
+                    profileId = active.profileId
+                )
+                showMessage("Clip saved")
+            }
+        }
+    }
+
+    fun recordInAppCopy(
+        text: String,
+        sourceTitle: String = "",
+        sourceUrl: String = "",
+        isIncognito: Boolean = getActiveTab().isIncognito,
+        showFeedback: Boolean = false
+    ) {
+        when (val decision = ClipboardPrivacyFilter.evaluateText(text)) {
+            is ClipboardFilterDecision.Rejected -> {
+                if (showFeedback) showMessage(decision.reason)
+            }
+            is ClipboardFilterDecision.Allowed -> {
+                val active = getActiveTab()
+                val host = decision.host.ifBlank { BrowserUrlUtils.extractDisplayHost(sourceUrl) }
+                saveFilteredClipboardEntry(
+                    decision = decision.copy(host = host),
+                    sourceTitle = sourceTitle,
+                    isIncognito = isIncognito,
+                    profileId = active.profileId
+                )
+                if (showFeedback) showMessage("Copied to NOVA Clipboard")
+            }
+        }
+    }
+
+    private fun saveFilteredClipboardEntry(
+        decision: ClipboardFilterDecision.Allowed,
+        sourceTitle: String,
+        isIncognito: Boolean,
+        profileId: String
+    ) {
+        if (isIncognito) {
+            privateClipboardStore.save(
+                content = decision.sanitizedText,
+                isUrl = decision.isUrl,
+                sourceTitle = sourceTitle,
+                sourceHost = decision.host
+            )
+        } else {
+            viewModelScope.launch {
+                dataRepository.saveClipboardEntry(
+                    content = decision.sanitizedText,
+                    isUrl = decision.isUrl,
+                    sourceTitle = sourceTitle,
+                    sourceHost = decision.host,
+                    profileId = profileId
+                )
+            }
+        }
+    }
+
+    fun toggleClipboardPin(entry: ClipboardEntryEntity) {
+        val activeIncognito = _activeBrowsingMode.value == BrowsingSessionMode.PRIVATE || entry.id < 0L
+        if (activeIncognito) {
+            privateClipboardStore.setPinned(entry.id, !entry.isPinned)
+        } else {
+            viewModelScope.launch {
+                dataRepository.setClipboardPinned(entry.id, !entry.isPinned)
+            }
+        }
+    }
+
+    fun deleteClipboardEntry(entry: ClipboardEntryEntity) {
+        val activeIncognito = _activeBrowsingMode.value == BrowsingSessionMode.PRIVATE || entry.id < 0L
+        if (activeIncognito) {
+            privateClipboardStore.deleteById(entry.id)
+        } else {
+            viewModelScope.launch {
+                dataRepository.deleteClipboardEntry(entry.id)
+            }
+        }
+    }
+
+    fun clearClipboardHistory(includePinned: Boolean = false) {
+        val isPrivate = _activeBrowsingMode.value == BrowsingSessionMode.PRIVATE
+        if (isPrivate) {
+            privateClipboardStore.clear(includePinned)
+        } else {
+            viewModelScope.launch {
+                dataRepository.clearClipboardHistory(includePinned, currentActiveProfileId())
+            }
+        }
+        showMessage(if (includePinned) "Clipboard history cleared" else "Cleared unpinned clipboard items")
+    }
+
+    fun openClipboardUrlInNova(url: String) {
+        if (!BrowserUrlUtils.isAllowedWebUrl(url)) return
+        _uiState.update { it.copy(isClipboardSheetVisible = false) }
+        val active = getActiveTab()
+        if (active.isHomePage) {
+            loadUrlInTab(active.id, url)
+            navigationHistory.resetToBrowser()
+            _uiState.update {
+                it.copy(
+                    currentScreen = NovaScreen.BROWSER,
+                    navigationDepth = navigationHistory.depth(),
+                    omniboxQuery = url
+                )
+            }
+        } else {
+            createNewTab(isIncognito = active.isIncognito, initialUrl = url, switchToTab = true)
         }
     }
 
@@ -2982,12 +4202,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun updateTabOverviewLayout(l: TabOverviewLayout) = viewModelScope.launch { settingsRepository.updateTabOverviewLayout(l) }
     fun toggleToolbarAction(a: ToolbarAction) {
         val current = settings.value.toolbarActions
-        if (a in current && current.size <= 1) {
-            showMessage("At least 1 quick action must remain on the toolbar")
+        if (a in current && current.size <= ToolbarConfigDefaults.MIN_QUICK_ACTIONS) {
+            showMessage("At least ${ToolbarConfigDefaults.MIN_QUICK_ACTIONS} quick action must remain on the toolbar")
             return
         }
-        if (a !in current && current.size >= 3) {
-            showMessage("Up to 3 quick actions allowed — deselect one first")
+        if (a !in current && current.size >= ToolbarConfigDefaults.MAX_QUICK_ACTIONS) {
+            showMessage("Up to ${ToolbarConfigDefaults.MAX_QUICK_ACTIONS} quick actions allowed — deselect one first")
             return
         }
         viewModelScope.launch { settingsRepository.toggleToolbarAction(a) }
@@ -3009,7 +4229,16 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             settingsRepository.updateRestoreSession(v)
         }
     }
-    fun updateDesktopModeDefault(v: Boolean) = viewModelScope.launch { settingsRepository.updateDesktopModeDefault(v) }
+    fun updateDesktopModeDefault(v: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateDesktopModeDefault(v)
+            activeProfile.value?.let { prof ->
+                dataRepository.updateProfile(prof.copy(desktopModeDefault = v))
+            }
+            val siteMap = siteDesktopPreferences.value.associate { it.domain to it.desktopEnabled }
+            reapplyDesktopModeForNonOverriddenTabs(siteMap, v)
+        }
+    }
     fun updateBackgroundMedia(v: Boolean) {
         viewModelScope.launch { settingsRepository.updateBackgroundMedia(v) }
         if (!v) {
@@ -3167,6 +4396,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     override fun onCleared() {
+        scheduledRefreshController.cancelAll()
+        screenshotJob?.cancel()
+        FullPageCaptureEngine.cleanupAllTempCaptures(getApplication())
+        privateClipboardStore.wipeAll()
         statsFlushJob?.cancel()
         flushSecurityStatsAsync()
         flushNormalSessionSync("view_model_cleared")
@@ -3180,5 +4413,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         ttsController?.shutdown()
         webViewPool.destroyAll()
         super.onCleared()
+    }
+
+    companion object {
+        private const val MAX_IN_MEMORY_THUMBNAILS = 6
     }
 }

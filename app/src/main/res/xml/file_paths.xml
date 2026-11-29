@@ -9,4 +9,7 @@
     <files-path
         name="nova_internal_downloads"
         path="downloads/" />
+    <cache-path
+        name="nova_temp_captures"
+        path="captures/" />
 </paths>

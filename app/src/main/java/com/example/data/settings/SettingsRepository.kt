@@ -29,6 +29,7 @@ private val Context.novaSettingsDataStore: DataStore<Preferences> by preferences
 class SettingsRepository(private val context: Context) {
 
     private object Keys {
+        val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val ACCENT_PALETTE = stringPreferencesKey("accent_palette")
@@ -37,6 +38,7 @@ class SettingsRepository(private val context: Context) {
         val SMOOTH_ANIMATIONS = booleanPreferencesKey("smooth_animations")
         val DISPLAY_REFRESH_MODE = stringPreferencesKey("display_refresh_mode")
         val ADDRESS_BAR_POSITION = stringPreferencesKey("address_bar_position")
+        val TOOLBAR_LAYOUT_STYLE = stringPreferencesKey("toolbar_layout_style")
         val WALLPAPER_OPTION = stringPreferencesKey("wallpaper_option")
         val WALLPAPER_PRESET_ID = stringPreferencesKey("wallpaper_preset_id")
         val WALLPAPER_CUSTOM_PATH = stringPreferencesKey("wallpaper_custom_path")
@@ -53,6 +55,7 @@ class SettingsRepository(private val context: Context) {
         val UI_OPACITY_DARK = floatPreferencesKey("ui_opacity_dark")
         val TAB_OVERVIEW_LAYOUT = stringPreferencesKey("tab_overview_layout")
         val TOOLBAR_ACTIONS = stringSetPreferencesKey("toolbar_actions")
+        val TOOLBAR_ACTIONS_ORDERED = stringPreferencesKey("toolbar_actions_ordered")
         val SWIPE_NAVIGATION = booleanPreferencesKey("swipe_navigation")
         val TEXT_ZOOM_PERCENT = intPreferencesKey("text_zoom_percent")
         val FORCE_DARK_WEB = booleanPreferencesKey("force_dark_web")
@@ -64,6 +67,7 @@ class SettingsRepository(private val context: Context) {
         val ENABLED_QUICK_LINKS = stringSetPreferencesKey("enabled_quick_links")
 
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
+        val SEARCH_SHORTCUTS_JSON = stringPreferencesKey("search_shortcuts_json")
         val SEARCH_SUGGESTIONS = booleanPreferencesKey("search_suggestions")
         val HOMEPAGE_URL = stringPreferencesKey("homepage_url")
         val OPEN_LINKS_NEW_TABS = booleanPreferencesKey("open_links_new_tabs")
@@ -117,11 +121,8 @@ class SettingsRepository(private val context: Context) {
             WallpaperOption.PURE_GRADIENT -> "PURE_SKY_GRADIENT"
         }
 
-        val resolvedToolbar = prefs[Keys.TOOLBAR_ACTIONS]
-            ?.mapNotNull { runCatching { ToolbarAction.valueOf(it) }.getOrNull() }
-            ?.toSet()
-            ?.takeIf { it.isNotEmpty() }
-            ?: setOf(ToolbarAction.RELOAD, ToolbarAction.BOOKMARK)
+        val resolvedToolbarOrder = resolveToolbarOrder(prefs)
+        val resolvedToolbarSet = resolvedToolbarOrder.toSet()
 
         val resolvedRefreshMode = when (val raw = prefs[Keys.DISPLAY_REFRESH_MODE]) {
             "POWER_SAVING" -> DisplayRefreshMode.STANDARD_60
@@ -131,7 +132,10 @@ class SettingsRepository(private val context: Context) {
                 ?: DisplayRefreshMode.SYSTEM_DEFAULT
         }
 
+        val resolvedShortcuts = SearchShortcutRegistry.decodeShortcuts(prefs[Keys.SEARCH_SHORTCUTS_JSON])
+
         BrowserSettings(
+            activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: "default",
             themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.LIGHT,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
@@ -146,6 +150,9 @@ class SettingsRepository(private val context: Context) {
             addressBarPosition = prefs[Keys.ADDRESS_BAR_POSITION]?.let {
                 runCatching { AddressBarPosition.valueOf(it) }.getOrNull()
             } ?: AddressBarPosition.TOP,
+            toolbarLayoutStyle = prefs[Keys.TOOLBAR_LAYOUT_STYLE]?.let {
+                runCatching { ToolbarLayoutStyle.valueOf(it) }.getOrNull()
+            } ?: ToolbarLayoutStyle.STANDARD,
             wallpaperOption = legacyWallpaper,
             wallpaperPresetId = prefs[Keys.WALLPAPER_PRESET_ID] ?: defaultPresetFromLegacy,
             wallpaperCustomPath = prefs[Keys.WALLPAPER_CUSTOM_PATH] ?: "",
@@ -167,7 +174,8 @@ class SettingsRepository(private val context: Context) {
             tabOverviewLayout = prefs[Keys.TAB_OVERVIEW_LAYOUT]?.let {
                 runCatching { TabOverviewLayout.valueOf(it) }.getOrNull()
             } ?: TabOverviewLayout.GRID,
-            toolbarActions = resolvedToolbar,
+            toolbarActionOrder = resolvedToolbarOrder,
+            toolbarActions = resolvedToolbarSet,
             swipeNavigationEnabled = prefs[Keys.SWIPE_NAVIGATION] ?: true,
             textZoomPercent = (prefs[Keys.TEXT_ZOOM_PERCENT] ?: 100).coerceIn(75, 180),
             forceDarkWebContent = prefs[Keys.FORCE_DARK_WEB] ?: false,
@@ -181,6 +189,7 @@ class SettingsRepository(private val context: Context) {
             searchEngine = prefs[Keys.SEARCH_ENGINE]?.let {
                 runCatching { SearchEngine.valueOf(it) }.getOrNull()
             } ?: SearchEngine.GOOGLE,
+            searchShortcuts = resolvedShortcuts,
             searchSuggestions = prefs[Keys.SEARCH_SUGGESTIONS] ?: true,
             homepageUrl = prefs[Keys.HOMEPAGE_URL] ?: "nova://home",
             openLinksInNewTabs = prefs[Keys.OPEN_LINKS_NEW_TABS] ?: false,
@@ -212,6 +221,34 @@ class SettingsRepository(private val context: Context) {
         )
     }
 
+    private fun resolveToolbarOrder(prefs: Preferences): List<ToolbarAction> {
+        val orderedRaw = prefs[Keys.TOOLBAR_ACTIONS_ORDERED]
+        if (!orderedRaw.isNullOrBlank()) {
+            val parsed = orderedRaw.split(',')
+                .mapNotNull { token -> runCatching { ToolbarAction.valueOf(token.trim()) }.getOrNull() }
+                .distinct()
+                .take(ToolbarConfigDefaults.MAX_QUICK_ACTIONS)
+            if (parsed.isNotEmpty()) return parsed
+        }
+        val legacySet = prefs[Keys.TOOLBAR_ACTIONS]
+            ?.mapNotNull { runCatching { ToolbarAction.valueOf(it) }.getOrNull() }
+            ?.distinct()
+            ?.take(ToolbarConfigDefaults.MAX_QUICK_ACTIONS)
+            ?.takeIf { it.isNotEmpty() }
+        return legacySet ?: ToolbarConfigDefaults.DEFAULT_ORDER
+    }
+
+    private fun writeToolbarOrder(prefs: MutablePreferences, order: List<ToolbarAction>) {
+        val sanitized = order.distinct().take(ToolbarConfigDefaults.MAX_QUICK_ACTIONS)
+            .ifEmpty { ToolbarConfigDefaults.DEFAULT_ORDER }
+        prefs[Keys.TOOLBAR_ACTIONS_ORDERED] = sanitized.joinToString(",") { it.name }
+        prefs[Keys.TOOLBAR_ACTIONS] = sanitized.map { it.name }.toSet()
+    }
+
+    suspend fun updateActiveProfileId(profileId: String) = edit {
+        it[Keys.ACTIVE_PROFILE_ID] = profileId.trim().ifBlank { "default" }
+    }
+
     suspend fun updateThemeMode(mode: ThemeMode) = edit { it[Keys.THEME_MODE] = mode.name }
     suspend fun updateDynamicColor(enabled: Boolean) = edit { it[Keys.DYNAMIC_COLOR] = enabled }
     suspend fun updateAccentPalette(palette: AccentPalette) = edit {
@@ -227,6 +264,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateSmoothAnimations(enabled: Boolean) = edit { it[Keys.SMOOTH_ANIMATIONS] = enabled }
     suspend fun updateDisplayRefreshMode(mode: DisplayRefreshMode) = edit { it[Keys.DISPLAY_REFRESH_MODE] = mode.name }
     suspend fun updateAddressBarPosition(pos: AddressBarPosition) = edit { it[Keys.ADDRESS_BAR_POSITION] = pos.name }
+    suspend fun updateToolbarLayoutStyle(style: ToolbarLayoutStyle) = edit { it[Keys.TOOLBAR_LAYOUT_STYLE] = style.name }
 
     suspend fun updateWallpaper(option: WallpaperOption) = edit {
         it[Keys.WALLPAPER_OPTION] = option.name
@@ -311,21 +349,44 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun updateTabOverviewLayout(layout: TabOverviewLayout) = edit { it[Keys.TAB_OVERVIEW_LAYOUT] = layout.name }
+
     suspend fun toggleToolbarAction(action: ToolbarAction) {
         edit { prefs ->
-            val current = prefs[Keys.TOOLBAR_ACTIONS]
-                ?.mapNotNull { runCatching { ToolbarAction.valueOf(it) }.getOrNull() }
-                ?.map { it.name }
-                ?.toMutableSet()
-                ?: mutableSetOf(ToolbarAction.RELOAD.name, ToolbarAction.BOOKMARK.name)
-            if (current.contains(action.name)) {
-                if (current.size > 1) current.remove(action.name)
+            val current = resolveToolbarOrder(prefs).toMutableList()
+            if (action in current) {
+                if (current.size > ToolbarConfigDefaults.MIN_QUICK_ACTIONS) {
+                    current.remove(action)
+                }
             } else {
-                if (current.size < 3) current.add(action.name)
+                if (current.size < ToolbarConfigDefaults.MAX_QUICK_ACTIONS) {
+                    current.add(action)
+                }
             }
-            prefs[Keys.TOOLBAR_ACTIONS] = current
+            writeToolbarOrder(prefs, current)
         }
     }
+
+    suspend fun moveToolbarAction(action: ToolbarAction, direction: Int) {
+        edit { prefs ->
+            val current = resolveToolbarOrder(prefs).toMutableList()
+            val idx = current.indexOf(action)
+            if (idx < 0) return@edit
+            val targetIdx = (idx + direction).coerceIn(0, current.lastIndex)
+            if (targetIdx != idx) {
+                val item = current.removeAt(idx)
+                current.add(targetIdx, item)
+                writeToolbarOrder(prefs, current)
+            }
+        }
+    }
+
+    suspend fun resetToolbarDefaults() {
+        edit { prefs ->
+            writeToolbarOrder(prefs, ToolbarConfigDefaults.DEFAULT_ORDER)
+            prefs[Keys.TOOLBAR_LAYOUT_STYLE] = ToolbarLayoutStyle.STANDARD.name
+        }
+    }
+
     suspend fun updateSwipeNavigation(enabled: Boolean) = edit { it[Keys.SWIPE_NAVIGATION] = enabled }
     suspend fun updateTextZoom(percent: Int) = edit { it[Keys.TEXT_ZOOM_PERCENT] = percent.coerceIn(75, 180) }
     suspend fun updateForceDarkWebContent(enabled: Boolean) = edit { it[Keys.FORCE_DARK_WEB] = enabled }
@@ -348,6 +409,12 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun updateSearchEngine(engine: SearchEngine) = edit { it[Keys.SEARCH_ENGINE] = engine.name }
+    suspend fun updateSearchShortcuts(shortcuts: List<SearchShortcut>) = edit {
+        it[Keys.SEARCH_SHORTCUTS_JSON] = SearchShortcutRegistry.encodeShortcuts(shortcuts)
+    }
+    suspend fun resetSearchShortcuts() = edit {
+        it[Keys.SEARCH_SHORTCUTS_JSON] = SearchShortcutRegistry.encodeShortcuts(SearchShortcutRegistry.DEFAULT_SHORTCUTS)
+    }
     suspend fun updateSearchSuggestions(enabled: Boolean) = edit { it[Keys.SEARCH_SUGGESTIONS] = enabled }
     suspend fun updateHomepageUrl(url: String) = edit { it[Keys.HOMEPAGE_URL] = url.trim().ifBlank { "nova://home" } }
     suspend fun updateOpenLinksInNewTabs(enabled: Boolean) = edit { it[Keys.OPEN_LINKS_NEW_TABS] = enabled }

@@ -12,6 +12,7 @@ enum class BrowsingSessionMode {
 }
 
 data class NormalSessionState(
+    val profileId: String = "default",
     val tabs: List<TabSession>,
     val activeTabId: String,
     val closedTabHistory: List<RecentlyClosedTab> = emptyList(),
@@ -126,11 +127,13 @@ class TabSessionCoordinator(
         isIncognito: Boolean,
         isDesktopMode: Boolean,
         switchToTab: Boolean = true,
-        tabId: String = UUID.randomUUID().toString()
+        tabId: String = UUID.randomUUID().toString(),
+        profileId: String = _snapshot.value.normal.profileId
     ): Pair<TabSession, TabSessionsSnapshot> = synchronized(lock) {
         val prev = _snapshot.value
         val newTab = TabSession(
             id = tabId,
+            profileId = if (isIncognito) "incognito" else profileId,
             isIncognito = isIncognito,
             isDesktopMode = isDesktopMode
         )
@@ -227,7 +230,7 @@ class TabSessionCoordinator(
             }
 
             val updatedNormal = if (remaining.isEmpty()) {
-                val replacement = TabSession(isIncognito = false)
+                val replacement = TabSession(profileId = prev.normal.profileId, isIncognito = false)
                 prev.normal.copy(
                     tabs = listOf(replacement),
                     activeTabId = replacement.id,
@@ -414,7 +417,7 @@ class TabSessionCoordinator(
         if (!incognitoOnly) {
             val toClose = prev.normal.tabs
             val pendingUndo = prev.normal.closedTabHistory.map { it.tab }
-            val fresh = TabSession(isIncognito = false)
+            val fresh = TabSession(profileId = prev.normal.profileId, isIncognito = false)
             val activeWasClosed = prev.activeMode == BrowsingSessionMode.NORMAL
             val next = prev.copy(
                 activeMode = prev.activeMode,
@@ -601,10 +604,11 @@ class TabSessionCoordinator(
     fun replaceNormalSessionTabs(
         restoredTabs: List<TabSession>,
         activeIndex: Int = 0,
-        switchToNormalMode: Boolean = true
+        switchToNormalMode: Boolean = true,
+        profileId: String = _snapshot.value.normal.profileId
     ): Pair<List<TabSession>, TabSessionsSnapshot> = synchronized(lock) {
         val prev = _snapshot.value
-        val sanitized = restoredTabs.map { it.copy(isIncognito = false) }
+        val sanitized = restoredTabs.map { it.copy(isIncognito = false, profileId = profileId) }
         if (sanitized.isEmpty()) return@synchronized emptyList<TabSession>() to prev
 
         val evictedNormalTabs = prev.normal.tabs
@@ -612,9 +616,46 @@ class TabSessionCoordinator(
         val next = prev.copy(
             activeMode = if (switchToNormalMode) BrowsingSessionMode.NORMAL else prev.activeMode,
             normal = prev.normal.copy(
+                profileId = profileId,
                 tabs = sanitized,
                 activeTabId = chosen.id,
                 closedTabHistory = emptyList()
+            )
+        )
+        _snapshot.value = next
+        evictedNormalTabs to next
+    }
+
+    fun resetNormalSessionForProfileSwitch(
+        profileId: String,
+        restoredTabs: List<TabSession>?,
+        activeIndex: Int = 0,
+        defaultDesktopMode: Boolean = false,
+        switchToNormalMode: Boolean = true
+    ): Pair<List<TabSession>, TabSessionsSnapshot> = synchronized(lock) {
+        val prev = _snapshot.value
+        val cleanProfileId = profileId.trim().ifBlank { "default" }
+        val evictedNormalTabs = prev.normal.tabs + prev.normal.closedTabHistory.map { it.tab }
+        val nextTabs = if (!restoredTabs.isNullOrEmpty()) {
+            restoredTabs.map { it.copy(isIncognito = false, profileId = cleanProfileId) }
+        } else {
+            listOf(
+                TabSession(
+                    profileId = cleanProfileId,
+                    isIncognito = false,
+                    isDesktopMode = defaultDesktopMode
+                )
+            )
+        }
+        val chosen = nextTabs[activeIndex.coerceIn(0, nextTabs.lastIndex)]
+        val next = prev.copy(
+            activeMode = if (switchToNormalMode) BrowsingSessionMode.NORMAL else prev.activeMode,
+            normal = NormalSessionState(
+                profileId = cleanProfileId,
+                tabs = nextTabs,
+                activeTabId = chosen.id,
+                closedTabHistory = emptyList(),
+                isTopicGroupingActive = false
             )
         )
         _snapshot.value = next

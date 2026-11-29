@@ -1,6 +1,7 @@
 package com.example.browser
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
@@ -19,7 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -31,15 +31,19 @@ data class PersistedTabRecord(
     val title: String = "New Tab",
     val isHomePage: Boolean = true,
     val isDesktopMode: Boolean = false,
+    val desktopOverride: Boolean? = null,
     val lastActiveAt: Long = 0L,
     val updatedAt: Long = 0L,
     val topicGroup: String? = null,
+    val timeline: List<TabTimelineEntry> = emptyList(),
+    val timelineIndex: Int = -1,
     val isIncognito: Boolean = false
 )
 
 @JsonClass(generateAdapter = true)
 data class PersistedSessionPayload(
-    val version: Int = 2,
+    val version: Int = 3,
+    val profileId: String = "default",
     val activeTabId: String? = null,
     val activeIndex: Int = 0,
     val savedAt: Long = 0L,
@@ -94,9 +98,12 @@ object NormalSessionCodec {
                 title = tab.title.ifBlank { if (tab.isHomePage) "New Tab" else cleanUrl },
                 isHomePage = tab.isHomePage || cleanUrl.isBlank(),
                 isDesktopMode = tab.isDesktopMode,
+                desktopOverride = tab.desktopOverride,
                 lastActiveAt = tab.lastActiveAt,
                 updatedAt = tab.updatedAt,
                 topicGroup = tab.topicGroup,
+                timeline = tab.timeline,
+                timelineIndex = tab.timelineIndex,
                 isIncognito = false
             )
         }
@@ -104,13 +111,15 @@ object NormalSessionCodec {
     fun encode(
         tabs: List<TabSession>,
         activeTabId: String,
+        profileId: String = "default",
         nowMillis: Long = System.currentTimeMillis()
     ): String {
         val normalOnly = tabs.filter { !it.isIncognito }
         val activeIdx = normalOnly.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
         val resolvedActiveId = normalOnly.getOrNull(activeIdx)?.id
         val payload = PersistedSessionPayload(
-            version = 2,
+            version = 3,
+            profileId = profileId,
             activeTabId = resolvedActiveId,
             activeIndex = activeIdx,
             savedAt = nowMillis,
@@ -122,11 +131,13 @@ object NormalSessionCodec {
     fun decodeToTabSessions(
         rawJson: String,
         isAllowedUrl: (String) -> Boolean,
+        profileId: String = "default",
         nowMillis: Long = System.currentTimeMillis()
     ): RestoredNormalSession? = decodeToTabSessionsWithReport(
         rawJson = rawJson,
         isAllowedUrl = isAllowedUrl,
         source = "json",
+        profileId = profileId,
         nowMillis = nowMillis
     ).session
 
@@ -134,6 +145,7 @@ object NormalSessionCodec {
         rawJson: String,
         isAllowedUrl: (String) -> Boolean,
         source: String = "json",
+        profileId: String = "default",
         nowMillis: Long = System.currentTimeMillis()
     ): SessionDecodeReport {
         val trimmed = rawJson.trim()
@@ -146,7 +158,7 @@ object NormalSessionCodec {
                 trimmed.startsWith("{") -> payloadAdapter.fromJson(trimmed)
                 trimmed.startsWith("[") -> {
                     val list = tabListAdapter.fromJson(trimmed).orEmpty()
-                    PersistedSessionPayload(version = 1, activeIndex = 0, tabs = list)
+                    PersistedSessionPayload(version = 1, profileId = profileId, activeIndex = 0, tabs = list)
                 }
                 else -> null
             }
@@ -164,6 +176,7 @@ object NormalSessionCodec {
             savedAt = payload.savedAt,
             source = source,
             isAllowedUrl = isAllowedUrl,
+            profileId = profileId,
             nowMillis = nowMillis
         )
     }
@@ -176,6 +189,7 @@ object NormalSessionCodec {
         source: String = "storage",
         isAllowedUrl: (String) -> Boolean,
         restorePages: Boolean = true,
+        profileId: String = "default",
         nowMillis: Long = System.currentTimeMillis()
     ): SessionDecodeReport {
         if (records.isEmpty()) {
@@ -219,9 +233,28 @@ object NormalSessionCodec {
                 originalValidIndexMapTarget = currentOutputIndex
             }
 
+            val validTimeline = record.timeline.filter { it.url.isNotBlank() }
+            val resolvedTimeline = if (validTimeline.isEmpty() && !isHome && rawUrl.isNotBlank()) {
+                listOf(
+                    TabTimelineEntry(
+                        url = rawUrl,
+                        title = resolvedTitle,
+                        visitedAt = if (record.updatedAt > 0L) record.updatedAt else nowMillis
+                    )
+                )
+            } else {
+                validTimeline
+            }
+            val resolvedTimelineIdx = when {
+                resolvedTimeline.isEmpty() -> -1
+                record.timelineIndex in resolvedTimeline.indices -> record.timelineIndex
+                else -> resolvedTimeline.lastIndex
+            }
+
             restored.add(
                 TabSession(
                     id = sanitizedId,
+                    profileId = profileId,
                     isIncognito = false,
                     isHomePage = isHome,
                     url = if (isHome) "" else rawUrl,
@@ -229,9 +262,12 @@ object NormalSessionCodec {
                     progress = if (isHome) 0 else 100,
                     isLoading = false,
                     isDesktopMode = record.isDesktopMode,
+                    desktopOverride = record.desktopOverride,
                     isSecureHttps = !isHome && rawUrl.startsWith("https://", ignoreCase = true),
                     topicGroup = record.topicGroup,
                     isSuspended = false,
+                    timeline = resolvedTimeline,
+                    timelineIndex = resolvedTimelineIdx,
                     lastActiveAt = if (record.lastActiveAt > 0L) record.lastActiveAt else nowMillis,
                     updatedAt = if (record.updatedAt > 0L) record.updatedAt else nowMillis
                 )
@@ -258,7 +294,6 @@ object NormalSessionCodec {
             else -> activeIndexHint.coerceIn(0, restored.lastIndex)
         }
 
-        // Lazy background restoration when restorePages=true; defer all web tabs when restorePages=false
         val finalized = restored.mapIndexed { idx, tab ->
             val shouldSuspend = !tab.isHomePage && tab.url.isNotBlank() && (!restorePages || idx != resolvedActiveIdx)
             tab.copy(isSuspended = shouldSuspend)
@@ -358,10 +393,6 @@ object NormalSessionReconciler {
     }
 }
 
-/**
- * Pure-Kotlin abstraction over durable session persistence backends so lifecycle tests can
- * verify real save, coalescing, failure resilience, and restoration without Android Context.
- */
 interface NormalSessionBackend {
     suspend fun saveToRoom(tabs: List<TabSession>, activeTabId: String, savedAt: Long): Result<Int>
     fun saveToFastBackupSync(tabs: List<TabSession>, activeTabId: String, savedAt: Long): Boolean
@@ -369,10 +400,6 @@ interface NormalSessionBackend {
     fun clearFastBackupSync()
 }
 
-/**
- * Serialized, non-cancellable persistence coordinator preventing write races, debounced write
- * loss on rapid termination, or empty default overwrites during startup restoration.
- */
 class NormalSessionPersistenceController(
     private val backend: NormalSessionBackend,
     private val scope: CoroutineScope,
@@ -506,23 +533,57 @@ class NormalSessionPersistenceController(
 
 /**
  * Durable, crash-safe storage for Normal browsing session state (tab list, active tab, favicons,
- * and serialized WebView navigation bundles). Never persists Private/Incognito tabs or data.
+ * scaled tab thumbnails, and serialized WebView navigation bundles), scoped per browser profile.
+ * Never persists Private/Incognito tabs or data.
  */
 class NormalTabSessionStore(context: Context) {
 
+    private data class ProfileStoragePaths(
+        val prefs: SharedPreferences,
+        val sessionDir: File,
+        val sessionFile: File,
+        val tempSessionFile: File,
+        val faviconsDir: File,
+        val thumbnailsDir: File,
+        val webStateDir: File
+    )
+
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val sessionDir = File(appContext.filesDir, SESSION_DIR_NAME).apply { mkdirs() }
-    private val sessionFile = File(sessionDir, SESSION_FILE_NAME)
-    private val tempSessionFile = File(sessionDir, "$SESSION_FILE_NAME.tmp")
-    private val faviconsDir = File(sessionDir, "favicons").apply { mkdirs() }
-    private val webStateDir = File(sessionDir, "webstate").apply { mkdirs() }
+    private val rootSessionDir = File(appContext.filesDir, SESSION_DIR_NAME).apply { mkdirs() }
     private val ioLock = Any()
+
+    private fun resolvePaths(profileId: String): ProfileStoragePaths {
+        val cleanId = profileId.trim().ifBlank { "default" }
+        return if (cleanId == "default") {
+            ProfileStoragePaths(
+                prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+                sessionDir = rootSessionDir.apply { mkdirs() },
+                sessionFile = File(rootSessionDir, SESSION_FILE_NAME),
+                tempSessionFile = File(rootSessionDir, "$SESSION_FILE_NAME.tmp"),
+                faviconsDir = File(rootSessionDir, "favicons").apply { mkdirs() },
+                thumbnailsDir = File(rootSessionDir, "thumbnails").apply { mkdirs() },
+                webStateDir = File(rootSessionDir, "webstate").apply { mkdirs() }
+            )
+        } else {
+            val safeId = sanitizeFileName(cleanId)
+            val profileDir = File(File(rootSessionDir, "profiles"), safeId).apply { mkdirs() }
+            ProfileStoragePaths(
+                prefs = appContext.getSharedPreferences("${PREFS_NAME}_$safeId", Context.MODE_PRIVATE),
+                sessionDir = profileDir,
+                sessionFile = File(profileDir, SESSION_FILE_NAME),
+                tempSessionFile = File(profileDir, "$SESSION_FILE_NAME.tmp"),
+                faviconsDir = File(profileDir, "favicons").apply { mkdirs() },
+                thumbnailsDir = File(profileDir, "thumbnails").apply { mkdirs() },
+                webStateDir = File(profileDir, "webstate").apply { mkdirs() }
+            )
+        }
+    }
 
     fun saveSessionSync(
         tabs: List<TabSession>,
         activeTabId: String,
-        savedAt: Long = System.currentTimeMillis()
+        savedAt: Long = System.currentTimeMillis(),
+        profileId: String = "default"
     ): Boolean {
         val normalOnly = tabs.filter { !it.isIncognito }
         if (normalOnly.isEmpty()) {
@@ -530,12 +591,17 @@ class NormalTabSessionStore(context: Context) {
                 category = DiagnosticCategory.SESSION,
                 severity = DiagnosticSeverity.WARNING,
                 title = "Skipped empty normal session write",
-                detail = "Refusing to overwrite stored normal session with 0 normal tabs."
+                detail = "Refusing to overwrite stored normal session with 0 normal tabs (profile=$profileId)."
             )
             return false
         }
         val json = runCatching {
-            NormalSessionCodec.encode(normalOnly, activeTabId, nowMillis = savedAt)
+            NormalSessionCodec.encode(
+                tabs = normalOnly,
+                activeTabId = activeTabId,
+                profileId = profileId,
+                nowMillis = savedAt
+            )
         }.onFailure { err ->
             NovaDiagnostics.log(
                 category = DiagnosticCategory.SESSION,
@@ -546,26 +612,27 @@ class NormalTabSessionStore(context: Context) {
             )
         }.getOrNull() ?: return false
 
-        return saveRawJsonSync(json)
+        return saveRawJsonSync(json, profileId)
     }
 
-    fun saveRawJsonSync(json: String): Boolean = synchronized(ioLock) {
+    fun saveRawJsonSync(json: String, profileId: String = "default"): Boolean = synchronized(ioLock) {
         if (json.isBlank()) return@synchronized false
+        val paths = resolvePaths(profileId)
         runCatching {
-            sessionDir.mkdirs()
-            FileOutputStream(tempSessionFile).use { fos ->
+            paths.sessionDir.mkdirs()
+            FileOutputStream(paths.tempSessionFile).use { fos ->
                 fos.write(json.toByteArray(Charsets.UTF_8))
                 fos.flush()
                 runCatching { fos.fd.sync() }
             }
-            if (sessionFile.exists()) {
-                sessionFile.delete()
+            if (paths.sessionFile.exists()) {
+                paths.sessionFile.delete()
             }
-            if (!tempSessionFile.renameTo(sessionFile)) {
-                sessionFile.writeText(json, Charsets.UTF_8)
-                tempSessionFile.delete()
+            if (!paths.tempSessionFile.renameTo(paths.sessionFile)) {
+                paths.sessionFile.writeText(json, Charsets.UTF_8)
+                paths.tempSessionFile.delete()
             }
-            prefs.edit().putString(KEY_SESSION_JSON_BACKUP, json).commit()
+            paths.prefs.edit().putString(KEY_SESSION_JSON_BACKUP, json).commit()
             true
         }.onFailure { err ->
             NovaDiagnostics.log(
@@ -575,16 +642,18 @@ class NormalTabSessionStore(context: Context) {
                 detail = "Attempting SharedPreferences session backup.",
                 throwable = err
             )
-            runCatching { prefs.edit().putString(KEY_SESSION_JSON_BACKUP, json).commit() }
+            runCatching { paths.prefs.edit().putString(KEY_SESSION_JSON_BACKUP, json).commit() }
         }.getOrDefault(false)
     }
 
     fun loadSessionReportSync(
-        isAllowedUrl: (String) -> Boolean = BrowserUrlUtils::isAllowedWebUrl
+        isAllowedUrl: (String) -> Boolean = BrowserUrlUtils::isAllowedWebUrl,
+        profileId: String = "default"
     ): SessionDecodeReport = synchronized(ioLock) {
+        val paths = resolvePaths(profileId)
         val primaryJson = runCatching {
-            if (sessionFile.exists() && sessionFile.length() > 0L) {
-                sessionFile.readText(Charsets.UTF_8)
+            if (paths.sessionFile.exists() && paths.sessionFile.length() > 0L) {
+                paths.sessionFile.readText(Charsets.UTF_8)
             } else null
         }.onFailure { err ->
             NovaDiagnostics.log(
@@ -597,13 +666,20 @@ class NormalTabSessionStore(context: Context) {
         }.getOrNull()
 
         val primaryReport = primaryJson?.let {
-            NormalSessionCodec.decodeToTabSessionsWithReport(it, isAllowedUrl, source = "file")
+            NormalSessionCodec.decodeToTabSessionsWithReport(
+                rawJson = it,
+                isAllowedUrl = isAllowedUrl,
+                source = "file",
+                profileId = profileId
+            )
         }
         if (primaryReport?.session != null) {
-            val withFavicons = primaryReport.session.tabs.map { tab ->
-                if (tab.isHomePage) tab else tab.copy(favicon = loadFaviconSync(tab.id))
+            val hydrated = primaryReport.session.tabs.map { tab ->
+                if (tab.isHomePage) tab else tab.copy(
+                    favicon = loadFaviconSync(tab.id, profileId)
+                )
             }
-            return@synchronized primaryReport.copy(session = primaryReport.session.copy(tabs = withFavicons))
+            return@synchronized primaryReport.copy(session = primaryReport.session.copy(tabs = hydrated))
         }
 
         if (primaryReport?.failureReason != null && primaryJson.isNotBlank()) {
@@ -615,45 +691,68 @@ class NormalTabSessionStore(context: Context) {
             )
         }
 
-        val backupJson = prefs.getString(KEY_SESSION_JSON_BACKUP, null)
+        val backupJson = paths.prefs.getString(KEY_SESSION_JSON_BACKUP, null)
         val backupReport = backupJson?.let {
-            NormalSessionCodec.decodeToTabSessionsWithReport(it, isAllowedUrl, source = "prefs_backup")
+            NormalSessionCodec.decodeToTabSessionsWithReport(
+                rawJson = it,
+                isAllowedUrl = isAllowedUrl,
+                source = "prefs_backup",
+                profileId = profileId
+            )
         }
         if (backupReport?.session != null) {
-            val withFavicons = backupReport.session.tabs.map { tab ->
-                if (tab.isHomePage) tab else tab.copy(favicon = loadFaviconSync(tab.id))
+            val hydrated = backupReport.session.tabs.map { tab ->
+                if (tab.isHomePage) tab else tab.copy(
+                    favicon = loadFaviconSync(tab.id, profileId)
+                )
             }
-            return@synchronized backupReport.copy(session = backupReport.session.copy(tabs = withFavicons))
+            return@synchronized backupReport.copy(session = backupReport.session.copy(tabs = hydrated))
         }
 
         backupReport ?: primaryReport ?: SessionDecodeReport(session = null, failureReason = "no_file_or_backup")
     }
 
     fun loadSessionSync(
-        isAllowedUrl: (String) -> Boolean = BrowserUrlUtils::isAllowedWebUrl
-    ): RestoredNormalSession? = loadSessionReportSync(isAllowedUrl).session
+        isAllowedUrl: (String) -> Boolean = BrowserUrlUtils::isAllowedWebUrl,
+        profileId: String = "default"
+    ): RestoredNormalSession? = loadSessionReportSync(isAllowedUrl, profileId).session
 
-    fun clearSessionSync() = synchronized(ioLock) {
+    fun clearSessionSync(profileId: String = "default") = synchronized(ioLock) {
+        val paths = resolvePaths(profileId)
         runCatching {
-            if (sessionFile.exists()) sessionFile.delete()
-            if (tempSessionFile.exists()) tempSessionFile.delete()
-            prefs.edit().remove(KEY_SESSION_JSON_BACKUP).commit()
-            faviconsDir.listFiles()?.forEach { it.delete() }
-            webStateDir.listFiles()?.forEach { it.delete() }
+            if (paths.sessionFile.exists()) paths.sessionFile.delete()
+            if (paths.tempSessionFile.exists()) paths.tempSessionFile.delete()
+            paths.prefs.edit().remove(KEY_SESSION_JSON_BACKUP).commit()
+            paths.faviconsDir.listFiles()?.forEach { it.delete() }
+            paths.thumbnailsDir.listFiles()?.forEach { it.delete() }
+            paths.webStateDir.listFiles()?.forEach { it.delete() }
         }
     }
 
-    fun saveFaviconSync(tabId: String, bitmap: Bitmap) {
+    fun deleteCustomProfileStorageSync(profileId: String) {
+        val cleanId = profileId.trim()
+        if (cleanId.isBlank() || cleanId == "default") return
+        synchronized(ioLock) {
+            val paths = resolvePaths(cleanId)
+            runCatching {
+                paths.prefs.edit().clear().commit()
+                paths.sessionDir.deleteRecursively()
+            }
+        }
+    }
+
+    fun saveFaviconSync(tabId: String, bitmap: Bitmap, profileId: String = "default") {
         if (tabId.isBlank() || bitmap.isRecycled) return
+        val paths = resolvePaths(profileId)
         synchronized(ioLock) {
             runCatching {
-                faviconsDir.mkdirs()
+                paths.faviconsDir.mkdirs()
                 val scaled = if (bitmap.width > MAX_FAVICON_PX || bitmap.height > MAX_FAVICON_PX) {
                     Bitmap.createScaledBitmap(bitmap, MAX_FAVICON_PX, MAX_FAVICON_PX, true)
                 } else {
                     bitmap
                 }
-                val file = File(faviconsDir, "${sanitizeFileName(tabId)}.png")
+                val file = File(paths.faviconsDir, "${sanitizeFileName(tabId)}.png")
                 FileOutputStream(file).use { out ->
                     scaled.compress(Bitmap.CompressFormat.PNG, 90, out)
                     out.flush()
@@ -665,22 +764,66 @@ class NormalTabSessionStore(context: Context) {
         }
     }
 
-    fun loadFaviconSync(tabId: String): Bitmap? {
+    fun loadFaviconSync(tabId: String, profileId: String = "default"): Bitmap? {
         if (tabId.isBlank()) return null
-        val file = File(faviconsDir, "${sanitizeFileName(tabId)}.png")
+        val paths = resolvePaths(profileId)
+        val file = File(paths.faviconsDir, "${sanitizeFileName(tabId)}.png")
         if (!file.exists() || file.length() <= 0L || file.length() > MAX_FAVICON_BYTES) return null
         return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
     }
 
-    fun saveWebStateBundleSync(tabId: String, bundle: Bundle) {
+    /**
+     * Persists a scaled JPEG preview thumbnail for Normal tabs only.
+     * Callers must never invoke this for Private/Incognito tabs.
+     */
+    fun saveThumbnailSync(tabId: String, bitmap: Bitmap, profileId: String = "default") {
+        if (tabId.isBlank() || bitmap.isRecycled) return
+        val paths = resolvePaths(profileId)
+        synchronized(ioLock) {
+            runCatching {
+                paths.thumbnailsDir.mkdirs()
+                val scaled = if (bitmap.width > MAX_THUMBNAIL_WIDTH_PX) {
+                    val ratio = MAX_THUMBNAIL_WIDTH_PX.toFloat() / bitmap.width.toFloat()
+                    val targetH = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+                    Bitmap.createScaledBitmap(bitmap, MAX_THUMBNAIL_WIDTH_PX, targetH, true)
+                } else {
+                    bitmap
+                }
+                val target = File(paths.thumbnailsDir, "${sanitizeFileName(tabId)}.jpg")
+                val tmp = File(paths.thumbnailsDir, "${sanitizeFileName(tabId)}.jpg.tmp")
+                FileOutputStream(tmp).use { out ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                    out.flush()
+                }
+                if (target.exists()) target.delete()
+                if (!tmp.renameTo(target)) {
+                    tmp.delete()
+                }
+                if (scaled !== bitmap) {
+                    scaled.recycle()
+                }
+            }
+        }
+    }
+
+    fun loadThumbnailSync(tabId: String, profileId: String = "default"): Bitmap? {
+        if (tabId.isBlank()) return null
+        val paths = resolvePaths(profileId)
+        val file = File(paths.thumbnailsDir, "${sanitizeFileName(tabId)}.jpg")
+        if (!file.exists() || file.length() <= 0L || file.length() > MAX_THUMBNAIL_BYTES) return null
+        return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+    }
+
+    fun saveWebStateBundleSync(tabId: String, bundle: Bundle, profileId: String = "default") {
         if (tabId.isBlank() || bundle.isEmpty) return
         val bytes = marshalBundle(bundle) ?: return
         if (bytes.size > MAX_WEBSTATE_BYTES) return
+        val paths = resolvePaths(profileId)
         synchronized(ioLock) {
             runCatching {
-                webStateDir.mkdirs()
-                val target = File(webStateDir, "${sanitizeFileName(tabId)}.bin")
-                val tmp = File(webStateDir, "${sanitizeFileName(tabId)}.bin.tmp")
+                paths.webStateDir.mkdirs()
+                val target = File(paths.webStateDir, "${sanitizeFileName(tabId)}.bin")
+                val tmp = File(paths.webStateDir, "${sanitizeFileName(tabId)}.bin.tmp")
                 FileOutputStream(tmp).use { fos ->
                     fos.write(bytes)
                     fos.flush()
@@ -694,9 +837,10 @@ class NormalTabSessionStore(context: Context) {
         }
     }
 
-    fun loadWebStateBundleSync(tabId: String): Bundle? {
+    fun loadWebStateBundleSync(tabId: String, profileId: String = "default"): Bundle? {
         if (tabId.isBlank()) return null
-        val file = File(webStateDir, "${sanitizeFileName(tabId)}.bin")
+        val paths = resolvePaths(profileId)
+        val file = File(paths.webStateDir, "${sanitizeFileName(tabId)}.bin")
         if (!file.exists() || file.length() <= 0L || file.length() > MAX_WEBSTATE_BYTES) return null
         val bytes = synchronized(ioLock) {
             runCatching { file.readBytes() }.getOrNull()
@@ -704,25 +848,33 @@ class NormalTabSessionStore(context: Context) {
         return unmarshalBundle(bytes)
     }
 
-    fun deleteTabArtifacts(tabId: String) {
+    fun deleteTabArtifacts(tabId: String, profileId: String = "default") {
         if (tabId.isBlank()) return
         val safe = sanitizeFileName(tabId)
+        val paths = resolvePaths(profileId)
         synchronized(ioLock) {
-            runCatching { File(faviconsDir, "$safe.png").delete() }
-            runCatching { File(webStateDir, "$safe.bin").delete() }
-            runCatching { File(webStateDir, "$safe.bin.tmp").delete() }
+            runCatching { File(paths.faviconsDir, "$safe.png").delete() }
+            runCatching { File(paths.thumbnailsDir, "$safe.jpg").delete() }
+            runCatching { File(paths.thumbnailsDir, "$safe.jpg.tmp").delete() }
+            runCatching { File(paths.webStateDir, "$safe.bin").delete() }
+            runCatching { File(paths.webStateDir, "$safe.bin.tmp").delete() }
         }
     }
 
-    fun pruneOrphanedArtifacts(activeNormalTabIds: Set<String>) {
+    fun pruneOrphanedArtifacts(activeNormalTabIds: Set<String>, profileId: String = "default") {
         val safeKeep = activeNormalTabIds.mapTo(HashSet()) { sanitizeFileName(it) }
+        val paths = resolvePaths(profileId)
         synchronized(ioLock) {
             runCatching {
-                faviconsDir.listFiles()?.forEach { f ->
+                paths.faviconsDir.listFiles()?.forEach { f ->
                     val base = f.nameWithoutExtension
                     if (base !in safeKeep) f.delete()
                 }
-                webStateDir.listFiles()?.forEach { f ->
+                paths.thumbnailsDir.listFiles()?.forEach { f ->
+                    val base = f.name.substringBefore('.')
+                    if (base !in safeKeep) f.delete()
+                }
+                paths.webStateDir.listFiles()?.forEach { f ->
                     val base = f.name.substringBefore('.')
                     if (base !in safeKeep) f.delete()
                 }
@@ -765,6 +917,8 @@ class NormalTabSessionStore(context: Context) {
         private const val SESSION_FILE_NAME = "normal_session.json"
         private const val MAX_FAVICON_PX = 64
         private const val MAX_FAVICON_BYTES = 256 * 1024L
+        private const val MAX_THUMBNAIL_WIDTH_PX = 320
+        private const val MAX_THUMBNAIL_BYTES = 180 * 1024L
         private const val MAX_WEBSTATE_BYTES = 768 * 1024
     }
 }

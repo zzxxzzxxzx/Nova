@@ -1,8 +1,11 @@
 package com.example.ui
 
 import android.view.View
+import com.example.browser.FullPageCaptureProgress
+import com.example.browser.FullPageCaptureResult
 import com.example.browser.OmniboxSuggestion
 import com.example.browser.PageIntelligenceResult
+import com.example.browser.PendingHighlightSelection
 import com.example.browser.TabSession
 
 enum class NovaScreen {
@@ -96,6 +99,18 @@ data class BrowserUiState(
     val suggestions: List<OmniboxSuggestion> = emptyList(),
     val isFindInPageVisible: Boolean = false,
     val isTranslateSheetVisible: Boolean = false,
+    val isTabTimelineSheetVisible: Boolean = false,
+    val isProfilesDialogVisible: Boolean = false,
+    val isSearchShortcutsDialogVisible: Boolean = false,
+    val isSiteDesktopRulesDialogVisible: Boolean = false,
+    val isScheduledRefreshDialogVisible: Boolean = false,
+    val pendingHighlightSelection: PendingHighlightSelection? = null,
+    val isPageComparisonVisible: Boolean = false,
+    val comparisonLeftUrl: String = "",
+    val comparisonRightUrl: String = "",
+    val screenshotCaptureProgress: FullPageCaptureProgress? = null,
+    val screenshotPreview: FullPageCaptureResult? = null,
+    val isClipboardSheetVisible: Boolean = false,
     val isIntelligenceSheetVisible: Boolean = false,
     val isLoadingIntelligence: Boolean = false,
     val pageIntelligence: PageIntelligenceResult = PageIntelligenceResult(),

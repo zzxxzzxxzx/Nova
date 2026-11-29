@@ -27,8 +27,56 @@ class NovaDatabaseMigrationTest {
 
         val webNotesSql = NovaDatabase.SQL_CREATE_WEB_NOTES
         assertTrue(webNotesSql.contains("CREATE TABLE IF NOT EXISTS web_notes"))
-        listOf("id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL", "title TEXT NOT NULL", "content TEXT NOT NULL", "linkedUrl TEXT NOT NULL", "linkedTitle TEXT NOT NULL", "isClip INTEGER NOT NULL", "updatedAt INTEGER NOT NULL")
-            .forEach { assertTrue("Missing $it", webNotesSql.contains(it)) }
+        listOf(
+            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL",
+            "title TEXT NOT NULL",
+            "content TEXT NOT NULL",
+            "linkedUrl TEXT NOT NULL",
+            "linkedTitle TEXT NOT NULL",
+            "isClip INTEGER NOT NULL",
+            "updatedAt INTEGER NOT NULL",
+            "isHighlight INTEGER NOT NULL DEFAULT 0",
+            "highlightColor TEXT NOT NULL DEFAULT ''",
+            "annotation TEXT NOT NULL DEFAULT ''",
+            "contextSnippet TEXT NOT NULL DEFAULT ''",
+            "tags TEXT NOT NULL DEFAULT ''",
+            "profileId TEXT NOT NULL DEFAULT 'default'"
+        ).forEach { assertTrue("Missing $it", webNotesSql.contains(it)) }
+
+        assertTrue(
+            NovaDatabase.SQL_CREATE_WEB_NOTES_PROFILE_INDEX.contains(
+                "CREATE INDEX IF NOT EXISTS index_web_notes_profileId ON web_notes(profileId)"
+            )
+        )
+        assertTrue(
+            NovaDatabase.SQL_CREATE_WEB_NOTES_URL_INDEX.contains(
+                "CREATE INDEX IF NOT EXISTS index_web_notes_linkedUrl ON web_notes(linkedUrl)"
+            )
+        )
+
+        val clipboardSql = NovaDatabase.SQL_CREATE_CLIPBOARD_ENTRIES
+        assertTrue(clipboardSql.contains("CREATE TABLE IF NOT EXISTS clipboard_entries"))
+        listOf(
+            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL",
+            "content TEXT NOT NULL",
+            "isUrl INTEGER NOT NULL",
+            "isPinned INTEGER NOT NULL",
+            "sourceTitle TEXT NOT NULL",
+            "sourceHost TEXT NOT NULL",
+            "profileId TEXT NOT NULL DEFAULT 'default'",
+            "createdAt INTEGER NOT NULL",
+            "updatedAt INTEGER NOT NULL"
+        ).forEach { assertTrue("Missing $it", clipboardSql.contains(it)) }
+        assertTrue(
+            NovaDatabase.SQL_CREATE_CLIPBOARD_PROFILE_INDEX.contains(
+                "CREATE INDEX IF NOT EXISTS index_clipboard_entries_profileId ON clipboard_entries(profileId)"
+            )
+        )
+        assertTrue(
+            NovaDatabase.SQL_CREATE_CLIPBOARD_CREATED_INDEX.contains(
+                "CREATE INDEX IF NOT EXISTS index_clipboard_entries_createdAt ON clipboard_entries(createdAt)"
+            )
+        )
 
         val workspacesSql = NovaDatabase.SQL_CREATE_WORKSPACES
         assertTrue(workspacesSql.contains("CREATE TABLE IF NOT EXISTS workspaces"))
@@ -66,6 +114,11 @@ class NovaDatabaseMigrationTest {
                 "CREATE INDEX IF NOT EXISTS index_tab_sessions_sortOrder ON tab_sessions(sortOrder)"
             )
         )
+        assertTrue(
+            NovaDatabase.SQL_CREATE_TAB_SESSIONS_PROFILE_INDEX.contains(
+                "CREATE INDEX IF NOT EXISTS index_tab_sessions_profileId ON tab_sessions(profileId)"
+            )
+        )
 
         val tabSessionMetaSql = NovaDatabase.SQL_CREATE_TAB_SESSION_METADATA
         assertTrue(tabSessionMetaSql.contains("CREATE TABLE IF NOT EXISTS tab_session_metadata"))
@@ -73,8 +126,30 @@ class NovaDatabaseMigrationTest {
             "sessionKey TEXT NOT NULL PRIMARY KEY",
             "activeTabId TEXT NOT NULL",
             "tabCount INTEGER NOT NULL",
-            "savedAt INTEGER NOT NULL"
+            "savedAt INTEGER NOT NULL",
+            "profileId TEXT NOT NULL DEFAULT 'default'"
         ).forEach { assertTrue("Missing $it", tabSessionMetaSql.contains(it)) }
+
+        val profilesSql = NovaDatabase.SQL_CREATE_BROWSER_PROFILES
+        assertTrue(profilesSql.contains("CREATE TABLE IF NOT EXISTS browser_profiles"))
+        listOf(
+            "id TEXT NOT NULL PRIMARY KEY",
+            "name TEXT NOT NULL",
+            "iconKey TEXT NOT NULL",
+            "accentHex INTEGER NOT NULL",
+            "isDefault INTEGER NOT NULL",
+            "searchEngine TEXT NOT NULL",
+            "desktopModeDefault INTEGER NOT NULL",
+            "createdAt INTEGER NOT NULL"
+        ).forEach { assertTrue("Missing $it", profilesSql.contains(it)) }
+
+        val siteDesktopSql = NovaDatabase.SQL_CREATE_SITE_DESKTOP_PREFS
+        assertTrue(siteDesktopSql.contains("CREATE TABLE IF NOT EXISTS site_desktop_prefs"))
+        listOf(
+            "domain TEXT NOT NULL PRIMARY KEY",
+            "desktopEnabled INTEGER NOT NULL",
+            "updatedAt INTEGER NOT NULL"
+        ).forEach { assertTrue("Missing $it", siteDesktopSql.contains(it)) }
     }
 
     @Test
@@ -82,9 +157,9 @@ class NovaDatabaseMigrationTest {
         val dbSource = resolveProjectFile("src/main/java/com/example/data/db/NovaDatabase.kt").readText()
         assertFalse(dbSource.contains(".fallbackToDestructiveMigration("))
         assertFalse(dbSource.contains(".fallbackToDestructiveMigrationOnDowngrade("))
-        assertTrue(dbSource.contains("version = 5"))
-        assertTrue(dbSource.contains(".addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)"))
-        assertTrue(dbSource.contains("Migration(4, 5)"))
+        assertTrue(dbSource.contains("version = 7"))
+        assertTrue(dbSource.contains(".addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)"))
+        assertTrue(dbSource.contains("Migration(6, 7)"))
     }
 
     @Test

@@ -37,6 +37,8 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Compare
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
@@ -79,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.browser.BrowserUrlUtils
+import com.example.data.db.BrowserProfileEntity
 import com.example.data.db.FavoriteEntity
 import com.example.data.settings.BrowserSettings
 import com.example.data.settings.QuickLinkItem
@@ -132,7 +135,11 @@ fun HomeScreen(
     onDeleteFavorite: (Long) -> Unit,
     onCreateNewTab: () -> Unit,
     onOpenTabOverview: () -> Unit,
-    onOpenDiagnostics: () -> Unit = {}
+    onOpenDiagnostics: () -> Unit = {},
+    activeProfile: BrowserProfileEntity? = null,
+    onOpenProfiles: () -> Unit = {},
+    onOpenClipboardManager: () -> Unit = {},
+    onOpenPageComparison: () -> Unit = {}
 ) {
     val glass = LocalNovaGlass.current
     val scrollState = rememberScrollState()
@@ -230,11 +237,27 @@ fun HomeScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Notes & Clips") },
+                                text = { Text("Notes & Highlights") },
                                 leadingIcon = { Icon(Icons.Outlined.Edit, null) },
                                 onClick = {
                                     showMoreMenu = false
                                     onOpenNotes()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Compare Pages") },
+                                leadingIcon = { Icon(Icons.Outlined.Compare, null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenPageComparison()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Clipboard Manager") },
+                                leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenClipboardManager()
                                 }
                             )
                             DropdownMenuItem(
@@ -250,9 +273,36 @@ fun HomeScreen(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (!isIncognito && activeProfile != null) {
+                        GlassCard(
+                            shape = CircleShape,
+                            elevated = true,
+                            onClick = onOpenProfiles,
+                            modifier = Modifier
+                                .height(TOP_CONTROL_SIZE)
+                                .testTag("home_profile_switcher")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(TOP_CONTROL_SIZE)
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ProfileAvatarBadge(profile = activeProfile, size = 22.dp)
+                                Text(
+                                    text = activeProfile.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 72.dp)
+                                )
+                            }
+                        }
+                    }
                     GlassCard(
                         shape = CircleShape,
                         elevated = true,
