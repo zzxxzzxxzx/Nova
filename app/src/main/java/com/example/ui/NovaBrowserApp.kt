@@ -1,0 +1,834 @@
+package com.example.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.provider.DocumentsContract
+import android.speech.RecognizerIntent
+import android.view.ViewGroup
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.settings.TabOverviewLayout
+import com.example.performance.DisplayPerformanceManager
+import com.example.security.AppLockManager
+import com.example.ui.screens.AppLockScreen
+import com.example.ui.screens.BookmarksScreen
+import com.example.ui.screens.BrowserWebViewScreen
+import com.example.ui.screens.DiagnosticsScreen
+import com.example.ui.screens.DownloadsScreen
+import com.example.ui.screens.HistoryScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.OmniboxOverlay
+import com.example.ui.screens.PageIntelligenceSheet
+import com.example.ui.screens.PrivateTabsLockGate
+import com.example.ui.screens.QrScannerScreen
+import com.example.ui.screens.ReadingListScreen
+import com.example.ui.screens.SecurityDashboardScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TabOverviewScreen
+import com.example.ui.screens.TranslatePageDialog
+import com.example.ui.screens.WallpaperStudioScreen
+import com.example.ui.screens.WebNotesScreen
+import com.example.ui.theme.NovaBrowserTheme
+import com.example.ui.theme.NovaGlassBackground
+import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.theme.novaOutlinedTextFieldColors
+
+@Composable
+fun NovaBrowserApp(
+    viewModel: NovaBrowserViewModel,
+    onRequestPipMode: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val sessionSnapshot by viewModel.sessionSnapshot.collectAsStateWithLifecycle()
+    val tabs by viewModel.tabs.collectAsStateWithLifecycle()
+    val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val blockRules by viewModel.blockRules.collectAsStateWithLifecycle()
+    val sitePermissions by viewModel.sitePermissions.collectAsStateWithLifecycle()
+    val readingList by viewModel.readingList.collectAsStateWithLifecycle()
+    val webNotes by viewModel.webNotes.collectAsStateWithLifecycle()
+    val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
+    val domainReports by viewModel.domainReports.collectAsStateWithLifecycle()
+    val diagnosticsEntries by viewModel.diagnosticsEntries.collectAsStateWithLifecycle()
+    val diagnosticReport by viewModel.diagnosticReport.collectAsStateWithLifecycle()
+    val isRunningDiagnostics by viewModel.isRunningDiagnostics.collectAsStateWithLifecycle()
+
+    val activeTab = sessionSnapshot.activeTab
+    val activeSessionTabCount = if (activeTab.isIncognito) {
+        sessionSnapshot.privateSession.tabs.size
+    } else {
+        sessionSnapshot.normal.tabs.size
+    }
+    val isCurrentBookmarked = remember(bookmarks, activeTab.url) {
+        activeTab.url.isNotBlank() && bookmarks.any { it.url == activeTab.url }
+    }
+    val isSiteAdBlockExcepted = remember(blockRules, activeTab.url) {
+        viewModel.adBlockerEngine.isSiteExcepted(activeTab.url)
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showVoiceFallbackDialog by remember { mutableStateOf(false) }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                viewModel.executeVoiceInput(spoken)
+            }
+        }
+    }
+
+    val launchVoiceControl: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a search or command (e.g. 'New tab', 'Read page')")
+        }
+        val canHandle = context.packageManager.resolveActivity(intent, 0) != null
+        if (canHandle) {
+            voiceLauncher.launch(intent)
+        } else {
+            showVoiceFallbackDialog = true
+        }
+    }
+
+    val multipleDocsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        viewModel.resolveFileChooserResult(if (uris.isEmpty()) null else uris.toTypedArray())
+    }
+
+    val singleDocLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        viewModel.resolveFileChooserResult(uri?.let { arrayOf(it) })
+    }
+
+    val osPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.resolveOsPermissionResult(granted)
+    }
+
+    val fragmentActivity = context as? FragmentActivity
+    val authenticatePrivateTabs: () -> Unit = {
+        if (fragmentActivity != null) {
+            AppLockManager.authenticatePrivateTabs(
+                activity = fragmentActivity,
+                onAuthStarted = viewModel::beginPrivateTabAuth,
+                onSuccess = { viewModel.finishPrivateTabAuth(true) },
+                onCancelled = { viewModel.finishPrivateTabAuth(false) },
+                onError = { msg ->
+                    viewModel.finishPrivateTabAuth(false)
+                    viewModel.showMessage(msg)
+                }
+            )
+        } else {
+            viewModel.showMessage("Device authentication unavailable in this window.")
+        }
+    }
+
+    val downloadFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            }.onSuccess {
+                val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull().orEmpty()
+                val folderName = docId.substringAfter(':', docId).substringAfterLast('/')
+                    .ifBlank { treeUri.lastPathSegment ?: "Custom Folder" }
+                viewModel.updateDownloadLocation(treeUri.toString(), folderName)
+                viewModel.showMessage("Downloads folder set to $folderName")
+            }.onFailure {
+                viewModel.showMessage("Unable to persist permission for selected folder")
+            }
+        }
+    }
+
+    LaunchedEffect(activity, settings.displayRefreshMode) {
+        activity?.let { DisplayPerformanceManager.applyRefreshMode(it, settings.displayRefreshMode) }
+    }
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        uiState.snackbarMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearMessage()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.registerExternalIntentLauncher { intent ->
+            runCatching { context.startActivity(intent) }
+        }
+        viewModel.registerOsPermissionLauncher { permission ->
+            osPermissionLauncher.launch(permission)
+        }
+        viewModel.registerFileChooserLauncher { acceptTypes, allowMultiple ->
+            val mimeTypes = acceptTypes.ifEmpty { arrayOf("*/*") }
+            runCatching {
+                if (allowMultiple) {
+                    multipleDocsLauncher.launch(mimeTypes)
+                } else {
+                    singleDocLauncher.launch(mimeTypes)
+                }
+            }.onFailure {
+                viewModel.resolveFileChooserResult(null)
+            }
+        }
+    }
+
+    val localView = LocalView.current
+    val isFullscreen = uiState.fullscreenCustomView != null
+    DisposableEffect(isFullscreen) {
+        val window = activity?.window
+        val controller = if (window != null) WindowCompat.getInsetsController(window, localView) else null
+        if (isFullscreen && controller != null) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    SideEffect {
+        val window = activity?.window
+        if (window != null) {
+            val isViewingPrivate = activeTab.isIncognito ||
+                (uiState.currentScreen == NovaScreen.TAB_OVERVIEW && uiState.isViewingPrivateTabOverview)
+            if (isViewingPrivate && settings.incognitoBlockScreenshots) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
+
+    BackHandler(
+        enabled = uiState.fullscreenCustomView != null ||
+            uiState.currentScreen != NovaScreen.BROWSER ||
+            uiState.navigationDepth > 1 ||
+            uiState.isOmniboxFocused ||
+            uiState.isFindInPageVisible ||
+            uiState.isIntelligenceSheetVisible ||
+            uiState.isTranslateSheetVisible ||
+            uiState.pendingDownload != null ||
+            uiState.pendingPermissionPrompt != null ||
+            uiState.isEditingFavorites ||
+            activeTab.isReaderMode ||
+            !activeTab.isHomePage
+    ) {
+        viewModel.navigateBackInApp()
+    }
+
+    NovaBrowserTheme(
+        themeMode = settings.themeMode,
+        dynamicColor = settings.dynamicColor,
+        accentPalette = settings.accentPalette,
+        customAccentHex = settings.customAccentHex,
+        uiDensity = settings.uiDensity,
+        smoothAnimations = settings.smoothAnimations,
+        uiOpacityLight = settings.uiOpacityLight,
+        uiOpacityDark = settings.uiOpacityDark,
+        wallpaperOption = settings.wallpaperOption,
+        isIncognito = activeTab.isIncognito
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { _ ->
+            NovaGlassBackground {
+                if (uiState.isAppLocked) {
+                    AppLockScreen(
+                        storedPinHash = settings.appLockPinHash,
+                        onUnlocked = viewModel::unlockApp
+                    )
+                } else {
+                    val animDuration = if (settings.smoothAnimations) 220 else 0
+                    Crossfade(
+                        targetState = uiState.currentScreen,
+                        animationSpec = tween(animDuration),
+                        label = "nova_screen_transition"
+                    ) { screen ->
+                        when (screen) {
+                            NovaScreen.BROWSER -> {
+                                if (activeTab.isIncognito && settings.privateTabLockEnabled && !uiState.isPrivateSessionUnlocked) {
+                                    PrivateTabsLockGate(
+                                        hasConfiguredPin = settings.appLockPinHash.isNotBlank(),
+                                        onVerifyPin = viewModel::verifyPrivatePin,
+                                        onUnlock = authenticatePrivateTabs
+                                    )
+                                } else if (activeTab.isHomePage) {
+                                    HomeScreen(
+                                        settings = settings,
+                                        favorites = favorites,
+                                        tabCount = activeSessionTabCount,
+                                        isIncognito = activeTab.isIncognito,
+                                        isEditingFavorites = uiState.isEditingFavorites,
+                                        onToggleEditFavorites = viewModel::toggleFavoritesEditMode,
+                                        onOpenSearchFocus = { viewModel.setOmniboxFocused(true) },
+                                        onSelectSearchEngine = viewModel::updateSearchEngine,
+                                        onOpenQrScanner = { viewModel.navigateToScreen(NovaScreen.QR_SCANNER) },
+                                        onOpenVoiceSearch = launchVoiceControl,
+                                        onOpenWallpaperStudio = { viewModel.navigateToScreen(NovaScreen.WALLPAPER_STUDIO) },
+                                        onOpenIncognitoTab = { viewModel.createNewTab(isIncognito = true) },
+                                        onOpenBookmarks = { viewModel.navigateToScreen(NovaScreen.BOOKMARKS) },
+                                        onOpenHistory = { viewModel.navigateToScreen(NovaScreen.HISTORY) },
+                                        onOpenSecurityDashboard = { viewModel.navigateToScreen(NovaScreen.SECURITY_DASHBOARD) },
+                                        onOpenSettings = { viewModel.navigateToScreen(NovaScreen.SETTINGS) },
+                                        onOpenDownloads = { viewModel.navigateToScreen(NovaScreen.DOWNLOADS) },
+                                        onOpenReadingList = { viewModel.navigateToScreen(NovaScreen.READING_LIST) },
+                                        onOpenNotes = { viewModel.navigateToScreen(NovaScreen.NOTES_CLIPS) },
+                                        onOpenFavoriteUrl = { url, incognito ->
+                                            if (incognito) {
+                                                viewModel.createNewTab(isIncognito = true, initialUrl = url)
+                                            } else {
+                                                viewModel.loadUrlInTab(activeTab.id, url)
+                                            }
+                                        },
+                                        onAddFavorite = viewModel::addFavorite,
+                                        onUpdateFavorite = viewModel::updateFavorite,
+                                        onReorderFavorites = viewModel::reorderFavorites,
+                                        onDeleteFavorite = viewModel::deleteFavorite,
+                                        onCreateNewTab = { viewModel.createNewTab(isIncognito = false) },
+                                        onOpenTabOverview = { viewModel.navigateToScreen(NovaScreen.TAB_OVERVIEW) },
+                                        onOpenDiagnostics = { viewModel.navigateToScreen(NovaScreen.DIAGNOSTICS) }
+                                    )
+                                } else {
+                                    BrowserWebViewScreen(
+                                        tab = activeTab,
+                                        tabCount = activeSessionTabCount,
+                                        settings = settings,
+                                        webViewPool = viewModel.webViewPool,
+                                        isBookmarked = isCurrentBookmarked,
+                                        isSiteAdBlockExcepted = isSiteAdBlockExcepted,
+                                        isFindInPageVisible = uiState.isFindInPageVisible,
+                                        isTtsSpeaking = uiState.isTtsSpeaking,
+                                        isInPipMode = uiState.isInPipMode,
+                                        onUpdateFindQuery = viewModel::updateFindQuery,
+                                        onFindNext = viewModel::findNext,
+                                        onOpenFindInPage = viewModel::toggleFindInPage,
+                                        onCloseFindInPage = viewModel::closeFindInPage,
+                                        onFocusAddressBar = { viewModel.setOmniboxFocused(true) },
+                                        onReloadOrStop = viewModel::reloadOrStopActiveTab,
+                                        onRecoverCrash = { viewModel.recoverCrashedTab(activeTab.id) },
+                                        onGoBack = viewModel::goBackActiveTab,
+                                        onGoForward = viewModel::goForwardActiveTab,
+                                        onGoHome = viewModel::goHomeInActiveTab,
+                                        onToggleBookmark = { viewModel.toggleBookmarkActiveTab(isCurrentBookmarked) },
+                                        onToggleDesktopMode = viewModel::toggleDesktopModeActiveTab,
+                                        onToggleReaderMode = viewModel::toggleReaderModeActiveTab,
+                                        onOpenPageIntelligence = viewModel::openPageIntelligenceSheet,
+                                        onSaveToReadingList = viewModel::saveActivePageToReadingList,
+                                        onOpenReadingList = { viewModel.navigateToScreen(NovaScreen.READING_LIST) },
+                                        onOpenNotes = { viewModel.navigateToScreen(NovaScreen.NOTES_CLIPS) },
+                                        onSaveReaderToNotes = {
+                                            viewModel.saveNote(
+                                                title = activeTab.readerTitle.ifBlank { activeTab.title },
+                                                content = activeTab.readerContent.take(8000),
+                                                linkedUrl = activeTab.url,
+                                                linkedTitle = activeTab.title,
+                                                isClip = true
+                                            )
+                                        },
+                                        onCaptureFullScreenshot = viewModel::captureFullPageScreenshot,
+                                        onExportPdf = {
+                                            activity?.let { viewModel.exportActivePageToPdf(it) }
+                                        },
+                                        onVoiceControl = launchVoiceControl,
+                                        onReadAloud = viewModel::readActivePageAloud,
+                                        onStopReading = viewModel::stopReadingAloud,
+                                        onToggleMediaPlayPause = viewModel::toggleActiveTabMediaPlayPause,
+                                        onChangePlaybackRate = viewModel::setMediaPlaybackRate,
+                                        onEnterPipMode = onRequestPipMode,
+                                        onDismissMediaControls = viewModel::dismissActiveTabMediaControls,
+                                        onToggleSiteAdBlockException = viewModel::toggleSiteAdBlockException,
+                                        onOpenTabOverview = { viewModel.navigateToScreen(NovaScreen.TAB_OVERVIEW) },
+                                        onCreateNewTab = { incog -> viewModel.createNewTab(isIncognito = incog) },
+                                        onOpenTranslate = viewModel::openTranslateSheet,
+                                        onRestoreUntranslated = viewModel::restoreOriginalUntranslatedUrl,
+                                        onOpenBookmarks = { viewModel.navigateToScreen(NovaScreen.BOOKMARKS) },
+                                        onOpenHistory = { viewModel.navigateToScreen(NovaScreen.HISTORY) },
+                                        onOpenDownloads = { viewModel.navigateToScreen(NovaScreen.DOWNLOADS) },
+                                        onOpenSecurityDashboard = { viewModel.navigateToScreen(NovaScreen.SECURITY_DASHBOARD) },
+                                        onOpenSettings = { viewModel.navigateToScreen(NovaScreen.SETTINGS) },
+                                        onOpenDiagnostics = { viewModel.navigateToScreen(NovaScreen.DIAGNOSTICS) },
+                                        onCancelUnsafe = { viewModel.cancelUnsafeNavigation(activeTab.id) },
+                                        onProceedSuspiciousOnce = { suspiciousUrl -> viewModel.proceedSuspiciousOnce(activeTab.id, suspiciousUrl) },
+                                        onUpgradeHttp = { httpUrl -> viewModel.upgradeHttpToHttps(activeTab.id, httpUrl) },
+                                        onProceedHttpOnce = { httpUrl -> viewModel.proceedInsecureHttpOnce(activeTab.id, httpUrl) },
+                                        onOpenLinkInNewTab = { url, incog ->
+                                            viewModel.createNewTab(isIncognito = incog, initialUrl = url)
+                                        },
+                                        onShowToast = viewModel::showMessage
+                                    )
+                                }
+                            }
+
+                            NovaScreen.TAB_OVERVIEW -> {
+                                TabOverviewScreen(
+                                    tabs = tabs,
+                                    activeTabId = activeTabId,
+                                    layout = settings.tabOverviewLayout,
+                                    isTopicGroupingActive = uiState.isTopicGroupingActive,
+                                    workspaces = workspaces,
+                                    isPrivateSessionUnlocked = uiState.isPrivateSessionUnlocked,
+                                    privateTabLockEnabled = settings.privateTabLockEnabled,
+                                    hasConfiguredPin = settings.appLockPinHash.isNotBlank(),
+                                    recentlyClosedTab = uiState.recentlyClosedTab,
+                                    normalTabs = sessionSnapshot.normal.tabs,
+                                    privateTabs = sessionSnapshot.privateSession.tabs,
+                                    activeNormalTabId = sessionSnapshot.normal.activeTabId,
+                                    activePrivateTabId = sessionSnapshot.privateSession.activeTabId,
+                                    initialShowingIncognito = uiState.isViewingPrivateTabOverview,
+                                    normalRecentlyClosedTab = uiState.normalRecentlyClosedTab,
+                                    privateRecentlyClosedTab = uiState.privateRecentlyClosedTab,
+                                    isNormalTopicGroupingActive = uiState.isNormalTopicGroupingActive,
+                                    isPrivateTopicGroupingActive = uiState.isPrivateTopicGroupingActive,
+                                    onUnlockPrivateSession = authenticatePrivateTabs,
+                                    onVerifyPrivatePin = viewModel::verifyPrivatePin,
+                                    onPrivateSegmentChanged = viewModel::setViewingPrivateTabOverview,
+                                    onUndoCloseTab = { viewModel.undoCloseTab() },
+                                    onUndoCloseTabForSession = { incog -> viewModel.undoCloseTab(incog) },
+                                    onToggleLayout = {
+                                        val next = if (settings.tabOverviewLayout == TabOverviewLayout.GRID) {
+                                            TabOverviewLayout.COMPACT_LIST
+                                        } else TabOverviewLayout.GRID
+                                        viewModel.updateTabOverviewLayout(next)
+                                    },
+                                    onToggleTopicGrouping = { viewModel.toggleSmartTopicGrouping() },
+                                    onToggleTopicGroupingForSession = { incog -> viewModel.toggleSmartTopicGrouping(incog) },
+                                    onSuspendInactive = { viewModel.suspendInactiveTabsManual() },
+                                    onSuspendInactiveForSession = { incog -> viewModel.suspendInactiveTabsManual(incog) },
+                                    onSaveWorkspace = viewModel::saveWorkspace,
+                                    onRestoreWorkspace = viewModel::restoreWorkspace,
+                                    onDeleteWorkspace = viewModel::deleteWorkspace,
+                                    onSelectTab = viewModel::switchToTab,
+                                    onCloseTab = viewModel::closeTab,
+                                    onCloseAllTabs = viewModel::closeAllTabs,
+                                    onCloseOtherTabs = viewModel::closeOtherTabs,
+                                    onNewTab = { incog -> viewModel.createNewTab(isIncognito = incog) },
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.SETTINGS -> {
+                                SettingsScreen(
+                                    settings = settings,
+                                    webCacheBytes = uiState.webCacheBytes,
+                                    downloadStorageBytes = uiState.downloadStorageBytes,
+                                    viewModel = viewModel,
+                                    selectedCategory = uiState.selectedSettingsCategory,
+                                    searchQuery = uiState.settingsSearchQuery,
+                                    highlightedSettingKey = uiState.highlightedSettingKey,
+                                    onSelectCategory = viewModel::selectSettingsCategory,
+                                    onSearchQueryChange = viewModel::updateSettingsSearchQuery,
+                                    onOpenDownloads = { viewModel.navigateToScreen(NovaScreen.DOWNLOADS) },
+                                    onOpenSecurityDashboard = { viewModel.navigateToScreen(NovaScreen.SECURITY_DASHBOARD) },
+                                    onOpenReadingList = { viewModel.navigateToScreen(NovaScreen.READING_LIST) },
+                                    onOpenNotes = { viewModel.navigateToScreen(NovaScreen.NOTES_CLIPS) },
+                                    onCustomizeFavorites = {
+                                        viewModel.goHomeInActiveTab()
+                                        if (!uiState.isEditingFavorites) viewModel.toggleFavoritesEditMode()
+                                        viewModel.navigateToScreen(NovaScreen.BROWSER)
+                                    },
+                                    onOpenWallpaperStudio = { viewModel.navigateToScreen(NovaScreen.WALLPAPER_STUDIO) },
+                                    onOpenDiagnostics = { viewModel.navigateToScreen(NovaScreen.DIAGNOSTICS) },
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.BOOKMARKS -> {
+                                BookmarksScreen(
+                                    bookmarks = bookmarks,
+                                    onOpenUrl = { url ->
+                                        viewModel.loadUrlInTab(activeTab.id, url)
+                                        viewModel.navigateToScreen(NovaScreen.BROWSER)
+                                    },
+                                    onAddBookmark = viewModel::addBookmark,
+                                    onDeleteBookmark = viewModel::deleteBookmark,
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.HISTORY -> {
+                                HistoryScreen(
+                                    history = history,
+                                    onOpenUrl = { url ->
+                                        viewModel.loadUrlInTab(activeTab.id, url)
+                                        viewModel.navigateToScreen(NovaScreen.BROWSER)
+                                    },
+                                    onDeleteItem = viewModel::deleteHistoryItem,
+                                    onClearAll = viewModel::clearHistory,
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.DOWNLOADS -> {
+                                DownloadsScreen(
+                                    downloads = downloads,
+                                    storageBytes = uiState.downloadStorageBytes,
+                                    wifiOnlyMode = settings.wifiOnlyDownloads,
+                                    downloadLocationSummary = viewModel.downloadManager.currentLocationSummary(),
+                                    hasCustomFolder = settings.downloadTreeUri.isNotBlank(),
+                                    onChangeDownloadFolder = {
+                                        runCatching { downloadFolderLauncher.launch(null) }
+                                            .onFailure { viewModel.showMessage("Folder picker unavailable on this device") }
+                                    },
+                                    onRestoreDefaultDownloadFolder = {
+                                        viewModel.restoreDefaultDownloadLocation()
+                                        viewModel.showMessage("Restored default Public Downloads folder")
+                                    },
+                                    onPause = viewModel.downloadManager::pauseDownload,
+                                    onResume = viewModel.downloadManager::resumeDownload,
+                                    onCancel = viewModel.downloadManager::cancelDownload,
+                                    onOpenFile = { entity ->
+                                        viewModel.downloadManager.openDownloadedFile(entity).onFailure { err ->
+                                            viewModel.showMessage(err.localizedMessage ?: "Unable to open file")
+                                        }
+                                    },
+                                    onShareFile = { entity ->
+                                        viewModel.downloadManager.shareDownloadedFile(entity).onFailure { err ->
+                                            viewModel.showMessage(err.localizedMessage ?: "Unable to share file")
+                                        }
+                                    },
+                                    onDeleteRecord = viewModel::deleteDownloadRecord,
+                                    onClearAll = viewModel::clearDownloadHistory,
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.SECURITY_DASHBOARD -> {
+                                SecurityDashboardScreen(
+                                    settings = settings,
+                                    activeTab = activeTab,
+                                    blockRules = blockRules,
+                                    sitePermissions = sitePermissions,
+                                    domainReports = domainReports,
+                                    viewModel = viewModel,
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.QR_SCANNER -> {
+                                QrScannerScreen(
+                                    onScannedText = { raw -> viewModel.loadInputInActiveTab(raw) },
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.READING_LIST -> {
+                                ReadingListScreen(
+                                    items = readingList,
+                                    onOpenUrl = { url ->
+                                        viewModel.loadUrlInTab(activeTab.id, url)
+                                        viewModel.navigateToScreen(NovaScreen.BROWSER)
+                                    },
+                                    onToggleRead = viewModel::setReadingListRead,
+                                    onDelete = viewModel::deleteReadingListItem,
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.NOTES_CLIPS -> {
+                                WebNotesScreen(
+                                    notes = webNotes,
+                                    activePageUrl = activeTab.url,
+                                    activePageTitle = activeTab.title,
+                                    onOpenUrl = { url ->
+                                        viewModel.loadUrlInTab(activeTab.id, url)
+                                        viewModel.navigateToScreen(NovaScreen.BROWSER)
+                                    },
+                                    onSaveNote = { title, content, url, pageTitle ->
+                                        viewModel.saveNote(title, content, url, pageTitle, isClip = false)
+                                    },
+                                    onUpdateNote = viewModel::updateNote,
+                                    onDeleteNote = viewModel::deleteNote,
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.DIAGNOSTICS -> {
+                                DiagnosticsScreen(
+                                    report = diagnosticReport,
+                                    isRunningDiagnostics = isRunningDiagnostics,
+                                    entries = diagnosticsEntries,
+                                    onRunDiagnostics = viewModel::runDiagnostics,
+                                    onClearLogs = viewModel::clearDiagnostics,
+                                    onShowToast = viewModel::showMessage,
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.WALLPAPER_STUDIO -> {
+                                WallpaperStudioScreen(
+                                    settings = settings,
+                                    onSelectPreset = viewModel::updateWallpaperPreset,
+                                    onCustomWallpaperImported = viewModel::updateWallpaperCustom,
+                                    onUpdateAdjustments = { scale, offX, offY, bright, dim, blur, overlay ->
+                                        viewModel.updateWallpaperAdjustments(scale, offX, offY, bright, dim, blur, overlay)
+                                    },
+                                    onApplyDraft = viewModel::applyWallpaperDraft,
+                                    onClearCustomWallpaper = viewModel::clearCustomWallpaper,
+                                    onApplyTransparencyPreset = viewModel::applyTransparencyPreset,
+                                    onUpdateTransparency = { light, dark ->
+                                        viewModel.updateUiTransparency(light, dark)
+                                    },
+                                    onResetWallpaperDefaults = viewModel::resetWallpaperDefaults,
+                                    onShowToast = viewModel::showMessage,
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+                        }
+                    }
+
+                    if (uiState.isOmniboxFocused) {
+                        OmniboxOverlay(
+                            query = uiState.omniboxQuery,
+                            suggestions = uiState.suggestions,
+                            onQueryChange = viewModel::updateOmniboxQuery,
+                            onSubmitQuery = viewModel::loadInputInActiveTab,
+                            onOpenQrScanner = {
+                                viewModel.setOmniboxFocused(false)
+                                viewModel.navigateToScreen(NovaScreen.QR_SCANNER)
+                            },
+                            onDismiss = { viewModel.setOmniboxFocused(false) }
+                        )
+                    }
+
+                    if (uiState.isIntelligenceSheetVisible) {
+                        PageIntelligenceSheet(
+                            result = uiState.pageIntelligence,
+                            isLoading = uiState.isLoadingIntelligence,
+                            onSearchKeyword = { kw ->
+                                viewModel.dismissPageIntelligenceSheet()
+                                viewModel.loadInputInActiveTab(kw)
+                            },
+                            onSaveTableNote = { caption, csv ->
+                                viewModel.saveNote(
+                                    title = "Table: $caption",
+                                    content = csv,
+                                    linkedUrl = activeTab.url,
+                                    linkedTitle = activeTab.title,
+                                    isClip = true
+                                )
+                            },
+                            onDismiss = viewModel::dismissPageIntelligenceSheet
+                        )
+                    }
+
+                    if (uiState.isTranslateSheetVisible) {
+                        TranslatePageDialog(
+                            currentUrl = activeTab.url,
+                            onSelectLanguage = viewModel::translateWithGoogleTranslate,
+                            onDismiss = viewModel::dismissTranslateSheet
+                        )
+                    }
+
+                    uiState.pendingDownload?.let { req ->
+                        val previewMeta = remember(req) {
+                            com.example.downloads.DownloadFileResolver.resolveMetadata(
+                                url = req.url,
+                                contentDisposition = req.contentDisposition,
+                                mimeType = req.mimeType
+                            )
+                        }
+                        AlertDialog(
+                            onDismissRequest = viewModel::dismissPendingDownload,
+                            title = { Text("Download File?") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = previewMeta.fileName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Type: ${previewMeta.category.label} (${previewMeta.mimeType})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = req.url,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 3
+                                    )
+                                }
+                            },
+                            confirmButton = { TextButton(onClick = viewModel::confirmPendingDownload) { Text("Download") } },
+                            dismissButton = { TextButton(onClick = viewModel::dismissPendingDownload) { Text("Cancel") } }
+                        )
+                    }
+
+                    if (showVoiceFallbackDialog) {
+                        var query by remember { mutableStateOf("") }
+                        AlertDialog(
+                            onDismissRequest = { showVoiceFallbackDialog = false },
+                            title = { Text("Voice Command / Search") },
+                            text = {
+                                Column {
+                                    Text("No system speech recognizer is installed. Enter a search or command (e.g. 'New tab', 'Read page', 'Open bookmarks'):")
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedTextField(
+                                        value = query,
+                                        onValueChange = { query = it },
+                                        label = { Text("Command or search query") },
+                                        singleLine = true,
+                                        colors = novaOutlinedTextFieldColors(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    showVoiceFallbackDialog = false
+                                    if (query.isNotBlank()) viewModel.executeVoiceInput(query)
+                                }) { Text("Run") }
+                            },
+                            dismissButton = { TextButton(onClick = { showVoiceFallbackDialog = false }) { Text("Cancel") } }
+                        )
+                    }
+
+                    // Fullscreen Video CustomView Host with gesture controls & orientation toggles
+                    uiState.fullscreenCustomView?.let { fsView ->
+                        com.example.media.NovaFullscreenHost(
+                            customView = fsView,
+                            title = activeTab.title,
+                            host = com.example.browser.BrowserUrlUtils.extractDisplayHost(activeTab.url),
+                            onExitFullscreen = viewModel::exitFullscreenVideo
+                        )
+                    }
+
+                    // Website Permission Prompt Dialog
+                    uiState.pendingPermissionPrompt?.let { prompt ->
+                        WebsitePermissionPromptDialog(
+                            prompt = prompt,
+                            onAllow = { remember -> prompt.onAllow(remember) },
+                            onBlock = { remember -> prompt.onBlock(remember) },
+                            onDismiss = prompt.onDismiss
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WebsitePermissionPromptDialog(
+    prompt: com.example.security.PermissionPromptRequest,
+    onAllow: (remember: Boolean) -> Unit,
+    onBlock: (remember: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var rememberDecision by remember { mutableStateOf(false) }
+    val glass = LocalNovaGlass.current
+    val permissionTitle = when (prompt.type) {
+        com.example.data.db.SitePermissionType.CAMERA -> "Camera Access"
+        com.example.data.db.SitePermissionType.MICROPHONE -> "Microphone Access"
+        com.example.data.db.SitePermissionType.LOCATION -> "Location Access"
+        com.example.data.db.SitePermissionType.NOTIFICATIONS -> "Notifications"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = glass.solidDialogBg,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = { Text("$permissionTitle Requested") },
+        text = {
+            Column {
+                Text(
+                    text = "Website \"${prompt.domain}\" is requesting access to your ${permissionTitle.lowercase()}${if (prompt.isIncognito) " (Incognito session)" else ""}.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.Checkbox(
+                        checked = rememberDecision,
+                        onCheckedChange = { rememberDecision = it }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (prompt.isIncognito) "Remember for this private session" else "Remember this decision",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = { onBlock(rememberDecision) }) {
+                    Text("Block", color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                TextButton(onClick = { onAllow(rememberDecision) }) {
+                    Text("Allow", color = glass.accent)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Not Now")
+            }
+        }
+    )
+}

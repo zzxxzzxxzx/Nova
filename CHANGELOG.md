@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to **NOVA Browser** are documented in this file.
+
+## v2.3.5 (Build 10)
+- **Intelligent IDN & Punycode Security Engine**: Replaced blanket `xn--` threat blocking with `IdnSecurityEngine`, implementing safe IDNA decoding, Unicode NFC/NFKC normalization, script boundary analysis, and lookalike homoglyph skeleton matching against high-value brands (`google`, `apple`, `paypal`, `microsoft`, etc.). Legitimate single-script and permitted multi-script internationalized domains (such as Thai `เย็ดหีจ้า5.com` / `xn--5-7wf9a3c4b3bt8f0cya.com`, German `münchen.de`, Cyrillic `президент.рф`, Japanese `日本語.jp`) load seamlessly without spurious false-positive warnings.
+- **Main-Frame vs Subresource Security Isolation**: Isolated subresource evaluation (`shouldInterceptRequest`) from main navigation. Malicious or deceptive external subresources (images, scripts, CSS, fonts) are blocked silently at the network layer and recorded without disrupting parent page rendering or displaying full-page warning interstitials.
+- **Four-Tier Risk Classification & Transparent Warning UI**: Introduced `TRUSTED`, `UNUSUAL`, `SUSPICIOUS`, and `DANGEROUS` risk classification. Main-frame homograph alerts (`SUSPICIOUS`) display a transparent interstitial with decoded Unicode and Punycode domain breakdown alongside user review and one-time proceed options, while confirmed threats (`DANGEROUS`) and SSL errors enforce strict unbypassable blocking.
+- **Privacy Dashboard & Security History**: Added active IDN engine status badges, dual-name transparency in Site Security dialogs, separated counters for blocked threats (navigations) vs blocked subresources, and an interactive Recent Security Interceptions log in the Security Dashboard.
+
+## v2.3.4 (Build 9)
+- **SitePermissionManager Security Hardening**: Enforced explicit WebView resource allowlisting (`VIDEO_CAPTURE` -> Camera, `AUDIO_CAPTURE` -> Microphone), rejected unknown/unsupported resources (MIDI, Protected Media ID, etc.) by default, evaluated mixed Camera + Microphone and mixed supported/unsupported requests independently per resource, wired genuine `ActivityResultContracts.RequestPermission` OS checks instead of auto-returning true, enforced strict origin/loopback parsing (blocking `http://localhost.*` spoofs), isolated Normal vs Private session permissions with cleanup on session/tab exit, and wired `onPermissionRequestCanceled` to dismiss stale prompts safely.
+- **QR Scanner Lifecycle Safety**: Cleared unmounted `PreviewView` references before retry/re-entry, guaranteed `CameraX` unbind and `BarcodeScanner` close on async init failures and in-flight frame drain, and gated frame processing strictly on active `ON_RESUME` lifecycle state.
+- **Navigation & Back Reliability**: Added Back navigation dismissal for Home Favorites edit mode, cleared transient Settings search state when exiting Settings, and removed duplicate `BackHandler` overlap in `WallpaperStudioScreen`.
+- **Database Migration & Network Hardening**: Added idempotent `PRAGMA table_info` column guards and diagnostics logging to `NovaDatabase` migrations without destructive downgrade fallbacks, declared `ACCESS_COARSE_LOCATION` for geolocation prompts, and replaced broad `usesCleartextTraffic="true"` with an explicit `network_security_config.xml` restricting internal API/search/diagnostics endpoints to HTTPS and disabling cleartext redirects.
+
+## v2.3.3 (Build 8)
+- **QR Code Scanner Crash Fix**: Fixed `NullPointerException` in `BarcodeScanning.getClient()` under R8 shrinking by adding explicit `ComponentRegistrar` constructor keep rules and ML Kit vision/barcode keep rules in `proguard-rules.pro`. Rewrote `QrScannerScreen` for safe on-demand ML Kit initialization, proper `CameraX` `ImageAnalysis`/`ImageProxy` lifecycle cleanup, runtime camera permission recovery (including Open App Settings on permanent denial), and friendly non-crashing error fallback UI.
+- **Global Navigation Backstack**: Introduced `NavigationHistoryManager` so system back gestures and toolbar back arrows consistently unwind exact navigation history across Browser, Tab Overview, Settings, nested Settings subpages, Security Dashboard, Downloads, Bookmarks, History, QR Scanner, Reading List, Notes & Clips, Diagnostics, and Wallpaper Studio, dismissing overlays first and exiting cleanly at root.
+- **Settings UI/UX Redesign**: Organized Settings into 10 clear categories (`General`, `Appearance & Personalization`, `Homepage & Search`, `Privacy & Security`, `Ad Blocker & Tracking`, `Downloads`, `Site Permissions`, `Performance`, `Advanced Settings`, `About NOVA`) with grouped section cards, live category summaries, animated category transitions, and search-result highlighting.
+- **Tab, Permission & Reader Enhancements**: Added "Close All Other Tabs" action within isolated Normal/Private sessions, filter chips for all 4 permission types (`Camera`, `Microphone`, `Location`, `Notifications`) in Security Dashboard and Site Permissions Settings, plus Reader Mode typography/theme options (`Serif`/`Sans`, `Theme`/`Sepia`/`Night`) and direct Copy/Share link actions.
+
+## v2.3.2 (Build 7)
+- **Critical Startup Crash Recovery**: Fixed a Room schema validation `IllegalStateException` in `NovaDatabase` where `MIGRATION_2_3` created `index_site_permissions_domain` without a matching `@Entity(indices = ...)` declaration on `SitePermissionEntity`. Added `Index("domain")` to `SitePermissionEntity` and upgraded `NovaDatabase` to v4 with `MIGRATION_3_4` to preserve all existing user data across fresh installs and upgrades from v1/v2/v3.
+- **Startup Hardening**: Added DataStore `ReplaceFileCorruptionHandler` + `IOException` recovery in `SettingsRepository`, resilient initial settings loading in `NovaBrowserViewModel`, and null-safe display mode / notification launcher guards in `DisplayPerformanceManager` and `MainActivity`.
+
+## v2.3.1 (Build 6)
+- **APK Export & Changelog Consolidation**: Updated root `NOVA-Browser-latest.apk` export target, bumped build version to `2.3.1` (Build 6), and consolidated release notes into root `CHANGELOG.md`.
+
+## v2.3.0 (Build 5)
+- **Advanced Privacy & AdBlock**: Upgraded `AdBlockerEngine` with eTLD+1 first/third-party classification, essential domain allowlist, expanded filter signatures, and `PrivacyUrlCleaner` tracking query parameter stripping.
+- **Advanced Media Experience**: Added `NovaFullscreenHost` with gesture brightness/volume controls and orientation lock, plus `NovaMediaLifecycleManager` background playback synchronization.
+- **Website Permissions & Adaptive Memory**: Added `SitePermissionManager` with Room persistence (`NovaDatabase` v3), Security Dashboard permission controls, and `AdaptiveMemoryManager` dynamic tab suspension.
+
+## v2.2.2 (Build 4)
+- **APK Compression & Size Optimization**: Reduced final APK package size to under 30MB using targeted 64-bit ABI filtering (`arm64-v8a` and `x86_64`) and safe R8 dead-code shrinking (`-dontobfuscate -dontoptimize`) to strip thousands of unused vector icons from `material-icons-extended` while preserving all runtime reflection, Room entities, and WebView JavaScript bridges intact.
+
+## v2.2.1 (Build 3)
+- **Strict Normal & Private Tab Session Isolation**: Separated Normal and Private browsing into completely independent session states (`TabSessionCoordinator` & `WebViewPoolManager`) with isolated tab lists, active tab pointers, undo-close stacks, topic grouping, WebView pools, and session persistence.
+- **Tab Closing & Overview Bug Fix**: Eliminated unexpected switching into Private tabs when closing Normal tabs, decoupled `TabOverviewScreen` segment state from active tab closures, and enforced clean Private session tear-down and auto-relock when closing final Private tabs.
+
+## v2.2.0 (Build 2)
+- **Download Engine & File Type Resolution**: Prevented APK and Android package downloads from being saved with spurious `.bin` extensions; added priority resolution across `Content-Disposition` (including RFC 5987 `filename*=`), URL paths/queries, HTTP MIME types, and magic-byte / ZIP container inspection across Applications (`.apk`, `.xapk`, `.apks`, `.aab`), Documents, Archives, Images, Audio, Video, and Web files.
+- **Smart Web Media Playback Controls**: Suppressed unwanted floating media pills and background services on static pages or inert muted ambient `<video>` loops; enforced lifecycle resets on navigation/home/suspend/close and added manual dismissal (`X`) on the floating media pill.
+- **Custom Wallpaper Image Import Fix**: Replaced unreliable multi-pass content URI reading with single-pass cached stream copying, software-backed `ImageDecoder` decoding (API 28+), and `BitmapFactory` + `ExifInterface` fallback for Photo Picker and SAF URIs.
+- **Expanded Wallpaper Studio**: Expanded the built-in catalog to **18 curated categories** and **57 wallpaper designs** across light and dark adaptive palettes.
+- **Toolbar & UI Cleanup**: Enlarged browser toolbar touch targets and tab badge sizing with responsive width adaptation, and removed redundant menu entries across Home, Browser overflow, Tab Overview, and Settings.
+- **Version Management**: Unified versioning across `BuildConfig`, About settings, Settings search index, and NOVA Diagnostics.

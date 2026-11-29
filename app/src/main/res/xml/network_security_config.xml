@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        App-controlled internal endpoints (Safe Browsing threat intelligence, search suggestions,
+        diagnostics probe, and built-in search/quick-link domains) strictly require HTTPS and
+        system-trusted root CAs. Cleartext traffic is explicitly prohibited on these domains.
+    -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">urlhaus-api.abuse.ch</domain>
+        <domain includeSubdomains="true">suggestqueries.google.com</domain>
+        <domain includeSubdomains="true">connectivitycheck.gstatic.com</domain>
+        <domain includeSubdomains="true">translate.google.com</domain>
+        <domain includeSubdomains="true">google.com</domain>
+        <domain includeSubdomains="true">duckduckgo.com</domain>
+        <domain includeSubdomains="true">bing.com</domain>
+        <domain includeSubdomains="true">search.brave.com</domain>
+        <domain includeSubdomains="true">startpage.com</domain>
+        <domain includeSubdomains="true">wikipedia.org</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">news.ycombinator.com</domain>
+        <domain includeSubdomains="true">developer.mozilla.org</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+
+    <!--
+        General web browsing & user-approved file downloads: WebView HTTP connections are gated
+        by NOVA's HTTPS-Only Warning interstitial (unless explicitly confirmed once by the user)
+        and downloads flag HTTP URLs via SafeBrowsingChecker. System root CAs only.
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
