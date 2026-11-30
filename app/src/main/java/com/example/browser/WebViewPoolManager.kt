@@ -110,6 +110,16 @@ interface WebViewEventCallbacks {
     ) {
         onSelectedTextAction(tabId, action, selectedText)
     }
+    fun onQuickTranslateRequested(
+        tabId: String,
+        selectedText: String,
+        isSensitiveField: Boolean,
+        pageLang: String
+    ) {
+        if (!isSensitiveField && selectedText.isNotBlank()) {
+            onSelectedTextAction(tabId, TextSelectionAction.TRANSLATE, selectedText)
+        }
+    }
     fun onSnippetAndMetricsExtracted(tabId: String, snippet: String, domNodes: Int, heapMb: Double)
     fun onPermissionRequested(tabId: String, request: PermissionRequest)
     fun onPermissionRequestCanceled(tabId: String, request: PermissionRequest) {}
@@ -193,6 +203,13 @@ class NovaWebView(
                                     onSelectionMenuAction(matched, selected, contextSnippet)
                                 }
                             }
+                        } else if (matched == TextSelectionAction.TRANSLATE) {
+                            evaluateJavascript(QuickTranslationEngine.JS_EXTRACT_SAFE_SELECTION) { raw ->
+                                val payload = QuickTranslationEngine.parseSelectionPayload(raw)
+                                if (payload.isSensitiveField || payload.text.isNotBlank()) {
+                                    onSelectionMenuAction(matched, payload.text, raw.orEmpty())
+                                }
+                            }
                         } else {
                             evaluateJavascript("(function(){ return window.getSelection ? window.getSelection().toString() : ''; })();") { raw ->
                                 val selected = PageIntelligenceExtractor.unescapeEvalResult(raw).trim()
@@ -252,6 +269,7 @@ class WebViewPoolManager(
     private val crashCountByTab = ConcurrentHashMap<String, Int>()
     private val pausedTabIds = ConcurrentHashMap.newKeySet<String>()
     private val allowedHttpOnce = ConcurrentHashMap.newKeySet<String>()
+    private val compatByTab = ConcurrentHashMap<String, ResolvedSiteCompatibility>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun isMultiProfileIsolationSupported(): Boolean =
@@ -357,7 +375,12 @@ class WebViewPoolManager(
                 if (hostContext != null) {
                     existing.attachActivityContext(hostContext)
                 }
-                runCatching { applyDesktopMode(existing, isDesktopMode) }
+                val existingCompat = compatByTab[tabId]
+                if (existingCompat != null) {
+                    runCatching { applyCompatibilityConfig(tabId, existing, existingCompat) }
+                } else {
+                    runCatching { applyDesktopMode(existing, isDesktopMode) }
+                }
                 return existing
             } else {
                 targetPool.remove(tabId)
@@ -369,7 +392,17 @@ class WebViewPoolManager(
         return try {
             val wrappedContext = MutableContextWrapper(hostContext ?: appContext)
             val webView = NovaWebView(wrappedContext, appContext) { action, selectedText, contextSnippet ->
-                callbacks.onSelectedTextWithContext(tabId, action, selectedText, contextSnippet)
+                if (action == TextSelectionAction.TRANSLATE) {
+                    val payload = QuickTranslationEngine.parseSelectionPayload(contextSnippet)
+                    callbacks.onQuickTranslateRequested(
+                        tabId = tabId,
+                        selectedText = payload.text.ifBlank { selectedText },
+                        isSensitiveField = payload.isSensitiveField,
+                        pageLang = payload.pageLang
+                    )
+                } else {
+                    callbacks.onSelectedTextWithContext(tabId, action, selectedText, contextSnippet)
+                }
             }.apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -658,7 +691,12 @@ class WebViewPoolManager(
             setGeolocationDatabasePath(appContext.filesDir.path)
         }
 
-        applyDesktopMode(webView, isDesktopMode)
+        val existingCompat = compatByTab[tabId]
+        if (existingCompat != null) {
+            applyCompatibilityConfig(tabId, webView, existingCompat)
+        } else {
+            applyDesktopMode(webView, isDesktopMode)
+        }
         applySettingsToWebView(webView, currentSettings, isIncognito)
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_CLIENT_BASIC_USAGE)) {
@@ -986,6 +1024,7 @@ class WebViewPoolManager(
                     detectMediaPlayback(view, tabId, title, finalUrl)
                     extractTlsInfo(view, tabId)
                     extractQuickSnippetAndMetrics(view, tabId)
+                    applyTargetedCompatShimIfPresent(view, tabId, finalUrl)
                 }
             }
 
@@ -1191,6 +1230,40 @@ class WebViewPoolManager(
             useWideViewPort = isDesktop
             loadWithOverviewMode = isDesktop
         }
+    }
+
+    fun applyCompatibilityConfig(
+        tabId: String,
+        webView: WebView,
+        compatibility: ResolvedSiteCompatibility
+    ) {
+        if ((webView as? NovaWebView)?.isTerminatedOrDestroyed == true) return
+        compatByTab[tabId] = compatibility
+        webView.settings.apply {
+            userAgentString = compatibility.resolveUserAgent(
+                defaultUserAgent = defaultUserAgent,
+                desktopUserAgent = DESKTOP_USER_AGENT,
+                legacyAndroidUserAgent = WebCompatibilityResolver.LEGACY_ANDROID_USER_AGENT
+            )
+            useWideViewPort = compatibility.useWideViewPort
+            loadWithOverviewMode = compatibility.loadWithOverviewMode
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+        }
+    }
+
+    private fun applyTargetedCompatShimIfPresent(webView: WebView, tabId: String, pageUrl: String) {
+        val compat = compatByTab[tabId] ?: return
+        val currentDomain = SmartDesktopResolver.normalizeDomain(pageUrl)
+        if (compat.domain.isNotBlank() && currentDomain.isNotBlank() && compat.domain != currentDomain) {
+            return
+        }
+        val script = WebCompatibilityResolver.buildTargetedCompatibilityScript(
+            forceZoom = compat.forceZoom,
+            applyViewportShim = compat.applyViewportShim
+        ) ?: return
+        runCatching { webView.evaluateJavascript(script, null) }
     }
 
     fun detachFromParent(webView: WebView) {
@@ -1593,6 +1666,7 @@ class WebViewPoolManager(
     fun suspendTab(tabId: String, isIncognito: Boolean) {
         activeUrlByTab.remove(tabId)
         pausedTabIds.remove(tabId)
+        compatByTab.remove(tabId)
         poolFor(isIncognito).remove(tabId)?.let { webView ->
             webView.isTerminatedOrDestroyed = true
             detachFromParent(webView)
@@ -1626,6 +1700,7 @@ class WebViewPoolManager(
             activeUrlByTab.remove(tabId)
             crashCountByTab.remove(tabId)
             pausedTabIds.remove(tabId)
+            compatByTab.remove(tabId)
         }
         poolFor(isIncognito).remove(tabId)?.let { webView ->
             webView.isTerminatedOrDestroyed = true
@@ -1652,6 +1727,7 @@ class WebViewPoolManager(
             tabProfileMap.remove(id)
             activeUrlByTab.remove(id)
             pausedTabIds.remove(id)
+            compatByTab.remove(id)
             normalPool.remove(id)?.let { wv ->
                 wv.isTerminatedOrDestroyed = true
                 detachFromParent(wv)
@@ -1730,6 +1806,7 @@ class WebViewPoolManager(
         activeUrlByTab.clear()
         crashCountByTab.clear()
         pausedTabIds.clear()
+        compatByTab.clear()
     }
 
     private fun resolveWebViewProfileName(profileId: String): String {

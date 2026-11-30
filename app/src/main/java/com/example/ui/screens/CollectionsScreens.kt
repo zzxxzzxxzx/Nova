@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +43,14 @@ import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.ViewList
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Sort
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -50,12 +62,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -310,6 +326,7 @@ fun HistoryScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadEntity>,
@@ -488,7 +505,7 @@ fun DownloadsScreen(
                                     val isSelected = count == maxConcurrentDownloads
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = if (isSelected) glass.accent else glass.surfaceCard,
+                                        color = if (isSelected) glass.accent else glass.glassSurfaceElevated,
                                         modifier = Modifier
                                             .clickable { onChangeConcurrency(count) }
                                             .padding(2.dp)
@@ -635,7 +652,7 @@ fun DownloadsScreen(
                                             color = when (prio) {
                                                 com.example.data.db.DownloadPriority.HIGH -> glass.warningContainer
                                                 com.example.data.db.DownloadPriority.NORMAL -> glass.accentSoft
-                                                com.example.data.db.DownloadPriority.LOW -> glass.surfaceCard
+                                                com.example.data.db.DownloadPriority.LOW -> glass.glassSurfaceElevated
                                             },
                                             modifier = Modifier.clickable {
                                                 currentSelectedPriority = prio
@@ -775,9 +792,10 @@ fun DownloadsScreen(
                     listOf(
                         DownloadCategory.ALL,
                         DownloadCategory.IMAGES,
-                        DownloadCategory.VIDEOS,
-                        DownloadCategory.AUDIO,
+                        DownloadCategory.MEDIA,
                         DownloadCategory.DOCUMENTS,
+                        DownloadCategory.ARCHIVES,
+                        DownloadCategory.APPLICATIONS,
                         DownloadCategory.OTHER
                     ).forEach { cat ->
                         FilterChip(
@@ -923,7 +941,7 @@ private fun MediaGridCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(110.dp)
-                    .background(glass.surfaceCard),
+                    .background(glass.glassSurface),
                 contentAlignment = Alignment.Center
             ) {
                 if (thumbnail != null) {
@@ -935,10 +953,10 @@ private fun MediaGridCard(
                     )
                 } else {
                     Icon(
-                        when (item.category) {
-                            DownloadCategory.IMAGES -> Icons.Outlined.Image
-                            DownloadCategory.VIDEOS -> androidx.compose.material.icons.Icons.Outlined.Movie
-                            DownloadCategory.AUDIO -> androidx.compose.material.icons.Icons.Outlined.Audiotrack
+                        when {
+                            item.category == DownloadCategory.IMAGES || item.mimeType.startsWith("image/") -> Icons.Outlined.Image
+                            item.mimeType.startsWith("video/") -> androidx.compose.material.icons.Icons.Outlined.Movie
+                            item.mimeType.startsWith("audio/") -> androidx.compose.material.icons.Icons.Outlined.Audiotrack
                             else -> Icons.Outlined.Download
                         },
                         contentDescription = null,
@@ -1027,7 +1045,7 @@ private fun MediaListRow(
                 modifier = Modifier
                     .size(54.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(glass.surfaceCard),
+                    .background(glass.glassSurface),
                 contentAlignment = Alignment.Center
             ) {
                 if (thumbnail != null) {
@@ -1039,10 +1057,10 @@ private fun MediaListRow(
                     )
                 } else {
                     Icon(
-                        when (item.category) {
-                            DownloadCategory.IMAGES -> Icons.Outlined.Image
-                            DownloadCategory.VIDEOS -> androidx.compose.material.icons.Icons.Outlined.Movie
-                            DownloadCategory.AUDIO -> androidx.compose.material.icons.Icons.Outlined.Audiotrack
+                        when {
+                            item.category == DownloadCategory.IMAGES || item.mimeType.startsWith("image/") -> Icons.Outlined.Image
+                            item.mimeType.startsWith("video/") -> androidx.compose.material.icons.Icons.Outlined.Movie
+                            item.mimeType.startsWith("audio/") -> androidx.compose.material.icons.Icons.Outlined.Audiotrack
                             else -> Icons.Outlined.Download
                         },
                         contentDescription = null,

@@ -86,7 +86,7 @@ fun MediaMiniPlayer(
                     .padding(horizontal = 12.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .testTag("browser_mini_player"),
-                color = glass.surfaceCard,
+                color = glass.glassSurface,
                 tonalElevation = 6.dp,
                 shadowElevation = 8.dp
             ) {

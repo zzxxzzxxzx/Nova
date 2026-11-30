@@ -20,5 +20,5 @@
     <string name="qr_scanner">Scan QR Code</string>
     <string name="voice_search">Voice Search</string>
     <string name="privacy_policy_text">NOVA Browser processes browsing history, bookmarks, notes, and download records locally on your device. Private Incognito tabs use isolated WebView storage that is wiped immediately when closed and can be protected by biometric/device credential lock.</string>
-    <string name="open_source_licenses_text">NOVA Browser is built with Android Jetpack Compose, Material 3, AndroidX WebKit, Room, DataStore, OkHttp, Coil, CameraX, ML Kit Barcode Scanning, and AndroidX Biometric.</string>
+    <string name="open_source_licenses_text">NOVA Browser is built with Android Jetpack Compose, Material 3, AndroidX WebKit, Room, DataStore, OkHttp, Coil, CameraX, ML Kit Barcode Scanning, ZXing Core, and AndroidX Biometric.</string>
 </resources>

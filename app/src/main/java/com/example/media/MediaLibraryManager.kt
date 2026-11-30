@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.provider.MediaStore
 import android.util.LruCache
 import com.example.data.db.BrowserDataRepository
 import com.example.data.db.DownloadCategory
@@ -47,7 +46,6 @@ class MediaLibraryManager(
     suspend fun loadMediaItems(downloads: List<DownloadEntity>): List<MediaItem> = withContext(Dispatchers.IO) {
         val completed = downloads.filter { it.status == "COMPLETED" && it.filePath.isNotBlank() }
         completed.map { entity ->
-            val ext = DownloadFileResolver.extractExtension(entity.fileName)
             val cat = runCatching { DownloadCategory.valueOf(entity.category) }.getOrDefault(
                 DownloadFileResolver.categorizeFile(entity.fileName, entity.mimeType)
             )
@@ -58,7 +56,10 @@ class MediaLibraryManager(
             var height = 0
             var durationMs = 0L
 
-            if (cat == DownloadCategory.IMAGES && !entity.filePath.startsWith("content://")) {
+            val isImage = cat == DownloadCategory.IMAGES || entity.mimeType.startsWith("image/")
+            val isVideoOrAudio = cat == DownloadCategory.MEDIA || entity.mimeType.startsWith("video/") || entity.mimeType.startsWith("audio/")
+
+            if (isImage && !entity.filePath.startsWith("content://")) {
                 val f = File(entity.filePath)
                 if (f.exists()) {
                     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -66,7 +67,7 @@ class MediaLibraryManager(
                     width = opts.outWidth.coerceAtLeast(0)
                     height = opts.outHeight.coerceAtLeast(0)
                 }
-            } else if ((cat == DownloadCategory.VIDEOS || cat == DownloadCategory.AUDIO)) {
+            } else if (isVideoOrAudio) {
                 val retriever = MediaMetadataRetriever()
                 try {
                     if (entity.filePath.startsWith("content://")) {
@@ -77,7 +78,7 @@ class MediaLibraryManager(
                     }
                     val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     durationMs = durStr?.toLongOrNull() ?: 0L
-                    if (cat == DownloadCategory.VIDEOS) {
+                    if (entity.mimeType.startsWith("video/")) {
                         width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
                         height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
                     }
@@ -110,8 +111,12 @@ class MediaLibraryManager(
         val cached = thumbnailCache.get(item.filePath)
         if (cached != null) return@withContext cached
 
-        val bitmap: Bitmap? = when (item.category) {
-            DownloadCategory.IMAGES -> {
+        val isImage = item.category == DownloadCategory.IMAGES || item.mimeType.startsWith("image/")
+        val isVideo = item.mimeType.startsWith("video/")
+        val isAudio = item.mimeType.startsWith("audio/")
+
+        val bitmap: Bitmap? = when {
+            isImage -> {
                 if (!item.filePath.startsWith("content://")) {
                     val f = File(item.filePath)
                     if (f.exists()) {
@@ -127,7 +132,7 @@ class MediaLibraryManager(
                     }.getOrNull()
                 }
             }
-            DownloadCategory.VIDEOS -> {
+            isVideo -> {
                 val retriever = MediaMetadataRetriever()
                 try {
                     if (item.filePath.startsWith("content://")) {
@@ -142,7 +147,7 @@ class MediaLibraryManager(
                     runCatching { retriever.release() }
                 }
             }
-            DownloadCategory.AUDIO -> {
+            isAudio -> {
                 val retriever = MediaMetadataRetriever()
                 try {
                     if (item.filePath.startsWith("content://")) {
@@ -209,10 +214,7 @@ class MediaLibraryManager(
                 val file = File(item.filePath)
                 if (file.exists()) file.delete()
             }
-            val entity = repository.getDownloadById(item.id)
-            if (entity != null) {
-                repository.deleteDownload(entity)
-            }
+            repository.deleteDownload(item.id)
         }
     }
 

@@ -21,7 +21,10 @@ data class BrowserProfileEntity(
 data class SiteDesktopPreferenceEntity(
     @PrimaryKey val domain: String,
     val desktopEnabled: Boolean,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "'DEFAULT'") val compatProfile: String = "DEFAULT",
+    @ColumnInfo(defaultValue = "0") val forceZoom: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val applyViewportShim: Boolean = false
 )
 
 @Entity(

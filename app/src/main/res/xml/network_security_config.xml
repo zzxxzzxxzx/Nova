@@ -10,6 +10,7 @@
         <domain includeSubdomains="true">suggestqueries.google.com</domain>
         <domain includeSubdomains="true">connectivitycheck.gstatic.com</domain>
         <domain includeSubdomains="true">translate.google.com</domain>
+        <domain includeSubdomains="true">translate.googleapis.com</domain>
         <domain includeSubdomains="true">google.com</domain>
         <domain includeSubdomains="true">duckduckgo.com</domain>
         <domain includeSubdomains="true">bing.com</domain>

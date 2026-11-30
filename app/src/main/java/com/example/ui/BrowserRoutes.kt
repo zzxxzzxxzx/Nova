@@ -6,6 +6,8 @@ import com.example.browser.FullPageCaptureResult
 import com.example.browser.OmniboxSuggestion
 import com.example.browser.PageIntelligenceResult
 import com.example.browser.PendingHighlightSelection
+import com.example.browser.QuickTranslationState
+import com.example.browser.SmartLinkPreviewState
 import com.example.browser.TabSession
 
 enum class NovaScreen {
@@ -111,6 +113,12 @@ data class BrowserUiState(
     val screenshotCaptureProgress: FullPageCaptureProgress? = null,
     val screenshotPreview: FullPageCaptureResult? = null,
     val isClipboardSheetVisible: Boolean = false,
+    val isImageSearchDialogVisible: Boolean = false,
+    val imageSearchInitialUrl: String? = null,
+    val linkPreviewState: SmartLinkPreviewState? = null,
+    val quickTranslationState: QuickTranslationState? = null,
+    val qrShareUrl: String? = null,
+    val qrShareTitle: String? = null,
     val isIntelligenceSheetVisible: Boolean = false,
     val isLoadingIntelligence: Boolean = false,
     val pageIntelligence: PageIntelligenceResult = PageIntelligenceResult(),

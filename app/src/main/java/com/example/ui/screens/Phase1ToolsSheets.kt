@@ -69,9 +69,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.Tune
 import com.example.browser.BrowserUrlUtils
 import com.example.browser.SmartDesktopResolver
 import com.example.browser.TabSession
+import com.example.browser.WebCompatibilityProfile
 import com.example.data.db.BrowserProfileEntity
 import com.example.data.db.SiteDesktopPreferenceEntity
 import com.example.data.settings.SearchShortcut
@@ -767,29 +770,69 @@ fun SearchShortcutsDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SiteDesktopRulesDialog(
     rules: List<SiteDesktopPreferenceEntity>,
     currentUrl: String,
-    onSetRule: (urlOrDomain: String, enabled: Boolean?) -> Unit,
+    onSetRule: (urlOrDomain: String, enabled: Boolean?) -> Unit = { _, _ -> },
+    onSaveCompatibilityRule: (
+        urlOrDomain: String,
+        profile: WebCompatibilityProfile,
+        forceZoom: Boolean,
+        applyViewportShim: Boolean
+    ) -> Unit = { domain, profile, _, _ ->
+        onSetRule(domain, profile == WebCompatibilityProfile.DESKTOP)
+    },
+    onResetRule: (urlOrDomain: String) -> Unit = { domain -> onSetRule(domain, null) },
     onDismiss: () -> Unit
 ) {
     val glass = LocalNovaGlass.current
     val initialDomain = remember(currentUrl) { SmartDesktopResolver.normalizeDomain(currentUrl) }
     var domainInput by remember(initialDomain) { mutableStateOf(initialDomain) }
-    var desktopChoice by remember { mutableStateOf(true) }
+    val matchingRule = remember(rules, domainInput) {
+        val norm = SmartDesktopResolver.normalizeDomain(domainInput)
+        rules.firstOrNull { it.domain == norm }
+    }
+    var selectedProfile by remember(matchingRule?.domain, matchingRule?.compatProfile, matchingRule?.desktopEnabled) {
+        mutableStateOf(
+            if (matchingRule != null) {
+                WebCompatibilityProfile.fromStored(matchingRule.compatProfile, matchingRule.desktopEnabled)
+            } else {
+                WebCompatibilityProfile.DESKTOP
+            }
+        )
+    }
+    var forceZoom by remember(matchingRule?.domain, matchingRule?.forceZoom) {
+        mutableStateOf(matchingRule?.forceZoom ?: false)
+    }
+    var applyViewportShim by remember(matchingRule?.domain, matchingRule?.applyViewportShim) {
+        mutableStateOf(matchingRule?.applyViewportShim ?: false)
+    }
+
+    val selectableProfiles = remember {
+        listOf(
+            WebCompatibilityProfile.MOBILE,
+            WebCompatibilityProfile.DESKTOP,
+            WebCompatibilityProfile.ANDROID_LEGACY_COMPAT,
+            WebCompatibilityProfile.MOBILE_WIDE_VIEWPORT
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = glass.solidDialogBg,
-        title = { Text("Per-Site Desktop Rules") },
+        icon = { Icon(Icons.Outlined.Tune, contentDescription = null, tint = glass.accent) },
+        title = { Text("Website Compatibility Mode") },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Override the global or profile default for specific domains. Manual tab toggles still take top priority for the active tab.",
+                    text = "Configure per-site layout, supported User-Agent profile, and targeted rendering fixes. Changes reload the matching active tab without affecting other sites.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -800,58 +843,169 @@ fun SiteDesktopRulesDialog(
                     label = { Text("Domain (e.g. docs.github.com)") },
                     singleLine = true,
                     colors = novaOutlinedTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("site_compat_domain_input")
                 )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Compatibility Profile", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        selectableProfiles.forEach { profile ->
+                            FilterChip(
+                                selected = selectedProfile == profile,
+                                onClick = { selectedProfile = profile },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (profile == WebCompatibilityProfile.DESKTOP) {
+                                            Icons.Outlined.DesktopWindows
+                                        } else {
+                                            Icons.Outlined.PhoneAndroid
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text(profile.shortLabel) },
+                                modifier = Modifier.testTag("site_compat_profile_${profile.name.lowercase()}")
+                            )
+                        }
+                    }
+                    Text(
+                        text = selectedProfile.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = glass.glassSurface,
+                    border = BorderStroke(1.dp, glass.glassBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Force Pinch-Zoom", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "Unlock zoom on this site only when pages block scaling.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = forceZoom,
+                                onCheckedChange = { forceZoom = it },
+                                modifier = Modifier.testTag("site_compat_force_zoom_switch")
+                            )
+                        }
+                        HorizontalDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Viewport Reflow Fix", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "Apply targeted mobile viewport & width containment on this domain.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = applyViewportShim,
+                                onCheckedChange = { applyViewportShim = it },
+                                modifier = Modifier.testTag("site_compat_viewport_shim_switch")
+                            )
+                        }
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
-                        selected = desktopChoice,
-                        onClick = { desktopChoice = true },
-                        leadingIcon = { Icon(Icons.Outlined.DesktopWindows, null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Desktop") }
-                    )
-                    FilterChip(
-                        selected = !desktopChoice,
-                        onClick = { desktopChoice = false },
-                        leadingIcon = { Icon(Icons.Outlined.PhoneAndroid, null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Mobile") }
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    TextButton(
-                        enabled = SmartDesktopResolver.normalizeDomain(domainInput).isNotBlank(),
-                        onClick = {
-                            onSetRule(domainInput, desktopChoice)
-                            domainInput = ""
+                    val normalizedInput = SmartDesktopResolver.normalizeDomain(domainInput)
+                    if (matchingRule != null && normalizedInput.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { onResetRule(normalizedInput) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("site_compat_reset_button")
+                        ) {
+                            Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Reset Site")
                         }
-                    ) { Text("Save Rule") }
+                    }
+                    OutlinedButton(
+                        enabled = normalizedInput.isNotBlank(),
+                        onClick = {
+                            onSaveCompatibilityRule(
+                                normalizedInput,
+                                selectedProfile,
+                                forceZoom,
+                                applyViewportShim
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("site_compat_save_button")
+                    ) {
+                        Icon(Icons.Outlined.Check, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Apply & Reload")
+                    }
                 }
 
                 HorizontalDivider()
 
                 if (rules.isEmpty()) {
                     Text(
-                        text = "No per-site desktop overrides saved yet.",
+                        text = "No per-site compatibility rules saved yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
                 } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 240.dp),
+                    Text(
+                        text = "Saved Site Rules (${rules.size})",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(rules, key = { it.domain }) { rule ->
+                        rules.forEach { rule ->
+                            val ruleProfile = WebCompatibilityProfile.fromStored(rule.compatProfile, rule.desktopEnabled)
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = glass.glassSurface,
                                 border = BorderStroke(1.dp, glass.glassBorder),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        domainInput = rule.domain
+                                        selectedProfile = ruleProfile
+                                        forceZoom = rule.forceZoom
+                                        applyViewportShim = rule.applyViewportShim
+                                    }
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -860,7 +1014,11 @@ fun SiteDesktopRulesDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = if (rule.desktopEnabled) Icons.Outlined.DesktopWindows else Icons.Outlined.PhoneAndroid,
+                                        imageVector = if (ruleProfile == WebCompatibilityProfile.DESKTOP) {
+                                            Icons.Outlined.DesktopWindows
+                                        } else {
+                                            Icons.Outlined.PhoneAndroid
+                                        },
                                         contentDescription = null,
                                         tint = glass.accent,
                                         modifier = Modifier.size(18.dp)
@@ -875,18 +1033,22 @@ fun SiteDesktopRulesDialog(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = if (rule.desktopEnabled) "Always Desktop" else "Always Mobile",
+                                            text = buildString {
+                                                append(ruleProfile.label)
+                                                if (rule.forceZoom) append(" • Force Zoom")
+                                                if (rule.applyViewportShim) append(" • Viewport Fix")
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = glass.accent
                                         )
                                     }
-                                    TextButton(onClick = { onSetRule(rule.domain, !rule.desktopEnabled) }) {
-                                        Text(if (rule.desktopEnabled) "Mobile" else "Desktop")
-                                    }
-                                    IconButton(onClick = { onSetRule(rule.domain, null) }, modifier = Modifier.size(36.dp)) {
+                                    IconButton(
+                                        onClick = { onResetRule(rule.domain) },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
                                         Icon(
                                             Icons.Outlined.DeleteOutline,
-                                            contentDescription = "Remove ${rule.domain} rule",
+                                            contentDescription = "Reset ${rule.domain} to default",
                                             tint = glass.errorColor,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -903,3 +1065,4 @@ fun SiteDesktopRulesDialog(
         }
     )
 }
+

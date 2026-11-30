@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -17,6 +20,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +58,7 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
@@ -60,9 +66,11 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
@@ -71,6 +79,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WifiOff
@@ -79,6 +88,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,6 +108,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,6 +128,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -128,6 +140,8 @@ import com.example.browser.ScheduledRefreshPauseReason
 import com.example.browser.ScheduledRefreshTabState
 import com.example.browser.SmartDesktopResolver
 import com.example.browser.TabSession
+import com.example.browser.WebCompatibilityProfile
+import com.example.browser.WebCompatibilityResolver
 import com.example.browser.WebViewPoolManager
 import com.example.data.db.BrowserProfileEntity
 import com.example.data.db.SiteDesktopPreferenceEntity
@@ -209,14 +223,21 @@ fun BrowserWebViewScreen(
     onOpenScheduledRefresh: () -> Unit = {},
     onOpenPageComparison: () -> Unit = {},
     onOpenClipboardManager: () -> Unit = {},
-    onRecordCopiedText: (String) -> Unit = {}
+    onRecordCopiedText: (String) -> Unit = {},
+    onOpenImageSearch: (String?) -> Unit = {},
+    onPreviewLink: (url: String, imageUrl: String?) -> Unit = { _, _ -> },
+    onOpenQrShare: () -> Unit = {},
+    onOpenSiteCompatibility: () -> Unit = {},
+    onSaveSiteCompatibility: (domain: String, profile: WebCompatibilityProfile, forceZoom: Boolean, applyViewportShim: Boolean) -> Unit = { _, _, _, _ -> },
+    onResetSiteCompatibility: (domain: String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val glass = LocalNovaGlass.current
     val density = LocalDensity.current
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showSecurityInfoDialog by remember { mutableStateOf(false) }
-    var longPressedLinkUrl by remember { mutableStateOf<String?>(null) }
+    var longPressedImageUrl by remember { mutableStateOf<String?>(null) }
+    val currentOnPreviewLink by rememberUpdatedState(onPreviewLink)
 
     val shareCurrentUrl: () -> Unit = {
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -606,6 +627,12 @@ fun BrowserWebViewScreen(
                                         onClick = { showOverflowMenu = false; onOpenClipboardManager() },
                                         modifier = Modifier.testTag("menu_clipboard_manager")
                                     )
+                                    DropdownMenuItem(
+                                        text = { Text("Image & Reverse Search") },
+                                        leadingIcon = { Icon(Icons.Outlined.Image, null) },
+                                        onClick = { showOverflowMenu = false; onOpenImageSearch(null) },
+                                        modifier = Modifier.testTag("menu_image_search")
+                                    )
                                     if (ToolbarAction.DESKTOP_MODE !in visibleActions) {
                                         DropdownMenuItem(
                                             text = { Text(if (tab.isDesktopMode) "Mobile Site" else "Desktop Site") },
@@ -613,6 +640,12 @@ fun BrowserWebViewScreen(
                                             onClick = { showOverflowMenu = false; onToggleDesktopMode() }
                                         )
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Website Compatibility") },
+                                        leadingIcon = { Icon(Icons.Outlined.Tune, null) },
+                                        onClick = { showOverflowMenu = false; onOpenSiteCompatibility() },
+                                        modifier = Modifier.testTag("menu_site_compatibility")
+                                    )
                                     if (ToolbarAction.FIND_IN_PAGE !in visibleActions) {
                                         DropdownMenuItem(
                                             text = { Text("Find in Page") },
@@ -645,6 +678,12 @@ fun BrowserWebViewScreen(
                                             onClick = { showOverflowMenu = false; shareCurrentUrl() }
                                         )
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Share QR Code") },
+                                        leadingIcon = { Icon(Icons.Outlined.QrCode2, null) },
+                                        onClick = { showOverflowMenu = false; onOpenQrShare() },
+                                        modifier = Modifier.testTag("menu_share_qr_code")
+                                    )
                                     HorizontalDivider()
                                     if (ToolbarAction.NEW_TAB !in visibleActions || tab.isIncognito) {
                                         DropdownMenuItem(
@@ -917,6 +956,44 @@ fun BrowserWebViewScreen(
                                         ViewGroup.LayoutParams.MATCH_PARENT,
                                         ViewGroup.LayoutParams.MATCH_PARENT
                                     )
+                                    val configureLongPress: (WebView?) -> Unit = { webView ->
+                                        webView?.setOnLongClickListener { v ->
+                                            val wv = v as? WebView ?: return@setOnLongClickListener false
+                                            val result = wv.hitTestResult
+                                            when (result.type) {
+                                                WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                                                    val anchorUrl = result.extra
+                                                    if (!anchorUrl.isNullOrBlank()) {
+                                                        currentOnPreviewLink(anchorUrl, null)
+                                                        true
+                                                    } else false
+                                                }
+                                                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                                                    val imgExtra = result.extra
+                                                    val handler = Handler(Looper.getMainLooper()) { msg ->
+                                                        val href = msg.data?.getString("url").orEmpty()
+                                                        val src = msg.data?.getString("src").orEmpty().ifBlank { imgExtra.orEmpty() }
+                                                        if (href.isNotBlank()) {
+                                                            currentOnPreviewLink(href, src.ifBlank { null })
+                                                        } else if (src.isNotBlank()) {
+                                                            longPressedImageUrl = src
+                                                        }
+                                                        true
+                                                    }
+                                                    wv.requestFocusNodeHref(Message.obtain(handler))
+                                                    true
+                                                }
+                                                WebView.HitTestResult.IMAGE_TYPE -> {
+                                                    val extraUrl = result.extra
+                                                    if (!extraUrl.isNullOrBlank()) {
+                                                        longPressedImageUrl = extraUrl
+                                                        true
+                                                    } else false
+                                                }
+                                                else -> false
+                                            }
+                                        }
+                                    }
                                     val attached = webViewPool.attachWebViewToContainer(
                                         tabId = tab.id,
                                         isIncognito = tab.isIncognito,
@@ -926,20 +1003,12 @@ fun BrowserWebViewScreen(
                                         profileId = tab.profileId
                                     )
                                     if (attached) {
-                                        webViewPool.getExistingWebView(tab.id, tab.isIncognito)?.setOnLongClickListener { v ->
-                                            val result = (v as WebView).hitTestResult
-                                            if (result.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
-                                                result.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
-                                            ) {
-                                                longPressedLinkUrl = result.extra
-                                                true
-                                            } else false
-                                        }
+                                        configureLongPress(webViewPool.getExistingWebView(tab.id, tab.isIncognito))
                                     }
                                 }
                             },
                             update = { container ->
-                                webViewPool.attachWebViewToContainer(
+                                val attached = webViewPool.attachWebViewToContainer(
                                     tabId = tab.id,
                                     isIncognito = tab.isIncognito,
                                     isDesktopMode = tab.isDesktopMode,
@@ -947,6 +1016,44 @@ fun BrowserWebViewScreen(
                                     hostContext = container.context,
                                     profileId = tab.profileId
                                 )
+                                if (attached) {
+                                    webViewPool.getExistingWebView(tab.id, tab.isIncognito)?.setOnLongClickListener { v ->
+                                        val wv = v as? WebView ?: return@setOnLongClickListener false
+                                        val result = wv.hitTestResult
+                                        when (result.type) {
+                                            WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                                                val anchorUrl = result.extra
+                                                if (!anchorUrl.isNullOrBlank()) {
+                                                    currentOnPreviewLink(anchorUrl, null)
+                                                    true
+                                                } else false
+                                            }
+                                            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                                                val imgExtra = result.extra
+                                                val handler = Handler(Looper.getMainLooper()) { msg ->
+                                                    val href = msg.data?.getString("url").orEmpty()
+                                                    val src = msg.data?.getString("src").orEmpty().ifBlank { imgExtra.orEmpty() }
+                                                    if (href.isNotBlank()) {
+                                                        currentOnPreviewLink(href, src.ifBlank { null })
+                                                    } else if (src.isNotBlank()) {
+                                                        longPressedImageUrl = src
+                                                    }
+                                                    true
+                                                }
+                                                wv.requestFocusNodeHref(Message.obtain(handler))
+                                                true
+                                            }
+                                            WebView.HitTestResult.IMAGE_TYPE -> {
+                                                val extraUrl = result.extra
+                                                if (!extraUrl.isNullOrBlank()) {
+                                                    longPressedImageUrl = extraUrl
+                                                    true
+                                                } else false
+                                            }
+                                            else -> false
+                                        }
+                                    }
+                                }
                             },
                             onRelease = { container ->
                                 webViewPool.detachWebViewFromContainer(tab.id, tab.isIncognito, container)
@@ -1024,7 +1131,10 @@ fun BrowserWebViewScreen(
             onDismissRequest = { showSecurityInfoDialog = false },
             title = { Text(host.ifBlank { "Site Security" }) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         text = if (tab.isSecureHttps) "Connection is encrypted (HTTPS)" else "Connection is NOT encrypted (HTTP)",
                         color = if (tab.isSecureHttps) glass.successColor else glass.warningColor,
@@ -1081,28 +1191,115 @@ fun BrowserWebViewScreen(
                     }
                     if (normalizedDomain.isNotBlank()) {
                         HorizontalDivider()
-                        val modeSourceLabel = when {
-                            tab.desktopOverride != null -> "Tab Override (${if (tab.desktopOverride) "Desktop" else "Mobile"})"
-                            siteRule != null -> "Site Rule (${if (siteRule.desktopEnabled) "Always Desktop" else "Always Mobile"})"
-                            else -> "Profile Default (${if (tab.isDesktopMode) "Desktop" else "Mobile"})"
+                        val defaultDesktop = activeProfile?.desktopModeDefault ?: settings.desktopModeDefault
+                        val resolvedCompat = remember(tab.url, tab.desktopOverride, siteRule, defaultDesktop) {
+                            WebCompatibilityResolver.resolveForUrl(
+                                url = tab.url,
+                                tabDesktopOverride = tab.desktopOverride,
+                                sitePrefsByDomain = siteRule?.let { mapOf(normalizedDomain to it) } ?: emptyMap(),
+                                defaultDesktopMode = defaultDesktop
+                            )
+                        }
+                        val activeProfileMode = siteRule?.let {
+                            WebCompatibilityProfile.fromStored(it.compatProfile, it.desktopEnabled)
                         }
                         Text(
-                            text = "Layout Mode: $modeSourceLabel",
+                            text = "Website Compatibility: ${resolvedCompat.profile.label}" +
+                                if (resolvedCompat.isTabOverrideActive) " (Tab override)" else "",
                             style = MaterialTheme.typography.bodySmall,
-                            color = glass.accent
+                            color = glass.accent,
+                            fontWeight = FontWeight.SemiBold
                         )
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(
+                                WebCompatibilityProfile.MOBILE,
+                                WebCompatibilityProfile.DESKTOP,
+                                WebCompatibilityProfile.ANDROID_LEGACY_COMPAT,
+                                WebCompatibilityProfile.MOBILE_WIDE_VIEWPORT
+                            ).forEach { profileOption ->
+                                val selected = activeProfileMode == profileOption ||
+                                    (activeProfileMode == null && resolvedCompat.profile == profileOption && siteRule != null)
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        onSaveSiteCompatibility(
+                                            normalizedDomain,
+                                            profileOption,
+                                            siteRule?.forceZoom ?: false,
+                                            siteRule?.applyViewportShim ?: false
+                                        )
+                                    },
+                                    label = { Text(profileOption.shortLabel) }
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Always Desktop for $normalizedDomain", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Text("Force Pinch-Zoom", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             Switch(
-                                checked = siteRule?.desktopEnabled ?: false,
+                                checked = siteRule?.forceZoom ?: false,
                                 onCheckedChange = { enabled ->
-                                    onSetSiteDesktopPreference(normalizedDomain, if (enabled) true else null)
+                                    val baseProfile = activeProfileMode ?: resolvedCompat.profile
+                                    onSaveSiteCompatibility(
+                                        normalizedDomain,
+                                        baseProfile,
+                                        enabled,
+                                        siteRule?.applyViewportShim ?: false
+                                    )
                                 }
                             )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Viewport Reflow Fix", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = siteRule?.applyViewportShim ?: false,
+                                onCheckedChange = { enabled ->
+                                    val baseProfile = activeProfileMode ?: resolvedCompat.profile
+                                    onSaveSiteCompatibility(
+                                        normalizedDomain,
+                                        baseProfile,
+                                        siteRule?.forceZoom ?: false,
+                                        enabled
+                                    )
+                                }
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (siteRule != null) {
+                                TextButton(
+                                    onClick = { onResetSiteCompatibility(normalizedDomain) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Reset Site")
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    showSecurityInfoDialog = false
+                                    onOpenSiteCompatibility()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("All Rules")
+                            }
                         }
                         if (tab.desktopOverride != null) {
                             TextButton(
@@ -1116,7 +1313,7 @@ fun BrowserWebViewScreen(
                     if (tab.url.isNotBlank()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             TextButton(
                                 onClick = {
@@ -1138,6 +1335,15 @@ fun BrowserWebViewScreen(
                                 },
                                 modifier = Modifier.weight(1f)
                             ) { Text("Share") }
+                            if (BrowserUrlUtils.isAllowedWebUrl(tab.url)) {
+                                TextButton(
+                                    onClick = {
+                                        showSecurityInfoDialog = false
+                                        onOpenQrShare()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("QR Code") }
+                            }
                         }
                     }
                 }
@@ -1148,43 +1354,51 @@ fun BrowserWebViewScreen(
         )
     }
 
-    longPressedLinkUrl?.let { linkUrl ->
+    longPressedImageUrl?.let { imageUrl ->
         AlertDialog(
-            onDismissRequest = { longPressedLinkUrl = null },
-            title = { Text(BrowserUrlUtils.extractDisplayHost(linkUrl), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            onDismissRequest = { longPressedImageUrl = null },
+            title = { Text(BrowserUrlUtils.extractDisplayHost(imageUrl).ifBlank { "Image Options" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column {
-                    TextButton(onClick = { longPressedLinkUrl = null; onOpenLinkInNewTab(linkUrl, false) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Open in new tab")
-                    }
-                    TextButton(onClick = { longPressedLinkUrl = null; onOpenLinkInNewTab(linkUrl, true) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Open in Incognito tab")
-                    }
                     TextButton(
                         onClick = {
-                            longPressedLinkUrl = null
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Link", linkUrl))
-                            onRecordCopiedText(linkUrl)
-                            onShowToast("Link copied")
+                            longPressedImageUrl = null
+                            onOpenImageSearch(imageUrl)
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Copy link address") }
+                    ) { Text("Reverse Image Search") }
                     TextButton(
                         onClick = {
-                            longPressedLinkUrl = null
+                            longPressedImageUrl = null
+                            onOpenLinkInNewTab(imageUrl, tab.isIncognito)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Open image in new tab") }
+                    TextButton(
+                        onClick = {
+                            longPressedImageUrl = null
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Image URL", imageUrl))
+                            onRecordCopiedText(imageUrl)
+                            onShowToast("Image URL copied")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Copy image address") }
+                    TextButton(
+                        onClick = {
+                            longPressedImageUrl = null
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, linkUrl)
+                                putExtra(Intent.EXTRA_TEXT, imageUrl)
                             }
-                            context.startActivity(Intent.createChooser(send, "Share link"))
+                            context.startActivity(Intent.createChooser(send, "Share image link"))
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Share link") }
+                    ) { Text("Share image link") }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { longPressedLinkUrl = null }) { Text("Cancel") }
+                TextButton(onClick = { longPressedImageUrl = null }) { Text("Cancel") }
             }
         )
     }

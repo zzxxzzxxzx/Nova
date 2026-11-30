@@ -105,21 +105,52 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
         db.browserProfileDao().deleteCustomProfile(profileId)
     }
 
-    // Per-site Smart Desktop Mode Preferences
+    // Per-site Smart Desktop & Website Compatibility Preferences
     suspend fun setSiteDesktopPreference(domain: String, enabled: Boolean?) {
         val clean = domain.trim().lowercase().removePrefix("www.")
         if (clean.isBlank()) return
         if (enabled == null) {
             db.siteDesktopPreferenceDao().deleteByDomain(clean)
         } else {
+            val existing = db.siteDesktopPreferenceDao().getByDomain(clean)
             db.siteDesktopPreferenceDao().upsert(
                 SiteDesktopPreferenceEntity(
                     domain = clean,
                     desktopEnabled = enabled,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = System.currentTimeMillis(),
+                    compatProfile = if (enabled) "DESKTOP" else "MOBILE",
+                    forceZoom = existing?.forceZoom ?: false,
+                    applyViewportShim = existing?.applyViewportShim ?: false
                 )
             )
         }
+    }
+
+    suspend fun setSiteCompatibilityPreference(
+        domain: String,
+        compatProfile: String,
+        desktopEnabled: Boolean,
+        forceZoom: Boolean,
+        applyViewportShim: Boolean
+    ) {
+        val clean = domain.trim().lowercase().removePrefix("www.")
+        if (clean.isBlank()) return
+        db.siteDesktopPreferenceDao().upsert(
+            SiteDesktopPreferenceEntity(
+                domain = clean,
+                desktopEnabled = desktopEnabled,
+                updatedAt = System.currentTimeMillis(),
+                compatProfile = compatProfile,
+                forceZoom = forceZoom,
+                applyViewportShim = applyViewportShim
+            )
+        )
+    }
+
+    suspend fun resetSiteCompatibilityPreference(domain: String) {
+        val clean = domain.trim().lowercase().removePrefix("www.")
+        if (clean.isBlank()) return
+        db.siteDesktopPreferenceDao().deleteByDomain(clean)
     }
 
     suspend fun clearAllSiteDesktopPreferences() = db.siteDesktopPreferenceDao().clearAll()

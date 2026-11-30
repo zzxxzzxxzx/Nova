@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
         TabSessionEntity::class,
         TabSessionMetadataEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -111,6 +111,14 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runLoggedMigration(8, 9) {
+                    ensurePhase5CompatibilityColumns(db)
+                }
+            }
+        }
+
         internal const val SQL_CREATE_BROWSER_PROFILES = """
             CREATE TABLE IF NOT EXISTS browser_profiles (
                 id TEXT NOT NULL PRIMARY KEY,
@@ -128,7 +136,10 @@ abstract class NovaDatabase : RoomDatabase() {
             CREATE TABLE IF NOT EXISTS site_desktop_prefs (
                 domain TEXT NOT NULL PRIMARY KEY,
                 desktopEnabled INTEGER NOT NULL,
-                updatedAt INTEGER NOT NULL
+                updatedAt INTEGER NOT NULL,
+                compatProfile TEXT NOT NULL DEFAULT 'DEFAULT',
+                forceZoom INTEGER NOT NULL DEFAULT 0,
+                applyViewportShim INTEGER NOT NULL DEFAULT 0
             )
         """
 
@@ -508,6 +519,16 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        private fun ensurePhase5CompatibilityColumns(db: SupportSQLiteDatabase) {
+            if (readTableColumns(db, "site_desktop_prefs").isEmpty()) {
+                db.execSQL(SQL_CREATE_SITE_DESKTOP_PREFS)
+            } else {
+                ensureColumn(db, "site_desktop_prefs", "compatProfile", "TEXT NOT NULL DEFAULT 'DEFAULT'")
+                ensureColumn(db, "site_desktop_prefs", "forceZoom", "INTEGER NOT NULL DEFAULT 0")
+                ensureColumn(db, "site_desktop_prefs", "applyViewportShim", "INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         private fun seedDefaultProfileRow(db: SupportSQLiteDatabase) {
             val now = System.currentTimeMillis()
             db.execSQL(
@@ -622,7 +643,8 @@ abstract class NovaDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
-                    MIGRATION_7_8
+                    MIGRATION_7_8,
+                    MIGRATION_8_9
                 )
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

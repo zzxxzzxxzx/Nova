@@ -23,6 +23,7 @@ import com.example.browser.ClipboardPrivacyFilter
 import com.example.browser.FullPageCaptureEngine
 import com.example.browser.FullPageCaptureProgress
 import com.example.browser.FullPageCaptureResult
+import com.example.browser.LinkPreviewFetcher
 import com.example.browser.NormalSessionBackend
 import com.example.browser.NormalSessionCodec
 import com.example.browser.NormalSessionPersistenceController
@@ -33,7 +34,11 @@ import com.example.browser.PageIntelligenceExtractor
 import com.example.browser.PendingHighlightSelection
 import com.example.browser.PersistedTabRecord
 import com.example.browser.PrivateClipboardStore
+import com.example.browser.QrCodeGenerator
+import com.example.browser.QuickTranslationEngine
+import com.example.browser.QuickTranslationState
 import com.example.browser.RefreshEnvironmentSnapshot
+import com.example.browser.ResolvedSiteCompatibility
 import com.example.browser.RestoredNormalSession
 import com.example.browser.ScheduledRefreshController
 import com.example.browser.ScheduledRefreshTabState
@@ -41,12 +46,15 @@ import com.example.browser.SearchSuggestionsClient
 import com.example.browser.SessionDecodeReport
 import com.example.browser.SessionRestorationState
 import com.example.browser.SmartDesktopResolver
+import com.example.browser.SmartLinkPreviewState
 import com.example.browser.TabSession
 import com.example.browser.TabSessionCoordinator
 import com.example.browser.TabSessionsSnapshot
 import com.example.browser.TabTimelineHelper
 import com.example.browser.TextSelectionAction
 import com.example.browser.TopicClassifier
+import com.example.browser.WebCompatibilityProfile
+import com.example.browser.WebCompatibilityResolver
 import com.example.browser.WebHighlightEngine
 import com.example.browser.WebViewEventCallbacks
 import com.example.browser.WebViewPoolManager
@@ -171,6 +179,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     val downloads: StateFlow<List<DownloadEntity>> = dataRepository.downloads
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val downloadLiveMetrics = downloadManager.liveMetrics
+    private val _maxConcurrentDownloads = MutableStateFlow(downloadManager.maxConcurrentDownloads)
+    val maxConcurrentDownloads: StateFlow<Int> = _maxConcurrentDownloads.asStateFlow()
+
     val blockRules: StateFlow<List<CustomBlockRuleEntity>> = dataRepository.blockRules
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -250,6 +262,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     private var suggestionJob: Job? = null
     private var screenshotJob: Job? = null
+    private var linkPreviewJob: Job? = null
+    private var quickTranslateJob: Job? = null
+    @Volatile
+    private var lastQuickTranslateTargetLang: String = "en"
     private var normalUndoTabTimerJob: Job? = null
     private var privateUndoTabTimerJob: Job? = null
     @Volatile
@@ -352,11 +368,11 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             }
             userDismissedMediaByTab.remove(tabId)
             val reset = MediaPlaybackPolicy.applyLifecycleReset(MediaTransitionEvent.PAGE_STARTED)
-            val resolvedDesktop = existing?.let { resolveDesktopModeForUrl(url, it.desktopOverride) }
-                ?: settings.value.desktopModeDefault
-            if (existing != null && resolvedDesktop != existing.isDesktopMode) {
+            val compat = resolveCompatibilityForUrl(url, existing?.desktopOverride)
+            val resolvedDesktop = compat.isDesktopLayout
+            if (existing != null) {
                 webViewPool.getExistingWebView(tabId, existing.isIncognito)?.let { wv ->
-                    webViewPool.applyDesktopMode(wv, resolvedDesktop)
+                    webViewPool.applyCompatibilityConfig(tabId, wv, compat)
                 }
             }
             updateTab(tabId) {
@@ -797,13 +813,26 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 }
 
                 TextSelectionAction.TRANSLATE -> {
-                    val encoded = runCatching { URLEncoder.encode(selectedText, "UTF-8") }.getOrDefault(selectedText)
-                    loadUrlInTab(
-                        tabId,
-                        "https://translate.google.com/?sl=auto&tl=en&text=$encoded&op=translate"
-                    )
+                    openQuickTranslation(selectedText)
                 }
             }
+        }
+
+        override fun onQuickTranslateRequested(
+            tabId: String,
+            selectedText: String,
+            isSensitiveField: Boolean,
+            pageLang: String
+        ) {
+            if (isSensitiveField) {
+                showMessage("Translation is blocked on password or payment fields")
+                return
+            }
+            if (selectedText.isBlank()) {
+                showMessage("Select webpage text to translate")
+                return
+            }
+            openQuickTranslation(selectedText)
         }
 
         override fun onSnippetAndMetricsExtracted(
@@ -1310,6 +1339,18 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             exitFullscreenVideo()
             return true
         }
+        if (state.linkPreviewState != null) {
+            dismissSmartLinkPreview()
+            return true
+        }
+        if (state.quickTranslationState != null) {
+            dismissQuickTranslation()
+            return true
+        }
+        if (state.qrShareUrl != null) {
+            dismissQrShareDialog()
+            return true
+        }
         if (state.screenshotCaptureProgress != null) {
             cancelFullPageCapture()
             return true
@@ -1328,6 +1369,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (state.isClipboardSheetVisible) {
             dismissClipboardSheet()
+            return true
+        }
+        if (state.isImageSearchDialogVisible) {
+            dismissImageSearchDialog()
             return true
         }
         if (state.isPageComparisonVisible) {
@@ -1618,7 +1663,16 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
 
-        webViewPool.safeLoadUrl(tabId, url, tab.isIncognito, tab.isDesktopMode, profileId = tab.profileId)
+        val compat = resolveCompatibilityForUrl(url, tab.desktopOverride)
+        webViewPool.getOrCreateWebView(
+            tabId = tabId,
+            isIncognito = tab.isIncognito,
+            isDesktopMode = compat.isDesktopLayout,
+            profileId = tab.profileId
+        )?.let { wv ->
+            webViewPool.applyCompatibilityConfig(tabId, wv, compat)
+        }
+        webViewPool.safeLoadUrl(tabId, url, tab.isIncognito, compat.isDesktopLayout, profileId = tab.profileId)
         maybeAutoSuspendInactiveTabs(tab.isIncognito, tabId)
         scheduledRefreshController.reEvaluateAll()
     }
@@ -2202,9 +2256,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         val tab = getActiveTab()
         val newMode = !tab.isDesktopMode
         updateTab(tab.id) { it.copy(isDesktopMode = newMode, desktopOverride = newMode) }
+        val compat = resolveCompatibilityForUrl(tab.url, newMode)
         val wv = webViewPool.getExistingWebView(tab.id, tab.isIncognito)
         if (wv != null) {
-            webViewPool.applyDesktopMode(wv, newMode)
+            webViewPool.applyCompatibilityConfig(tab.id, wv, compat)
             if (!tab.isHomePage) wv.reload()
         }
         if (!tab.isIncognito) {
@@ -2728,6 +2783,49 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         stopMediaServiceIfNothingPlaying()
     }
 
+    fun toggleTabMediaPlayPause(tabId: String, currentPlaying: Boolean) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        val nextPlaying = !currentPlaying
+        webViewPool.controlActiveMedia(tab.id, nextPlaying)
+        updateTab(tab.id) {
+            it.copy(
+                isMediaPlaying = nextPlaying,
+                hasActiveMediaSession = true
+            )
+        }
+        if (nextPlaying && settings.value.backgroundMediaPlayback) {
+            val host = BrowserUrlUtils.extractDisplayHost(tab.url)
+            MediaPlaybackService.startOrUpdate(getApplication(), tab.title, host, true)
+        } else {
+            stopMediaServiceIfNothingPlaying()
+        }
+    }
+
+    fun seekTabMedia(tabId: String, deltaSeconds: Int) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (!tab.isHomePage) {
+            webViewPool.seekActiveMedia(tab.id, deltaSeconds)
+        }
+    }
+
+    fun dismissTabMediaControls(tabId: String) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        userDismissedMediaByTab[tab.id] = true
+        if (tab.isMediaPlaying) {
+            webViewPool.controlActiveMedia(tab.id, play = false)
+        }
+        val reset = MediaPlaybackPolicy.applyLifecycleReset(MediaTransitionEvent.USER_DISMISSED)
+        updateTab(tab.id) {
+            it.copy(
+                isMediaPlaying = reset.isMediaPlaying,
+                hasActiveMediaSession = reset.hasActiveMediaSession,
+                hasVideoElement = reset.hasVideoElement,
+                playbackRate = reset.playbackRate
+            )
+        }
+        stopMediaServiceIfNothingPlaying()
+    }
+
     private fun stopMediaServiceIfNothingPlaying() {
         val statuses = _tabs.value.map {
             TabMediaStatus(
@@ -3167,16 +3265,20 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         val savedBundle = normalSessionStore.loadWebStateBundleSync(tab.id, profileId = tab.profileId)
+        val compat = resolveCompatibilityForUrl(tab.url, tab.desktopOverride)
         if (savedBundle != null &&
             webViewPool.restoreWebViewState(
                 tabId = tab.id,
                 expectedUrl = tab.url,
                 isIncognito = false,
-                isDesktopMode = resolveDesktopModeForUrl(tab.url, tab.desktopOverride),
+                isDesktopMode = compat.isDesktopLayout,
                 savedState = savedBundle,
                 profileId = tab.profileId
             )
         ) {
+            webViewPool.getExistingWebView(tab.id, false)?.let { wv ->
+                webViewPool.applyCompatibilityConfig(tab.id, wv, compat)
+            }
             updateTab(tab.id) {
                 it.copy(
                     isSuspended = false,
@@ -3347,12 +3449,20 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun resolveDesktopModeForUrl(url: String, tabOverride: Boolean?): Boolean {
-        val siteMap = siteDesktopPreferences.value.associate { it.domain to it.desktopEnabled }
+        return resolveCompatibilityForUrl(url, tabOverride).isDesktopLayout
+    }
+
+    fun resolveCompatibilityForUrl(
+        url: String,
+        tabOverride: Boolean?,
+        overrideSiteMap: Map<String, SiteDesktopPreferenceEntity>? = null
+    ): ResolvedSiteCompatibility {
+        val siteMap = overrideSiteMap ?: siteDesktopPreferences.value.associateBy { it.domain }
         val profileOrGlobalDefault = activeProfile.value?.desktopModeDefault ?: settings.value.desktopModeDefault
-        return SmartDesktopResolver.resolveDesktopMode(
+        return WebCompatibilityResolver.resolveForUrl(
             url = url,
-            tabOverride = tabOverride,
-            sitePrefs = siteMap,
+            tabDesktopOverride = tabOverride,
+            sitePrefsByDomain = siteMap,
             defaultDesktopMode = profileOrGlobalDefault
         )
     }
@@ -3716,7 +3826,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         showMessage("Tab timeline cleared")
     }
 
-    // Phase 1F: Smart Desktop Mode
+    // Phase 1F + Phase 5A: Smart Desktop Mode & Website Compatibility Mode
     fun openSiteDesktopRulesDialog() {
         _uiState.update { it.copy(isSiteDesktopRulesDialogVisible = true) }
     }
@@ -3728,67 +3838,112 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun setSiteDesktopPreference(urlOrDomain: String, enabled: Boolean?) {
         val domain = SmartDesktopResolver.normalizeDomain(urlOrDomain)
         if (domain.isBlank()) return
+        if (enabled == null) {
+            resetSiteCompatibilityPreference(domain)
+            return
+        }
+        val existing = siteDesktopPreferences.value.firstOrNull { it.domain == domain }
+        setSiteCompatibilityPreference(
+            urlOrDomain = domain,
+            profile = if (enabled) WebCompatibilityProfile.DESKTOP else WebCompatibilityProfile.MOBILE,
+            forceZoom = existing?.forceZoom ?: false,
+            applyViewportShim = existing?.applyViewportShim ?: false
+        )
+    }
+
+    fun setSiteCompatibilityPreference(
+        urlOrDomain: String,
+        profile: WebCompatibilityProfile,
+        forceZoom: Boolean,
+        applyViewportShim: Boolean
+    ) {
+        val domain = SmartDesktopResolver.normalizeDomain(urlOrDomain)
+        if (domain.isBlank()) return
+        val desktopEnabled = profile == WebCompatibilityProfile.DESKTOP
         viewModelScope.launch {
-            dataRepository.setSiteDesktopPreference(domain, enabled)
-            val updatedSiteMap = siteDesktopPreferences.value
-                .associate { it.domain to it.desktopEnabled }
-                .toMutableMap()
-            if (enabled == null) updatedSiteMap.remove(domain) else updatedSiteMap[domain] = enabled
-            val defaultMode = activeProfile.value?.desktopModeDefault ?: settings.value.desktopModeDefault
-            reapplyDesktopModeForNonOverriddenTabs(updatedSiteMap, defaultMode, targetDomain = domain)
-            showMessage(
-                when (enabled) {
-                    true -> "Always Desktop enabled for $domain"
-                    false -> "Always Mobile enabled for $domain"
-                    null -> "Cleared site desktop rule for $domain"
-                }
+            dataRepository.setSiteCompatibilityPreference(
+                domain = domain,
+                compatProfile = profile.name,
+                desktopEnabled = desktopEnabled,
+                forceZoom = forceZoom,
+                applyViewportShim = applyViewportShim
             )
+            val updatedSiteMap = siteDesktopPreferences.value
+                .associateBy { it.domain }
+                .toMutableMap()
+            updatedSiteMap[domain] = SiteDesktopPreferenceEntity(
+                domain = domain,
+                desktopEnabled = desktopEnabled,
+                updatedAt = System.currentTimeMillis(),
+                compatProfile = profile.name,
+                forceZoom = forceZoom,
+                applyViewportShim = applyViewportShim
+            )
+            val defaultMode = activeProfile.value?.desktopModeDefault ?: settings.value.desktopModeDefault
+            reapplyCompatibilityForTabs(updatedSiteMap, defaultMode, targetDomain = domain, forceReloadMatchingActive = true)
+            showMessage("Applied ${profile.shortLabel} compatibility for $domain")
+        }
+    }
+
+    fun resetSiteCompatibilityPreference(urlOrDomain: String) {
+        val domain = SmartDesktopResolver.normalizeDomain(urlOrDomain)
+        if (domain.isBlank()) return
+        viewModelScope.launch {
+            dataRepository.resetSiteCompatibilityPreference(domain)
+            val updatedSiteMap = siteDesktopPreferences.value
+                .associateBy { it.domain }
+                .toMutableMap()
+            updatedSiteMap.remove(domain)
+            val defaultMode = activeProfile.value?.desktopModeDefault ?: settings.value.desktopModeDefault
+            reapplyCompatibilityForTabs(updatedSiteMap, defaultMode, targetDomain = domain, forceReloadMatchingActive = true)
+            showMessage("Reset compatibility settings for $domain")
         }
     }
 
     fun clearTabDesktopOverrideActiveTab() {
         val tab = getActiveTab()
-        val resolved = resolveDesktopModeForUrl(tab.url, tabOverride = null)
-        val changed = tab.isDesktopMode != resolved
-        updateTab(tab.id) { it.copy(desktopOverride = null, isDesktopMode = resolved) }
-        if (changed) {
-            val wv = webViewPool.getExistingWebView(tab.id, tab.isIncognito)
-            if (wv != null) {
-                webViewPool.applyDesktopMode(wv, resolved)
-                if (!tab.isHomePage) wv.reload()
-            }
+        val compat = resolveCompatibilityForUrl(tab.url, tabOverride = null)
+        updateTab(tab.id) { it.copy(desktopOverride = null, isDesktopMode = compat.isDesktopLayout) }
+        val wv = webViewPool.getExistingWebView(tab.id, tab.isIncognito)
+        if (wv != null) {
+            webViewPool.applyCompatibilityConfig(tab.id, wv, compat)
+            if (!tab.isHomePage) wv.reload()
         }
         if (!tab.isIncognito) {
             hasUserMutatedNormalSession = true
             persistNormalSessionNow("clear_tab_desktop_override")
         }
-        showMessage("Using site/global desktop rule")
+        showMessage("Using site compatibility rule")
     }
 
-    private fun reapplyDesktopModeForNonOverriddenTabs(
-        siteMap: Map<String, Boolean>,
+    private fun reapplyCompatibilityForTabs(
+        siteMap: Map<String, SiteDesktopPreferenceEntity>,
         defaultMode: Boolean,
-        targetDomain: String? = null
+        targetDomain: String? = null,
+        forceReloadMatchingActive: Boolean = false
     ) {
         val activeId = _activeTabId.value
         listOf(false, true).forEach { inc ->
             sessionCoordinator.updateAllTabsInSession(inc) { tab ->
-                if (tab.desktopOverride != null) return@updateAllTabsInSession tab
-                if (targetDomain != null && SmartDesktopResolver.normalizeDomain(tab.url) != targetDomain) {
+                val tabDomain = SmartDesktopResolver.normalizeDomain(tab.url)
+                if (targetDomain != null && tabDomain != targetDomain) {
                     return@updateAllTabsInSession tab
                 }
-                val resolved = SmartDesktopResolver.resolveDesktopMode(
+                val compat = WebCompatibilityResolver.resolveForUrl(
                     url = tab.url,
-                    tabOverride = null,
-                    sitePrefs = siteMap,
+                    tabDesktopOverride = tab.desktopOverride,
+                    sitePrefsByDomain = siteMap,
                     defaultDesktopMode = defaultMode
                 )
-                if (resolved != tab.isDesktopMode) {
-                    webViewPool.getExistingWebView(tab.id, tab.isIncognito)?.let { wv ->
-                        webViewPool.applyDesktopMode(wv, resolved)
-                        if (tab.id == activeId && !tab.isHomePage) wv.reload()
+                val wv = webViewPool.getExistingWebView(tab.id, tab.isIncognito)
+                if (wv != null) {
+                    webViewPool.applyCompatibilityConfig(tab.id, wv, compat)
+                    if (tab.id == activeId && !tab.isHomePage && (forceReloadMatchingActive || compat.isDesktopLayout != tab.isDesktopMode)) {
+                        wv.reload()
                     }
-                    tab.copy(isDesktopMode = resolved)
+                }
+                if (compat.isDesktopLayout != tab.isDesktopMode) {
+                    tab.copy(isDesktopMode = compat.isDesktopLayout)
                 } else {
                     tab
                 }
@@ -4247,8 +4402,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             activeProfile.value?.let { prof ->
                 dataRepository.updateProfile(prof.copy(desktopModeDefault = v))
             }
-            val siteMap = siteDesktopPreferences.value.associate { it.domain to it.desktopEnabled }
-            reapplyDesktopModeForNonOverriddenTabs(siteMap, v)
+            val siteMap = siteDesktopPreferences.value.associateBy { it.domain }
+            reapplyCompatibilityForTabs(siteMap, v)
         }
     }
     fun updateBackgroundMedia(v: Boolean) {
@@ -4407,9 +4562,196 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         refreshStorageTelemetry()
     }
 
+    fun setMaxConcurrentDownloads(count: Int) {
+        val clamped = count.coerceIn(1, 4)
+        downloadManager.maxConcurrentDownloads = clamped
+        _maxConcurrentDownloads.value = clamped
+        downloadManager.dispatchQueue()
+    }
+
+    fun renameMediaFile(item: com.example.media.MediaItem, newName: String) {
+        viewModelScope.launch {
+            mediaLibraryManager.renameMediaFile(item, newName)
+                .onSuccess { showMessage("Renamed to ${it.fileName}") }
+                .onFailure { showMessage(it.localizedMessage ?: "Rename failed") }
+        }
+    }
+
+    fun deleteMediaFile(item: com.example.media.MediaItem) {
+        viewModelScope.launch {
+            mediaLibraryManager.deleteMediaFile(item)
+                .onSuccess {
+                    refreshStorageTelemetry()
+                    showMessage("Deleted ${item.fileName}")
+                }
+                .onFailure { showMessage(it.localizedMessage ?: "Delete failed") }
+        }
+    }
+
+    fun openImageSearchDialog(initialImageUrl: String? = null) {
+        _uiState.update {
+            it.copy(
+                isImageSearchDialogVisible = true,
+                imageSearchInitialUrl = initialImageUrl
+            )
+        }
+    }
+
+    fun dismissImageSearchDialog() {
+        _uiState.update {
+            it.copy(
+                isImageSearchDialogVisible = false,
+                imageSearchInitialUrl = null
+            )
+        }
+    }
+
+    fun performImageSearch(searchUrl: String) {
+        val active = getActiveTab()
+        createNewTab(
+            isIncognito = active.isIncognito,
+            initialUrl = searchUrl,
+            switchToTab = true
+        )
+        navigateToScreen(NovaScreen.BROWSER)
+    }
+
+    // Phase 5B: Smart Link Preview
+    fun openSmartLinkPreview(rawUrl: String, imageUrl: String? = null) {
+        val cleanUrl = rawUrl.trim()
+        if (cleanUrl.isBlank()) return
+        val active = getActiveTab()
+        linkPreviewJob?.cancel()
+        _uiState.update {
+            it.copy(
+                linkPreviewState = SmartLinkPreviewState(
+                    url = cleanUrl,
+                    imageUrl = imageUrl?.trim()?.takeIf { img -> img.isNotBlank() },
+                    isLoading = true
+                )
+            )
+        }
+        linkPreviewJob = viewModelScope.launch {
+            val fetched = LinkPreviewFetcher.fetchPreview(
+                rawUrl = cleanUrl,
+                imageUrl = imageUrl,
+                isIncognito = active.isIncognito,
+                safeBrowsingEnabled = settings.value.safeBrowsingEnabled,
+                safeBrowsingChecker = safeBrowsingChecker
+            )
+            _uiState.update { it.copy(linkPreviewState = fetched) }
+        }
+    }
+
+    fun retrySmartLinkPreview() {
+        val current = _uiState.value.linkPreviewState ?: return
+        openSmartLinkPreview(current.url, current.imageUrl)
+    }
+
+    fun dismissSmartLinkPreview() {
+        linkPreviewJob?.cancel()
+        linkPreviewJob = null
+        _uiState.update { it.copy(linkPreviewState = null) }
+    }
+
+    // Phase 5C: Quick Translation Popup
+    fun openQuickTranslation(
+        rawText: String,
+        targetLangCode: String = lastQuickTranslateTargetLang
+    ) {
+        val (prepared, truncated) = QuickTranslationEngine.prepareInputText(rawText)
+        if (prepared.isBlank()) {
+            showMessage("Select webpage text to translate")
+            return
+        }
+        val cleanTarget = targetLangCode.trim().ifBlank { "en" }
+        lastQuickTranslateTargetLang = cleanTarget
+        quickTranslateJob?.cancel()
+        _uiState.update {
+            it.copy(
+                quickTranslationState = QuickTranslationState(
+                    sourceText = prepared,
+                    targetLangCode = cleanTarget,
+                    isLoading = true,
+                    wasTruncated = truncated
+                )
+            )
+        }
+        quickTranslateJob = viewModelScope.launch {
+            val result = QuickTranslationEngine.translate(prepared, cleanTarget)
+            _uiState.update { state ->
+                val cur = state.quickTranslationState ?: return@update state
+                val next = result.fold(
+                    onSuccess = { parsed ->
+                        cur.copy(
+                            translatedText = parsed.translatedText,
+                            detectedSourceLangCode = parsed.detectedSourceLangCode,
+                            isLoading = false,
+                            errorMessage = null
+                        )
+                    },
+                    onFailure = { err ->
+                        cur.copy(
+                            isLoading = false,
+                            errorMessage = err.localizedMessage?.takeIf { msg -> msg.isNotBlank() }
+                                ?: "Translation request failed. Check your connection and try again."
+                        )
+                    }
+                )
+                state.copy(quickTranslationState = next)
+            }
+        }
+    }
+
+    fun changeQuickTranslateTargetLanguage(langCode: String) {
+        val current = _uiState.value.quickTranslationState ?: return
+        openQuickTranslation(current.sourceText, langCode)
+    }
+
+    fun retryQuickTranslation() {
+        val current = _uiState.value.quickTranslationState ?: return
+        openQuickTranslation(current.sourceText, current.targetLangCode)
+    }
+
+    fun dismissQuickTranslation() {
+        quickTranslateJob?.cancel()
+        quickTranslateJob = null
+        _uiState.update { it.copy(quickTranslationState = null) }
+    }
+
+    // Phase 5D: QR Link Sharing
+    fun openQrShareForActiveTab() {
+        val tab = getActiveTab()
+        if (tab.isHomePage || tab.url.isBlank()) {
+            showMessage("Open an HTTP or HTTPS page to generate a QR code")
+            return
+        }
+        openQrShare(tab.url, tab.title)
+    }
+
+    fun openQrShare(url: String, title: String = "") {
+        val check = QrCodeGenerator.validateShareableUrl(url)
+        if (check.isFailure) {
+            showMessage(check.exceptionOrNull()?.localizedMessage ?: "Unsupported URL for QR sharing")
+            return
+        }
+        _uiState.update {
+            it.copy(
+                qrShareUrl = check.getOrNull(),
+                qrShareTitle = title.ifBlank { BrowserUrlUtils.extractDisplayHost(url) }
+            )
+        }
+    }
+
+    fun dismissQrShareDialog() {
+        _uiState.update { it.copy(qrShareUrl = null, qrShareTitle = null) }
+    }
+
     override fun onCleared() {
         scheduledRefreshController.cancelAll()
         screenshotJob?.cancel()
+        linkPreviewJob?.cancel()
+        quickTranslateJob?.cancel()
         FullPageCaptureEngine.cleanupAllTempCaptures(getApplication())
         privateClipboardStore.wipeAll()
         statsFlushJob?.cancel()

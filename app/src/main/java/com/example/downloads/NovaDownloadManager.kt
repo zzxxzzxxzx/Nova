@@ -414,7 +414,7 @@ class NovaDownloadManager(
                     runCatching { File(existing.filePath).delete() }
                 }
             }
-            repository.deleteDownload(existing)
+            repository.deleteDownload(existing.id)
             notificationManager.cancel(NOTIF_BASE_ID + downloadId.toInt())
             dispatchQueue()
         }

@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -61,14 +63,18 @@ import com.example.ui.screens.BrowserWebViewScreen
 import com.example.ui.screens.ClipboardManagerSheet
 import com.example.ui.screens.DiagnosticsScreen
 import com.example.ui.screens.DownloadsScreen
+import com.example.ui.components.MediaMiniPlayer
 import com.example.ui.screens.HighlightComposerDialog
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.ImageSearchDialog
 import com.example.ui.screens.OmniboxOverlay
 import com.example.ui.screens.PageComparisonOverlay
 import com.example.ui.screens.PageIntelligenceSheet
 import com.example.ui.screens.PrivateTabsLockGate
 import com.example.ui.screens.QrScannerScreen
+import com.example.ui.screens.QrShareDialog
+import com.example.ui.screens.QuickTranslationDialog
 import com.example.ui.screens.ReadingListScreen
 import com.example.ui.screens.ScheduledRefreshDialog
 import com.example.ui.screens.ScreenshotCaptureOverlay
@@ -77,6 +83,7 @@ import com.example.ui.screens.SearchShortcutsDialog
 import com.example.ui.screens.SecurityDashboardScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SiteDesktopRulesDialog
+import com.example.ui.screens.SmartLinkPreviewDialog
 import com.example.ui.screens.TabOverviewScreen
 import com.example.ui.screens.TabTimelineDialog
 import com.example.ui.screens.TranslatePageDialog
@@ -271,7 +278,11 @@ fun NovaBrowserApp(
             uiState.pendingHighlightSelection != null ||
             uiState.isScheduledRefreshDialogVisible ||
             uiState.isClipboardSheetVisible ||
+            uiState.isImageSearchDialogVisible ||
             uiState.isPageComparisonVisible ||
+            uiState.linkPreviewState != null ||
+            uiState.quickTranslationState != null ||
+            uiState.qrShareUrl != null ||
             uiState.pendingDownload != null ||
             uiState.pendingPermissionPrompt != null ||
             uiState.isEditingFavorites ||
@@ -358,7 +369,8 @@ fun NovaBrowserApp(
                                         activeProfile = activeProfile,
                                         onOpenProfiles = viewModel::openProfilesDialog,
                                         onOpenClipboardManager = viewModel::openClipboardSheet,
-                                        onOpenPageComparison = { viewModel.openPageComparison() }
+                                        onOpenPageComparison = { viewModel.openPageComparison() },
+                                        onOpenImageSearch = { viewModel.openImageSearchDialog(null) }
                                     )
                                 } else {
                                     val isCurrentBookmarked by remember(activeTab.url) {
@@ -451,7 +463,13 @@ fun NovaBrowserApp(
                                                 sourceUrl = activeTab.url,
                                                 isIncognito = activeTab.isIncognito
                                             )
-                                        }
+                                        },
+                                        onOpenImageSearch = { imgUrl -> viewModel.openImageSearchDialog(imgUrl) },
+                                        onPreviewLink = viewModel::openSmartLinkPreview,
+                                        onOpenQrShare = viewModel::openQrShareForActiveTab,
+                                        onOpenSiteCompatibility = viewModel::openSiteDesktopRulesDialog,
+                                        onSaveSiteCompatibility = viewModel::setSiteCompatibilityPreference,
+                                        onResetSiteCompatibility = viewModel::resetSiteCompatibilityPreference
                                     )
                                 }
                             }
@@ -562,12 +580,17 @@ fun NovaBrowserApp(
 
                             NovaScreen.DOWNLOADS -> {
                                 val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+                                val liveMetrics by viewModel.downloadLiveMetrics.collectAsStateWithLifecycle()
+                                val maxConcurrent by viewModel.maxConcurrentDownloads.collectAsStateWithLifecycle()
                                 DownloadsScreen(
                                     downloads = downloads,
                                     storageBytes = uiState.downloadStorageBytes,
                                     wifiOnlyMode = settings.wifiOnlyDownloads,
                                     downloadLocationSummary = viewModel.downloadManager.currentLocationSummary(),
                                     hasCustomFolder = settings.downloadTreeUri.isNotBlank(),
+                                    liveMetrics = liveMetrics,
+                                    maxConcurrentDownloads = maxConcurrent,
+                                    onChangeConcurrency = viewModel::setMaxConcurrentDownloads,
                                     onChangeDownloadFolder = {
                                         runCatching { downloadFolderLauncher.launch(null) }
                                             .onFailure { viewModel.showMessage("Folder picker unavailable on this device") }
@@ -578,6 +601,8 @@ fun NovaBrowserApp(
                                     },
                                     onPause = viewModel.downloadManager::pauseDownload,
                                     onResume = viewModel.downloadManager::resumeDownload,
+                                    onRetry = viewModel.downloadManager::retryDownload,
+                                    onChangePriority = viewModel.downloadManager::setDownloadPriority,
                                     onCancel = viewModel.downloadManager::cancelDownload,
                                     onOpenFile = { entity ->
                                         viewModel.downloadManager.openDownloadedFile(entity).onFailure { err ->
@@ -591,6 +616,9 @@ fun NovaBrowserApp(
                                     },
                                     onDeleteRecord = viewModel::deleteDownloadRecord,
                                     onClearAll = viewModel::clearDownloadHistory,
+                                    mediaLibraryManager = viewModel.mediaLibraryManager,
+                                    onRenameMediaFile = viewModel::renameMediaFile,
+                                    onDeleteMediaFile = viewModel::deleteMediaFile,
                                     onBack = { viewModel.navigateBackInApp() }
                                 )
                             }
@@ -770,6 +798,8 @@ fun NovaBrowserApp(
                             rules = siteDesktopPreferences,
                             currentUrl = activeTab.url,
                             onSetRule = viewModel::setSiteDesktopPreference,
+                            onSaveCompatibilityRule = viewModel::setSiteCompatibilityPreference,
+                            onResetRule = viewModel::resetSiteCompatibilityPreference,
                             onDismiss = viewModel::dismissSiteDesktopRulesDialog
                         )
                     }
@@ -856,6 +886,106 @@ fun NovaBrowserApp(
                             onClearHistory = viewModel::clearClipboardHistory,
                             onDismiss = viewModel::dismissClipboardSheet
                         )
+                    }
+
+                    if (uiState.isImageSearchDialogVisible) {
+                        ImageSearchDialog(
+                            initialImageUrl = uiState.imageSearchInitialUrl,
+                            onDismiss = viewModel::dismissImageSearchDialog,
+                            onPerformSearch = viewModel::performImageSearch
+                        )
+                    }
+
+                    uiState.linkPreviewState?.let { previewState ->
+                        SmartLinkPreviewDialog(
+                            state = previewState,
+                            onOpenCurrentTab = { targetUrl ->
+                                viewModel.dismissSmartLinkPreview()
+                                viewModel.loadUrlInTab(activeTab.id, targetUrl)
+                            },
+                            onOpenNewTab = { targetUrl, incog ->
+                                viewModel.dismissSmartLinkPreview()
+                                viewModel.createNewTab(isIncognito = incog, initialUrl = targetUrl)
+                            },
+                            onCopyLink = { copiedUrl ->
+                                viewModel.recordInAppCopy(
+                                    text = copiedUrl,
+                                    sourceTitle = previewState.title,
+                                    sourceUrl = copiedUrl,
+                                    isIncognito = activeTab.isIncognito,
+                                    showFeedback = true
+                                )
+                            },
+                            onReverseImageSearch = { imgUrl ->
+                                viewModel.dismissSmartLinkPreview()
+                                viewModel.openImageSearchDialog(imgUrl)
+                            },
+                            onRetry = viewModel::retrySmartLinkPreview,
+                            onDismiss = viewModel::dismissSmartLinkPreview
+                        )
+                    }
+
+                    uiState.quickTranslationState?.let { qtState ->
+                        QuickTranslationDialog(
+                            state = qtState,
+                            onSelectTargetLanguage = viewModel::changeQuickTranslateTargetLanguage,
+                            onCopyTranslation = { translated ->
+                                viewModel.recordInAppCopy(
+                                    text = translated,
+                                    sourceTitle = activeTab.title,
+                                    sourceUrl = activeTab.url,
+                                    isIncognito = activeTab.isIncognito,
+                                    showFeedback = false
+                                )
+                                viewModel.showMessage("Translation copied")
+                            },
+                            onRetry = viewModel::retryQuickTranslation,
+                            onOpenFullTranslator = { targetLang ->
+                                viewModel.dismissQuickTranslation()
+                                viewModel.translateWithGoogleTranslate(targetLang)
+                            },
+                            onDismiss = viewModel::dismissQuickTranslation
+                        )
+                    }
+
+                    uiState.qrShareUrl?.let { qrUrl ->
+                        QrShareDialog(
+                            url = qrUrl,
+                            pageTitle = uiState.qrShareTitle.orEmpty(),
+                            onCopyLink = { copied ->
+                                viewModel.recordInAppCopy(
+                                    text = copied,
+                                    sourceTitle = uiState.qrShareTitle.orEmpty(),
+                                    sourceUrl = copied,
+                                    isIncognito = activeTab.isIncognito,
+                                    showFeedback = true
+                                )
+                            },
+                            onShowMessage = viewModel::showMessage,
+                            onDismiss = viewModel::dismissQrShareDialog
+                        )
+                    }
+
+                    if (uiState.currentScreen == NovaScreen.BROWSER && !uiState.isInPipMode && settings.backgroundMediaPlayback) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding()
+                                .padding(bottom = if (activeTab.isHomePage || settings.addressBarPosition == com.example.data.settings.AddressBarPosition.TOP) 12.dp else 82.dp),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            MediaMiniPlayer(
+                                activeTab = activeTab,
+                                allTabs = tabs,
+                                onTogglePlay = viewModel::toggleTabMediaPlayPause,
+                                onSeek = viewModel::seekTabMedia,
+                                onJumpToTab = { tabId ->
+                                    viewModel.switchToTab(tabId)
+                                    viewModel.navigateToScreen(NovaScreen.BROWSER)
+                                },
+                                onDismiss = viewModel::dismissTabMediaControls
+                            )
+                        }
                     }
 
                     uiState.pendingDownload?.let { req ->

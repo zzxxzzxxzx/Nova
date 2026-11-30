@@ -145,7 +145,7 @@ fun MediaPreviewDialog(
                         DownloadCategory.IMAGES -> {
                             ImagePreviewContent(context = context, item = item)
                         }
-                        DownloadCategory.AUDIO, DownloadCategory.VIDEOS -> {
+                        DownloadCategory.MEDIA -> {
                             AudioVideoPreviewContent(context = context, item = item)
                         }
                         else -> {
@@ -297,11 +297,11 @@ private fun AudioVideoPreviewContent(context: Context, item: MediaItem) {
             modifier = Modifier
                 .size(140.dp)
                 .clip(CircleShape)
-                .background(glass.surfaceCard),
+                .background(glass.glassSurfaceElevated),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                if (item.category == DownloadCategory.VIDEOS) Icons.Outlined.Movie else Icons.Outlined.Audiotrack,
+                if (item.category == DownloadCategory.MEDIA) Icons.Outlined.Movie else Icons.Outlined.Audiotrack,
                 contentDescription = null,
                 tint = glass.accent,
                 modifier = Modifier.size(64.dp)
@@ -506,7 +506,7 @@ fun PrioritySelectionDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { onSelectPriority(prio) },
-                        color = if (isSelected) glass.accentSoft else glass.surfaceCard
+                        color = if (isSelected) glass.accentSoft else glass.glassSurfaceElevated
                     ) {
                         Row(
                             modifier = Modifier

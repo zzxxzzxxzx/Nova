@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
@@ -139,7 +140,8 @@ fun HomeScreen(
     activeProfile: BrowserProfileEntity? = null,
     onOpenProfiles: () -> Unit = {},
     onOpenClipboardManager: () -> Unit = {},
-    onOpenPageComparison: () -> Unit = {}
+    onOpenPageComparison: () -> Unit = {},
+    onOpenImageSearch: () -> Unit = {}
 ) {
     val glass = LocalNovaGlass.current
     val scrollState = rememberScrollState()
@@ -258,6 +260,14 @@ fun HomeScreen(
                                 onClick = {
                                     showMoreMenu = false
                                     onOpenClipboardManager()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Image & Reverse Search") },
+                                leadingIcon = { Icon(Icons.Outlined.Image, null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenImageSearch()
                                 }
                             )
                             DropdownMenuItem(
