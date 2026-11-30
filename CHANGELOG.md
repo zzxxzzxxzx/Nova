@@ -7,6 +7,24 @@ All notable changes to **NOVA Browser** are documented in this file.
 - **Non-Blocking Cold Launch**: Deferred optional `POST_NOTIFICATIONS` prompt and `FrameMetrics` thread startup until after the first frame renders in `MainActivity`, and moved previous-crash `SharedPreferences` inspection off the main thread in `NovaDiagnostics`.
 - **Deferred Chromium & Network Initialization**: Avoided eager Chromium WebView / SafeBrowsing initialization on cold start when landing on the Home Screen, gated startup incognito cleanup on a lightweight dirty-session flag, lazy-initialized `OkHttpClient` instances in `NovaDownloadManager` and `SearchSuggestionsClient`, and scoped secondary `StateFlow` collections in `NovaBrowserApp` to their active screens/dialogs.
 
+## v2.7.0 (Build 18)
+- **Startup & Memory Tuning**: Enhanced session restoration pipeline and adaptive memory thresholds to maintain smooth rendering performance across multi-tab browsing sessions.
+
+## v2.6.0 (Build 13–17)
+- **UI Responsiveness & Layout Polish**: Refined glassmorphic surface transitions, window insets handling, edge-to-edge padding compliance, and touch target sizing across secondary screens.
+
+## v2.5.0 (Build 12) — Phase 5: Web Intelligence
+- **Website Compatibility Mode**: Per-site rendering configurations, mobile/desktop mode switching, User-Agent overrides, automatic page reload, and persistent site-specific rules.
+- **Smart Link Preview**: Lightweight long-press hyperlink preview panel displaying destination URL, page title, and actions to open, open in new tab, copy link, and share.
+- **Quick Translation Popup**: Text selection translation popup with source language auto-detection, target language selection, copy support, and password/payment field protection.
+- **QR Link Sharing**: On-demand QR Code generation for current webpage URLs with save, share, and copy capabilities.
+
+## v2.4.0 (Build 11) — Phase 4: Media & Downloads
+- **Smart Download Queue**: Configurable concurrency and priority download manager supporting pause, resume, cancel, retry, speed/ETA calculation, HTTP Range-based resume, and Wi-Fi-only mode.
+- **Media Library**: Unified local media manager categorizing Images, Videos, Audio, and Other files with grid/list layouts, search, sorting, thumbnail generation, and playback.
+- **Background Audio Mode**: Background and lock-screen audio playback extension with media notifications, Bluetooth/lock-screen controls, audio focus handling, and browser Mini Player.
+- **Image & Reverse Search**: Image search integration and reverse image search supporting storage selection, sharing, compression, and provider options.
+
 ## v2.3.5 (Build 10)
 - **Intelligent IDN & Punycode Security Engine**: Replaced blanket `xn--` threat blocking with `IdnSecurityEngine`, implementing safe IDNA decoding, Unicode NFC/NFKC normalization, script boundary analysis, and lookalike homoglyph skeleton matching against high-value brands (`google`, `apple`, `paypal`, `microsoft`, etc.). Legitimate single-script and permitted multi-script internationalized domains (such as Thai `เย็ดหีจ้า5.com` / `xn--5-7wf9a3c4b3bt8f0cya.com`, German `münchen.de`, Cyrillic `президент.рф`, Japanese `日本語.jp`) load seamlessly without spurious false-positive warnings.
 - **Main-Frame vs Subresource Security Isolation**: Isolated subresource evaluation (`shouldInterceptRequest`) from main navigation. Malicious or deceptive external subresources (images, scripts, CSS, fonts) are blocked silently at the network layer and recorded without disrupting parent page rendering or displaying full-page warning interstitials.
