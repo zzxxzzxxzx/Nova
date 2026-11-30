@@ -63,14 +63,17 @@ class NovaDownloadManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<Long, Job>()
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
 
-    private val notificationManager =
+    private val notificationManager: NotificationManager by lazy {
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    }
 
     private val _liveMetrics = MutableStateFlow<Map<Long, DownloadLiveMetrics>>(emptyMap())
     val liveMetrics: StateFlow<Map<Long, DownloadLiveMetrics>> = _liveMetrics.asStateFlow()
@@ -96,9 +99,11 @@ class NovaDownloadManager(
     var customFolderLabel: String = "Downloads (Public)"
 
     init {
-        ensureNotificationChannel()
-        registerNetworkCallback()
-        reconcileStaleDownloadsOnStartup()
+        scope.launch {
+            ensureNotificationChannel()
+            registerNetworkCallback()
+            reconcileStaleDownloadsOnStartup()
+        }
     }
 
     private fun registerNetworkCallback() {

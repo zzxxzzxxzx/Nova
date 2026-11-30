@@ -47,16 +47,6 @@ class MainActivity : FragmentActivity() {
 
         enableEdgeToEdge()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                runCatching {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
-        }
-
         val filter = IntentFilter(MediaPlaybackService.ACTION_MEDIA_COMMAND)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(mediaCommandReceiver, filter, RECEIVER_NOT_EXPORTED)
@@ -76,6 +66,18 @@ class MainActivity : FragmentActivity() {
 
         window?.decorView?.post {
             NovaDiagnostics.markFirstFrameReady()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                window?.decorView?.postDelayed({
+                    if (!isFinishing && !isDestroyed &&
+                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        runCatching {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }, 650L)
+            }
         }
     }
 
@@ -126,7 +128,11 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        window?.let { DisplayPerformanceManager.startFrameMetricsMonitoring(it) }
+        window?.decorView?.post {
+            if (!isFinishing && !isDestroyed) {
+                window?.let { DisplayPerformanceManager.startFrameMetricsMonitoring(it) }
+            }
+        }
         DisplayPerformanceManager.registerDisplayListener(this) {
             viewModel.settings.value.displayRefreshMode
         }

@@ -2,6 +2,11 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v2.7.1 (Build 19)
+- **Faster Preview Builds & Incremental Dexing**: Disabled R8 full-app shrinking on `debug` builds (`isMinifyEnabled = false` while preserving `proguard-rules.pro` for release shrinking) and commented out unused Retrofit/Moshi-converter/logging-interceptor dependencies to accelerate debug preview rebuilds.
+- **Non-Blocking Cold Launch**: Deferred optional `POST_NOTIFICATIONS` prompt and `FrameMetrics` thread startup until after the first frame renders in `MainActivity`, and moved previous-crash `SharedPreferences` inspection off the main thread in `NovaDiagnostics`.
+- **Deferred Chromium & Network Initialization**: Avoided eager Chromium WebView / SafeBrowsing initialization on cold start when landing on the Home Screen, gated startup incognito cleanup on a lightweight dirty-session flag, lazy-initialized `OkHttpClient` instances in `NovaDownloadManager` and `SearchSuggestionsClient`, and scoped secondary `StateFlow` collections in `NovaBrowserApp` to their active screens/dialogs.
+
 ## v2.3.5 (Build 10)
 - **Intelligent IDN & Punycode Security Engine**: Replaced blanket `xn--` threat blocking with `IdnSecurityEngine`, implementing safe IDNA decoding, Unicode NFC/NFKC normalization, script boundary analysis, and lookalike homoglyph skeleton matching against high-value brands (`google`, `apple`, `paypal`, `microsoft`, etc.). Legitimate single-script and permitted multi-script internationalized domains (such as Thai `เย็ดหีจ้า5.com` / `xn--5-7wf9a3c4b3bt8f0cya.com`, German `münchen.de`, Cyrillic `президент.рф`, Japanese `日本語.jp`) load seamlessly without spurious false-positive warnings.
 - **Main-Frame vs Subresource Security Isolation**: Isolated subresource evaluation (`shouldInterceptRequest`) from main navigation. Malicious or deceptive external subresources (images, scripts, CSS, fonts) are blocked silently at the network layer and recorded without disrupting parent page rendering or displaying full-page warning interstitials.

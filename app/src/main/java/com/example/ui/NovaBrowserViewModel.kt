@@ -946,13 +946,13 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
         runStartupSessionRestore()
 
-        // Defer non-critical WebView SafeBrowsing & stale incognito profile cleanup until after cold-start frame/restore
+        // Clean up stale incognito profile only if a previous private session was interrupted, after startup settles
         viewModelScope.launch {
-            delay(250)
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
-                runCatching { WebViewCompat.startSafeBrowsing(application) {} }
+            delay(1500)
+            val needsCleanup = withContext(Dispatchers.IO) {
+                webViewPool.hasPendingIncognitoCleanup()
             }
-            if (sessionCoordinator.privateTabs().isEmpty()) {
+            if (needsCleanup && sessionCoordinator.privateTabs().isEmpty()) {
                 runCatching { webViewPool.wipeIncognitoSessionData() }
             }
         }

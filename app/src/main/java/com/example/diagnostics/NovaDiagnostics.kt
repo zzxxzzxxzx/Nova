@@ -9,10 +9,14 @@ import android.util.Log
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.example.BuildConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -99,35 +103,13 @@ object NovaDiagnostics {
         }
     }
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     fun installCrashHandler(context: Context) {
         if (crashHandlerInstalled) return
         synchronized(this) {
             if (crashHandlerInstalled) return
             val appCtx = context.applicationContext
-            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val prevSummary = prefs.getString(KEY_LAST_CRASH_SUMMARY, null)
-            val prevTime = prefs.getLong(KEY_LAST_CRASH_TIME, 0L)
-            val prevVersion = prefs.getInt(KEY_LAST_CRASH_VERSION, 0)
-            if (!prevSummary.isNullOrBlank()) {
-                if (prevVersion != BuildConfig.VERSION_CODE) {
-                    prefs.edit()
-                        .remove(KEY_LAST_CRASH_SUMMARY)
-                        .remove(KEY_LAST_CRASH_TIME)
-                        .remove(KEY_LAST_CRASH_VERSION)
-                        .apply()
-                    Log.i(
-                        TAG,
-                        "Cleared stale crash summary from build $prevVersion after update to ${BuildConfig.VERSION_CODE}"
-                    )
-                } else {
-                    log(
-                        category = DiagnosticCategory.FATAL_EXCEPTION,
-                        severity = DiagnosticSeverity.WARNING,
-                        title = "Recovered from previous session exception",
-                        detail = prevSummary
-                    )
-                }
-            }
             val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
                 runCatching {
@@ -148,10 +130,38 @@ object NovaDiagnostics {
                 }
                 previousHandler?.uncaughtException(thread, throwable)
             }
-            if (prevTime > 0L && prevVersion == BuildConfig.VERSION_CODE) {
-                Log.w(TAG, "Previous crash timestamp loaded: $prevTime")
-            }
             crashHandlerInstalled = true
+            ioScope.launch {
+                runCatching {
+                    val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    val prevSummary = prefs.getString(KEY_LAST_CRASH_SUMMARY, null)
+                    val prevTime = prefs.getLong(KEY_LAST_CRASH_TIME, 0L)
+                    val prevVersion = prefs.getInt(KEY_LAST_CRASH_VERSION, 0)
+                    if (!prevSummary.isNullOrBlank()) {
+                        if (prevVersion != BuildConfig.VERSION_CODE) {
+                            prefs.edit()
+                                .remove(KEY_LAST_CRASH_SUMMARY)
+                                .remove(KEY_LAST_CRASH_TIME)
+                                .remove(KEY_LAST_CRASH_VERSION)
+                                .apply()
+                            Log.i(
+                                TAG,
+                                "Cleared stale crash summary from build $prevVersion after update to ${BuildConfig.VERSION_CODE}"
+                            )
+                        } else {
+                            log(
+                                category = DiagnosticCategory.FATAL_EXCEPTION,
+                                severity = DiagnosticSeverity.WARNING,
+                                title = "Recovered from previous session exception",
+                                detail = prevSummary
+                            )
+                        }
+                    }
+                    if (prevTime > 0L && prevVersion == BuildConfig.VERSION_CODE) {
+                        Log.w(TAG, "Previous crash timestamp loaded: $prevTime")
+                    }
+                }
+            }
         }
     }
 

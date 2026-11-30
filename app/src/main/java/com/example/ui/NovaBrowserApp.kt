@@ -106,12 +106,7 @@ fun NovaBrowserApp(
     val tabs by viewModel.tabs.collectAsStateWithLifecycle()
     val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
-    val siteDesktopPreferences by viewModel.siteDesktopPreferences.collectAsStateWithLifecycle()
-    val scheduledRefreshStates by viewModel.scheduledRefreshStates.collectAsStateWithLifecycle()
-    val clipboardEntries by viewModel.clipboardEntries.collectAsStateWithLifecycle()
-    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val activeTab = sessionSnapshot.activeTab
     val activeSessionTabCount = if (activeTab.isIncognito) {
         sessionSnapshot.privateSession.tabs.size
@@ -248,16 +243,14 @@ fun NovaBrowserApp(
         }
     }
 
-    SideEffect {
-        val window = activity?.window
-        if (window != null) {
-            val isViewingPrivate = activeTab.isIncognito ||
-                (uiState.currentScreen == NovaScreen.TAB_OVERVIEW && uiState.isViewingPrivateTabOverview)
-            if (isViewingPrivate && settings.incognitoBlockScreenshots) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            } else {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
+    val isViewingPrivateWindow = activeTab.isIncognito ||
+        (uiState.currentScreen == NovaScreen.TAB_OVERVIEW && uiState.isViewingPrivateTabOverview)
+    LaunchedEffect(activity, isViewingPrivateWindow, settings.incognitoBlockScreenshots) {
+        val window = activity?.window ?: return@LaunchedEffect
+        if (isViewingPrivateWindow && settings.incognitoBlockScreenshots) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 
@@ -377,6 +370,8 @@ fun NovaBrowserApp(
                                         viewModel.observeIsBookmarked(activeTab.url)
                                     }.collectAsStateWithLifecycle(initialValue = false)
                                     val blockRules by viewModel.blockRules.collectAsStateWithLifecycle()
+                                    val siteDesktopPreferences by viewModel.siteDesktopPreferences.collectAsStateWithLifecycle()
+                                    val scheduledRefreshStates by viewModel.scheduledRefreshStates.collectAsStateWithLifecycle()
                                     val isSiteAdBlockExcepted = remember(blockRules, activeTab.url) {
                                         viewModel.adBlockerEngine.isSiteExcepted(activeTab.url)
                                     }
@@ -761,6 +756,7 @@ fun NovaBrowserApp(
                     }
 
                     if (uiState.isProfilesDialogVisible) {
+                        val profiles by viewModel.profiles.collectAsStateWithLifecycle()
                         BrowserProfilesDialog(
                             profiles = profiles,
                             activeProfileId = activeProfile?.id ?: settings.activeProfileId,
@@ -794,6 +790,7 @@ fun NovaBrowserApp(
                     }
 
                     if (uiState.isSiteDesktopRulesDialogVisible) {
+                        val siteDesktopPreferences by viewModel.siteDesktopPreferences.collectAsStateWithLifecycle()
                         SiteDesktopRulesDialog(
                             rules = siteDesktopPreferences,
                             currentUrl = activeTab.url,
@@ -805,6 +802,7 @@ fun NovaBrowserApp(
                     }
 
                     if (uiState.isPageComparisonVisible) {
+                        val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
                         val sessionTabs = if (activeTab.isIncognito) {
                             sessionSnapshot.privateSession.tabs
                         } else {
@@ -835,6 +833,7 @@ fun NovaBrowserApp(
                     }
 
                     if (uiState.isScheduledRefreshDialogVisible) {
+                        val scheduledRefreshStates by viewModel.scheduledRefreshStates.collectAsStateWithLifecycle()
                         ScheduledRefreshDialog(
                             tabTitle = activeTab.title,
                             tabUrl = activeTab.url,
@@ -871,6 +870,7 @@ fun NovaBrowserApp(
                     }
 
                     if (uiState.isClipboardSheetVisible) {
+                        val clipboardEntries by viewModel.clipboardEntries.collectAsStateWithLifecycle()
                         ClipboardManagerSheet(
                             entries = clipboardEntries,
                             isPrivateMode = activeTab.isIncognito,

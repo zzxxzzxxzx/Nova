@@ -271,6 +271,26 @@ class WebViewPoolManager(
     private val allowedHttpOnce = ConcurrentHashMap.newKeySet<String>()
     private val compatByTab = ConcurrentHashMap<String, ResolvedSiteCompatibility>()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val safeBrowsingStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun hasPendingIncognitoCleanup(): Boolean =
+        appContext.getSharedPreferences(RUNTIME_FLAGS_PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_INCOGNITO_DIRTY, false)
+
+    private fun markIncognitoDirty(dirty: Boolean) {
+        appContext.getSharedPreferences(RUNTIME_FLAGS_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_INCOGNITO_DIRTY, dirty)
+            .apply()
+    }
+
+    private fun ensureSafeBrowsingStarted() {
+        if (safeBrowsingStarted.compareAndSet(false, true)) {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.START_SAFE_BROWSING)) {
+                runCatching { WebViewCompat.startSafeBrowsing(appContext) {} }
+            }
+        }
+    }
 
     fun isMultiProfileIsolationSupported(): Boolean =
         WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
@@ -390,6 +410,7 @@ class WebViewPoolManager(
         }
 
         return try {
+            ensureSafeBrowsingStarted()
             val wrappedContext = MutableContextWrapper(hostContext ?: appContext)
             val webView = NovaWebView(wrappedContext, appContext) { action, selectedText, contextSnippet ->
                 if (action == TextSelectionAction.TRANSLATE) {
@@ -427,6 +448,9 @@ class WebViewPoolManager(
                 }
             }
 
+            if (isIncognito) {
+                markIncognitoDirty(true)
+            }
             if (isMultiProfileIsolationSupported()) {
                 if (isIncognito) {
                     runCatching {
@@ -1409,6 +1433,8 @@ class WebViewPoolManager(
         onError: (String) -> Unit
     ): NovaWebView? {
         return try {
+            ensureSafeBrowsingStarted()
+            if (isIncognito) markIncognitoDirty(true)
             val wrappedContext = MutableContextWrapper(hostContext)
             val webView = NovaWebView(wrappedContext, appContext) { _, _, _ -> }.apply {
                 layoutParams = ViewGroup.LayoutParams(
@@ -1762,6 +1788,7 @@ class WebViewPoolManager(
                 ProfileStore.getInstance().deleteProfile(INCOGNITO_PROFILE_NAME)
             }
         }
+        markIncognitoDirty(false)
     }
 
     fun clearAllBrowsingCookiesAndStorage(profileId: String = "default") {
@@ -1817,6 +1844,8 @@ class WebViewPoolManager(
     }
 
     companion object {
+        private const val RUNTIME_FLAGS_PREFS = "nova_runtime_flags"
+        private const val KEY_INCOGNITO_DIRTY = "incognito_profile_dirty"
         private const val INCOGNITO_PROFILE_NAME = "nova_incognito"
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
