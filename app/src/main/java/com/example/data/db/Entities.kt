@@ -81,6 +81,16 @@ enum class DownloadCategory(val label: String) {
     OTHER("Other")
 }
 
+enum class DownloadPriority(val value: Int, val label: String) {
+    LOW(0, "Low"),
+    NORMAL(1, "Normal"),
+    HIGH(2, "High");
+
+    companion object {
+        fun fromValue(value: Int): DownloadPriority = entries.firstOrNull { it.value == value } ?: NORMAL
+    }
+}
+
 @Entity(tableName = "downloads")
 data class DownloadEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -96,7 +106,11 @@ data class DownloadEntity(
     val category: String = DownloadCategory.OTHER.name,
     val supportsResume: Boolean = false,
     val sha256: String? = null,
-    val safetyWarning: String? = null
+    val safetyWarning: String? = null,
+    val etag: String? = null,
+    val lastModified: String? = null,
+    @ColumnInfo(defaultValue = "1") val priority: Int = 1,
+    @ColumnInfo(defaultValue = "0") val retryCount: Int = 0
 )
 
 @Entity(tableName = "block_rules")

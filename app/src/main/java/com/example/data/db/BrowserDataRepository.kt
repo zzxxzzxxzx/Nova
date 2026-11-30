@@ -243,6 +243,15 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
 
     suspend fun getDownloadById(id: Long): DownloadEntity? = db.downloadDao().getById(id)
 
+    suspend fun getDownloadsByStatus(status: String): List<DownloadEntity> = db.downloadDao().getByStatus(status)
+
+    suspend fun findExistingDownloadByUrl(url: String): DownloadEntity? = db.downloadDao().findExistingByUrl(url)
+
+    suspend fun updateDownloadPriority(id: Long, priority: Int) = db.downloadDao().updatePriority(id, priority)
+
+    suspend fun updateDownloadStatus(id: Long, status: String, errorMessage: String? = null) =
+        db.downloadDao().updateStatus(id, status, errorMessage)
+
     suspend fun deleteDownload(id: Long) = db.downloadDao().deleteById(id)
 
     suspend fun clearDownloads() = db.downloadDao().clearAll()

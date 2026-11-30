@@ -6,7 +6,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -19,6 +21,7 @@ import com.example.R
 import com.example.data.db.BrowserDataRepository
 import com.example.data.db.DownloadCategory
 import com.example.data.db.DownloadEntity
+import com.example.data.db.DownloadPriority
 import com.example.data.db.DownloadStatus
 import com.example.security.SafeBrowsingChecker
 import kotlinx.coroutines.CancellationException
@@ -27,15 +30,31 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+data class DownloadLiveMetrics(
+    val speedBytesPerSec: Long = 0L,
+    val etaSeconds: Long = -1L,
+    val formattedSpeed: String = "--",
+    val formattedEta: String = "--"
+)
 
 class NovaDownloadManager(
     private val context: Context,
@@ -53,8 +72,22 @@ class NovaDownloadManager(
     private val notificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+    private val _liveMetrics = MutableStateFlow<Map<Long, DownloadLiveMetrics>>(emptyMap())
+    val liveMetrics: StateFlow<Map<Long, DownloadLiveMetrics>> = _liveMetrics.asStateFlow()
+
+    @Volatile
+    var maxConcurrentDownloads: Int = 2
+
     @Volatile
     var wifiOnlyMode: Boolean = false
+        set(value) {
+            field = value
+            if (value && !isOnUnmeteredWifi()) {
+                pauseActiveDownloadsForWifi()
+            } else if (value && isOnUnmeteredWifi()) {
+                resumeWifiPendingDownloads()
+            }
+        }
 
     @Volatile
     var customTreeUri: String = ""
@@ -64,6 +97,75 @@ class NovaDownloadManager(
 
     init {
         ensureNotificationChannel()
+        registerNetworkCallback()
+        reconcileStaleDownloadsOnStartup()
+    }
+
+    private fun registerNetworkCallback() {
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    val isWifiOrUnmetered = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    if (isWifiOrUnmetered && wifiOnlyMode) {
+                        resumeWifiPendingDownloads()
+                    }
+                }
+            })
+        }
+    }
+
+    private fun reconcileStaleDownloadsOnStartup() {
+        scope.launch {
+            val stale = repository.getDownloadsByStatus(DownloadStatus.RUNNING.name)
+            stale.forEach { entity ->
+                repository.updateDownload(
+                    entity.copy(
+                        status = DownloadStatus.PAUSED.name,
+                        errorMessage = "Interrupted by app shutdown"
+                    )
+                )
+            }
+            dispatchQueue()
+        }
+    }
+
+    private fun pauseActiveDownloadsForWifi() {
+        scope.launch {
+            activeJobs.keys.forEach { id ->
+                val entity = repository.getDownloadById(id)
+                if (entity != null && entity.status == DownloadStatus.RUNNING.name) {
+                    activeJobs[id]?.cancel()
+                    activeJobs.remove(id)
+                    repository.updateDownload(
+                        entity.copy(
+                            status = DownloadStatus.PAUSED.name,
+                            errorMessage = "Waiting for Wi-Fi connection"
+                        )
+                    )
+                    updateNotification(entity, ongoing = false)
+                }
+            }
+        }
+    }
+
+    private fun resumeWifiPendingDownloads() {
+        scope.launch {
+            val paused = repository.getDownloadsByStatus(DownloadStatus.PAUSED.name)
+            paused.filter { it.errorMessage?.contains("Wi-Fi", ignoreCase = true) == true }.forEach {
+                repository.updateDownload(
+                    it.copy(
+                        status = DownloadStatus.PENDING.name,
+                        errorMessage = null
+                    )
+                )
+            }
+            dispatchQueue()
+        }
     }
 
     fun updateStoragePreference(treeUri: String, folderLabel: String) {
@@ -161,7 +263,8 @@ class NovaDownloadManager(
         userAgent: String? = null,
         contentDisposition: String? = null,
         mimeType: String? = null,
-        contentLength: Long = -1L
+        contentLength: Long = -1L,
+        priority: DownloadPriority = DownloadPriority.NORMAL
     ) {
         val resolvedMeta = DownloadFileResolver.resolveMetadata(
             url = url,
@@ -174,9 +277,15 @@ class NovaDownloadManager(
         val warning = safeBrowsingChecker.assessDownloadSafety(initialName, url, resolvedMime)
 
         scope.launch {
+            // Prevent duplicate downloads if identical URL is currently pending or running
+            val existing = repository.findExistingDownloadByUrl(url)
+            if (existing != null && (existing.status == DownloadStatus.RUNNING.name || existing.status == DownloadStatus.PENDING.name)) {
+                return@launch
+            }
+
             val shouldPauseForWifi = wifiOnlyMode && !isOnUnmeteredWifi()
             val stagingFile = resolveUniqueFile(getStagingDirectory(), "${System.currentTimeMillis()}_$initialName.part")
-            val id = repository.insertDownload(
+            repository.insertDownload(
                 DownloadEntity(
                     fileName = initialName,
                     url = url,
@@ -188,11 +297,31 @@ class NovaDownloadManager(
                     errorMessage = if (shouldPauseForWifi) "Waiting for Wi-Fi connection" else null,
                     category = category.name,
                     supportsResume = false,
-                    safetyWarning = warning
+                    safetyWarning = warning,
+                    priority = priority.value,
+                    retryCount = 0
                 )
             )
+
             if (!shouldPauseForWifi) {
-                startOrResume(id, userAgent)
+                dispatchQueue()
+            }
+        }
+    }
+
+    fun dispatchQueue() {
+        scope.launch {
+            if (wifiOnlyMode && !isOnUnmeteredWifi()) {
+                return@launch
+            }
+            val activeCount = activeJobs.size
+            val availableSlots = (maxConcurrentDownloads - activeCount).coerceAtLeast(0)
+            if (availableSlots <= 0) return@launch
+
+            val pendingDownloads = repository.getDownloadsByStatus(DownloadStatus.PENDING.name)
+            val candidates = pendingDownloads.filter { !activeJobs.containsKey(it.id) }.take(availableSlots)
+            candidates.forEach { entity ->
+                startOrResume(entity.id, userAgent = null)
             }
         }
     }
@@ -200,6 +329,7 @@ class NovaDownloadManager(
     fun pauseDownload(downloadId: Long) {
         activeJobs[downloadId]?.cancel()
         activeJobs.remove(downloadId)
+        _liveMetrics.update { it - downloadId }
         scope.launch {
             val existing = repository.getDownloadById(downloadId) ?: return@launch
             if (existing.status == DownloadStatus.RUNNING.name || existing.status == DownloadStatus.PENDING.name) {
@@ -207,28 +337,57 @@ class NovaDownloadManager(
                 repository.updateDownload(updated)
                 updateNotification(updated, ongoing = false)
             }
+            dispatchQueue()
         }
     }
 
     fun resumeDownload(downloadId: Long) {
-        if (wifiOnlyMode && !isOnUnmeteredWifi()) {
-            scope.launch {
-                val existing = repository.getDownloadById(downloadId) ?: return@launch
+        scope.launch {
+            val existing = repository.getDownloadById(downloadId) ?: return@launch
+            if (wifiOnlyMode && !isOnUnmeteredWifi()) {
                 repository.updateDownload(
                     existing.copy(
                         status = DownloadStatus.PAUSED.name,
                         errorMessage = "Waiting for Wi-Fi connection"
                     )
                 )
+                return@launch
             }
-            return
+            repository.updateDownload(
+                existing.copy(
+                    status = DownloadStatus.PENDING.name,
+                    errorMessage = null
+                )
+            )
+            dispatchQueue()
         }
-        startOrResume(downloadId, userAgent = null)
+    }
+
+    fun retryDownload(downloadId: Long) {
+        scope.launch {
+            val existing = repository.getDownloadById(downloadId) ?: return@launch
+            repository.updateDownload(
+                existing.copy(
+                    status = DownloadStatus.PENDING.name,
+                    errorMessage = null,
+                    retryCount = 0
+                )
+            )
+            dispatchQueue()
+        }
+    }
+
+    fun setDownloadPriority(downloadId: Long, priority: DownloadPriority) {
+        scope.launch {
+            repository.updateDownloadPriority(downloadId, priority.value)
+            dispatchQueue()
+        }
     }
 
     fun cancelDownload(downloadId: Long) {
         activeJobs[downloadId]?.cancel()
         activeJobs.remove(downloadId)
+        _liveMetrics.update { it - downloadId }
         scope.launch {
             val existing = repository.getDownloadById(downloadId) ?: return@launch
             if (!existing.filePath.startsWith("content://")) {
@@ -236,6 +395,28 @@ class NovaDownloadManager(
             }
             repository.updateDownload(existing.copy(status = DownloadStatus.CANCELLED.name))
             notificationManager.cancel(NOTIF_BASE_ID + downloadId.toInt())
+            dispatchQueue()
+        }
+    }
+
+    fun removeDownload(downloadId: Long, deleteFileFromDisk: Boolean = false) {
+        activeJobs[downloadId]?.cancel()
+        activeJobs.remove(downloadId)
+        _liveMetrics.update { it - downloadId }
+        scope.launch {
+            val existing = repository.getDownloadById(downloadId) ?: return@launch
+            if (deleteFileFromDisk) {
+                if (existing.filePath.startsWith("content://")) {
+                    runCatching {
+                        context.contentResolver.delete(Uri.parse(existing.filePath), null, null)
+                    }
+                } else if (existing.filePath.isNotBlank()) {
+                    runCatching { File(existing.filePath).delete() }
+                }
+            }
+            repository.deleteDownload(existing)
+            notificationManager.cancel(NOTIF_BASE_ID + downloadId.toInt())
+            dispatchQueue()
         }
     }
 
@@ -277,23 +458,26 @@ class NovaDownloadManager(
                     return@launch
                 }
 
-                fun executeDownloadCall(rangeOffset: Long): okhttp3.Response {
+                fun executeDownloadCall(rangeOffset: Long, etag: String?): okhttp3.Response {
                     val requestBuilder = Request.Builder().url(entity.url)
                     if (!userAgent.isNullOrBlank()) {
                         requestBuilder.header("User-Agent", userAgent)
                     }
                     if (rangeOffset > 0L) {
                         requestBuilder.header("Range", "bytes=$rangeOffset-")
+                        if (!etag.isNullOrBlank()) {
+                            requestBuilder.header("If-Range", etag)
+                        }
                     }
                     return client.newCall(requestBuilder.build()).execute()
                 }
 
-                var response = executeDownloadCall(existingBytes)
+                var response = executeDownloadCall(existingBytes, current.etag)
                 if (response.code == 416 && existingBytes > 0L) {
                     response.close()
                     existingBytes = 0L
                     runCatching { stagingFile.delete() }
-                    response = executeDownloadCall(0L)
+                    response = executeDownloadCall(0L, null)
                 }
 
                 response.use { res ->
@@ -311,7 +495,17 @@ class NovaDownloadManager(
                         res.header("Accept-Ranges").orEmpty().contains("bytes", ignoreCase = true)
 
                     val isPartial = res.code == 206
-                    val appendMode = isPartial && existingBytes > 0L
+                    var appendMode = isPartial && existingBytes > 0L
+                    // Graceful fallback: If server sent 200 OK despite requesting Range, restart from 0
+                    if (!isPartial && existingBytes > 0L) {
+                        appendMode = false
+                        existingBytes = 0L
+                        runCatching { stagingFile.delete() }
+                    }
+
+                    val respEtag = res.header("ETag")?.trim('"')
+                    val respLastModified = res.header("Last-Modified")
+
                     val body = res.body ?: throw IllegalStateException("Empty response body")
                     val contentLen = body.contentLength()
                     val totalSize = when {
@@ -320,7 +514,6 @@ class NovaDownloadManager(
                         else -> current.totalBytes
                     }
 
-                    // Re-resolve filename and MIME from final redirected URL and response headers
                     val finalUrl = res.request.url.toString()
                     val respDisposition = res.header("Content-Disposition")
                     val respContentType = res.header("Content-Type") ?: body.contentType()?.toString()
@@ -346,16 +539,24 @@ class NovaDownloadManager(
                             safetyWarning = updatedWarn,
                             totalBytes = totalSize,
                             downloadedBytes = 0L,
-                            supportsResume = serverSupportsRanges
+                            supportsResume = serverSupportsRanges,
+                            etag = respEtag ?: current.etag,
+                            lastModified = respLastModified ?: current.lastModified
                         )
                     } else {
                         current = current.copy(
                             totalBytes = totalSize,
                             downloadedBytes = existingBytes,
-                            supportsResume = serverSupportsRanges
+                            supportsResume = serverSupportsRanges,
+                            etag = respEtag ?: current.etag,
+                            lastModified = respLastModified ?: current.lastModified
                         )
                     }
                     repository.updateDownload(current)
+
+                    var smoothedSpeed = 0.0
+                    var lastSpeedCalcTime = System.currentTimeMillis()
+                    var bytesAtLastSpeedCalc = if (appendMode) existingBytes else 0L
 
                     body.byteStream().use { input ->
                         FileOutputStream(stagingFile, appendMode).use { output ->
@@ -370,7 +571,31 @@ class NovaDownloadManager(
                                 bytesWritten += read
 
                                 val now = System.currentTimeMillis()
-                                if (now - lastUpdateAt > 400L) {
+                                val timeDelta = now - lastSpeedCalcTime
+                                if (timeDelta >= 500L) {
+                                    val bytesDelta = bytesWritten - bytesAtLastSpeedCalc
+                                    val instantSpeed = (bytesDelta * 1000.0) / timeDelta
+                                    smoothedSpeed = if (smoothedSpeed <= 0.0) instantSpeed else (0.7 * smoothedSpeed + 0.3 * instantSpeed)
+                                    lastSpeedCalcTime = now
+                                    bytesAtLastSpeedCalc = bytesWritten
+
+                                    val speedBytesPerSec = smoothedSpeed.toLong().coerceAtLeast(0L)
+                                    val remainingBytes = if (totalSize > 0L) (totalSize - bytesWritten).coerceAtLeast(0L) else -1L
+                                    val etaSeconds = if (remainingBytes > 0L && speedBytesPerSec > 0L) {
+                                        remainingBytes / speedBytesPerSec
+                                    } else -1L
+
+                                    _liveMetrics.update {
+                                        it + (downloadId to DownloadLiveMetrics(
+                                            speedBytesPerSec = speedBytesPerSec,
+                                            etaSeconds = etaSeconds,
+                                            formattedSpeed = formatSpeed(speedBytesPerSec),
+                                            formattedEta = formatEta(etaSeconds)
+                                        ))
+                                    }
+                                }
+
+                                if (now - lastUpdateAt > 500L) {
                                     lastUpdateAt = now
                                     current = current.copy(downloadedBytes = bytesWritten)
                                     repository.updateDownload(current)
@@ -381,7 +606,8 @@ class NovaDownloadManager(
                         }
                     }
 
-                    // Inspect actual downloaded bytes / ZIP container before finalizing name & MIME
+                    _liveMetrics.update { it - downloadId }
+
                     val actualBytesWritten = stagingFile.length().coerceAtLeast(0L)
                     val verifiedMeta = DownloadFileResolver.inspectFileSignatureAndUpgrade(
                         file = stagingFile,
@@ -416,20 +642,45 @@ class NovaDownloadManager(
                     updateNotification(current, ongoing = false)
                 }
             } catch (e: CancellationException) {
+                _liveMetrics.update { it - downloadId }
                 throw e
             } catch (e: Exception) {
-                val failed = current.copy(
-                    status = DownloadStatus.FAILED.name,
-                    errorMessage = e.localizedMessage ?: "Download error"
-                )
-                repository.updateDownload(failed)
-                updateNotification(failed, ongoing = false)
+                _liveMetrics.update { it - downloadId }
+                handleDownloadError(current, e)
             } finally {
                 activeJobs.remove(downloadId)
+                dispatchQueue()
             }
         }
         activeJobs[downloadId] = job
         job.start()
+    }
+
+    private suspend fun handleDownloadError(entity: DownloadEntity, exception: Exception) {
+        val isRecoverable = exception is IOException ||
+            exception is SocketTimeoutException ||
+            exception is UnknownHostException
+
+        if (isRecoverable && entity.retryCount < 3) {
+            val nextRetry = entity.retryCount + 1
+            val backoffMs = (1L shl nextRetry) * 1000L
+            val retrying = entity.copy(
+                status = DownloadStatus.PENDING.name,
+                retryCount = nextRetry,
+                errorMessage = "Network glitch. Auto-retrying ($nextRetry/3)..."
+            )
+            repository.updateDownload(retrying)
+            updateNotification(retrying, ongoing = false)
+            delay(backoffMs)
+            dispatchQueue()
+        } else {
+            val failed = entity.copy(
+                status = DownloadStatus.FAILED.name,
+                errorMessage = exception.localizedMessage ?: "Download error"
+            )
+            repository.updateDownload(failed)
+            updateNotification(failed, ongoing = false)
+        }
     }
 
     private suspend fun saveDataUriDownload(entity: DownloadEntity, stagingFile: File) {
@@ -599,7 +850,6 @@ class NovaDownloadManager(
         val raw = download.filePath
         if (raw.startsWith("content://")) {
             val uri = Uri.parse(raw)
-            // Verify URI is still readable
             context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { }
                 ?: error("Downloaded file is no longer accessible.")
             return uri
@@ -691,5 +941,23 @@ class NovaDownloadManager(
     companion object {
         private const val CHANNEL_ID = "nova_downloads_channel"
         private const val NOTIF_BASE_ID = 4100
+
+        fun formatSpeed(bytesPerSec: Long): String {
+            return when {
+                bytesPerSec <= 0L -> "--"
+                bytesPerSec < 1024L -> "$bytesPerSec B/s"
+                bytesPerSec < 1024L * 1024L -> "${bytesPerSec / 1024L} KB/s"
+                else -> String.format(Locale.US, "%.1f MB/s", bytesPerSec / (1024.0 * 1024.0))
+            }
+        }
+
+        fun formatEta(seconds: Long): String {
+            return when {
+                seconds <= 0L -> "--"
+                seconds < 60L -> "${seconds}s"
+                seconds < 3600L -> "${seconds / 60L}m ${seconds % 60L}s"
+                else -> "${seconds / 3600L}h ${(seconds % 3600L) / 60L}m"
+            }
+        }
     }
 }

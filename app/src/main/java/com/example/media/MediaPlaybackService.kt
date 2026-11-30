@@ -25,24 +25,39 @@ class MediaPlaybackService : Service() {
     private lateinit var audioManager: AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
     private var isPlaying = false
+    private var wasPlayingBeforeTransientLoss = false
     private var currentTitle = "Playing web media"
     private var currentOrigin = "NOVA Browser"
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                wasPlayingBeforeTransientLoss = false
                 isPlaying = false
                 sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PAUSE))
                 updatePlaybackState()
                 updateNotification()
             }
 
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                if (isPlaying) {
+                    wasPlayingBeforeTransientLoss = true
+                    isPlaying = false
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PAUSE))
+                    updatePlaybackState()
+                    updateNotification()
+                }
+            }
+
             AudioManager.AUDIOFOCUS_GAIN -> {
-                isPlaying = true
-                sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PLAY))
-                updatePlaybackState()
-                updateNotification()
+                if (wasPlayingBeforeTransientLoss) {
+                    wasPlayingBeforeTransientLoss = false
+                    isPlaying = true
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PLAY))
+                    updatePlaybackState()
+                    updateNotification()
+                }
             }
         }
     }
@@ -67,6 +82,22 @@ class MediaPlaybackService : Service() {
                     sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PAUSE))
                     updatePlaybackState()
                     updateNotification()
+                }
+
+                override fun onFastForward() {
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_FORWARD))
+                }
+
+                override fun onRewind() {
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_REWIND))
+                }
+
+                override fun onSkipToNext() {
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_FORWARD))
+                }
+
+                override fun onSkipToPrevious() {
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_REWIND))
                 }
 
                 override fun onStop() {
@@ -103,6 +134,14 @@ class MediaPlaybackService : Service() {
                 startForeground(NOTIFICATION_ID, buildNotification())
             }
 
+            ACTION_FAST_FORWARD -> {
+                sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_FORWARD))
+            }
+
+            ACTION_REWIND -> {
+                sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_REWIND))
+            }
+
             ACTION_STOP -> {
                 stopSelfSafely()
             }
@@ -116,7 +155,7 @@ class MediaPlaybackService : Service() {
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
                 .setOnAudioFocusChangeListener(audioFocusListener)
@@ -158,7 +197,11 @@ class MediaPlaybackService : Service() {
                 .setActions(
                     PlaybackStateCompat.ACTION_PLAY or
                         PlaybackStateCompat.ACTION_PAUSE or
-                        PlaybackStateCompat.ACTION_STOP
+                        PlaybackStateCompat.ACTION_STOP or
+                        PlaybackStateCompat.ACTION_FAST_FORWARD or
+                        PlaybackStateCompat.ACTION_REWIND or
+                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                        PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
                 )
                 .setState(state, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1f)
                 .build()
@@ -178,16 +221,30 @@ class MediaPlaybackService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val toggleIntent = PendingIntent.getService(
+        val rewindIntent = PendingIntent.getService(
             this,
             1,
+            Intent(this, MediaPlaybackService::class.java).setAction(ACTION_REWIND),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val toggleIntent = PendingIntent.getService(
+            this,
+            2,
             Intent(this, MediaPlaybackService::class.java).setAction(ACTION_TOGGLE_PLAY),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val forwardIntent = PendingIntent.getService(
+            this,
+            3,
+            Intent(this, MediaPlaybackService::class.java).setAction(ACTION_FAST_FORWARD),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
         val stopIntent = PendingIntent.getService(
             this,
-            2,
+            4,
             Intent(this, MediaPlaybackService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -202,12 +259,14 @@ class MediaPlaybackService : Service() {
             .setContentIntent(contentIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(isPlaying)
+            .addAction(android.R.drawable.ic_media_rew, "-10s", rewindIntent)
             .addAction(toggleIcon, toggleLabel, toggleIntent)
+            .addAction(android.R.drawable.ic_media_ff, "+10s", forwardIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopIntent)
             .setStyle(
                 androidx.media.app.NotificationCompat.MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)
-                    .setShowActionsInCompactView(0, 1)
+                    .setShowActionsInCompactView(0, 1, 2)
             )
             .build()
     }
@@ -247,6 +306,8 @@ class MediaPlaybackService : Service() {
         const val NOTIFICATION_ID = 5201
         const val ACTION_START_OR_UPDATE = "com.example.media.START_OR_UPDATE"
         const val ACTION_TOGGLE_PLAY = "com.example.media.TOGGLE_PLAY"
+        const val ACTION_FAST_FORWARD = "com.example.media.FAST_FORWARD"
+        const val ACTION_REWIND = "com.example.media.REWIND"
         const val ACTION_STOP = "com.example.media.STOP"
         const val ACTION_MEDIA_COMMAND = "com.example.media.COMMAND"
 
@@ -256,6 +317,8 @@ class MediaPlaybackService : Service() {
         const val EXTRA_COMMAND = "extra_command"
         const val CMD_PLAY = "play"
         const val CMD_PAUSE = "pause"
+        const val CMD_FORWARD = "forward"
+        const val CMD_REWIND = "rewind"
 
         fun startOrUpdate(context: Context, title: String, origin: String, isPlaying: Boolean) {
             val intent = Intent(context, MediaPlaybackService::class.java).apply {

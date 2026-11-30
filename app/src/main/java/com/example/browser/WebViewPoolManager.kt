@@ -1542,6 +1542,12 @@ class WebViewPoolManager(
         runCatching { webView.evaluateJavascript(js, null) }
     }
 
+    fun seekActiveMedia(tabId: String, deltaSeconds: Int) {
+        val webView = getExistingWebView(tabId) ?: return
+        val js = "document.querySelectorAll('video,audio').forEach(function(e){ try { e.currentTime += ($deltaSeconds); } catch(_){} });"
+        runCatching { webView.evaluateJavascript(js, null) }
+    }
+
     fun setMediaPlaybackRate(tabId: String, rate: Float) {
         val webView = getExistingWebView(tabId) ?: return
         val safeRate = rate.coerceIn(0.5f, 2.0f)

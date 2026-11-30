@@ -90,6 +90,7 @@ import com.example.diagnostics.FullDiagnosticReport
 import com.example.diagnostics.NovaDiagnostics
 import com.example.diagnostics.SystemHealthSnapshot
 import com.example.downloads.NovaDownloadManager
+import com.example.media.MediaLibraryManager
 import com.example.media.MediaPlaybackPolicy
 import com.example.media.MediaPlaybackService
 import com.example.media.MediaTransitionEvent
@@ -150,6 +151,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     val downloadManager = NovaDownloadManager(application, dataRepository, safeBrowsingChecker)
     val sitePermissionManager = SitePermissionManager(application, dataRepository, viewModelScope)
     val mediaLifecycleManager = NovaMediaLifecycleManager(application)
+    val mediaLibraryManager = MediaLibraryManager(application, dataRepository)
 
     val settings: StateFlow<BrowserSettings> = settingsRepository.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, BrowserSettings())
@@ -2921,6 +2923,16 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 webViewPool.controlActiveMedia(active.id, play = false)
                 updateTab(active.id) { it.copy(isMediaPlaying = false) }
                 MediaPlaybackService.stop(getApplication())
+            }
+            MediaPlaybackService.CMD_FORWARD -> {
+                if (!active.isHomePage) {
+                    webViewPool.seekActiveMedia(active.id, 10)
+                }
+            }
+            MediaPlaybackService.CMD_REWIND -> {
+                if (!active.isHomePage) {
+                    webViewPool.seekActiveMedia(active.id, -10)
+                }
             }
         }
     }

@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
         TabSessionEntity::class,
         TabSessionMetadataEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -103,6 +103,14 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runLoggedMigration(7, 8) {
+                    ensurePhase4DownloadQueueColumns(db)
+                }
+            }
+        }
+
         internal const val SQL_CREATE_BROWSER_PROFILES = """
             CREATE TABLE IF NOT EXISTS browser_profiles (
                 id TEXT NOT NULL PRIMARY KEY,
@@ -139,7 +147,11 @@ abstract class NovaDatabase : RoomDatabase() {
                 category TEXT NOT NULL,
                 supportsResume INTEGER NOT NULL,
                 sha256 TEXT,
-                safetyWarning TEXT
+                safetyWarning TEXT,
+                etag TEXT,
+                lastModified TEXT,
+                priority INTEGER NOT NULL DEFAULT 1,
+                retryCount INTEGER NOT NULL DEFAULT 0
             )
         """
 
@@ -273,7 +285,8 @@ abstract class NovaDatabase : RoomDatabase() {
         private data class ExpectedColumnSpec(
             val type: String,
             val notNull: Boolean,
-            val primaryKey: Int
+            val primaryKey: Int,
+            val defaultValue: String? = null
         )
 
         private val EXPECTED_DOWNLOAD_SCHEMA = mapOf(
@@ -290,7 +303,11 @@ abstract class NovaDatabase : RoomDatabase() {
             "category" to ExpectedColumnSpec("TEXT", notNull = true, primaryKey = 0),
             "supportsResume" to ExpectedColumnSpec("INTEGER", notNull = true, primaryKey = 0),
             "sha256" to ExpectedColumnSpec("TEXT", notNull = false, primaryKey = 0),
-            "safetyWarning" to ExpectedColumnSpec("TEXT", notNull = false, primaryKey = 0)
+            "safetyWarning" to ExpectedColumnSpec("TEXT", notNull = false, primaryKey = 0),
+            "etag" to ExpectedColumnSpec("TEXT", notNull = false, primaryKey = 0),
+            "lastModified" to ExpectedColumnSpec("TEXT", notNull = false, primaryKey = 0),
+            "priority" to ExpectedColumnSpec("INTEGER", notNull = true, primaryKey = 0, defaultValue = "1"),
+            "retryCount" to ExpectedColumnSpec("INTEGER", notNull = true, primaryKey = 0, defaultValue = "0")
         )
 
         private fun reconcileDownloadsTable(db: SupportSQLiteDatabase) {
@@ -320,7 +337,11 @@ abstract class NovaDatabase : RoomDatabase() {
                     category TEXT NOT NULL,
                     supportsResume INTEGER NOT NULL,
                     sha256 TEXT,
-                    safetyWarning TEXT
+                    safetyWarning TEXT,
+                    etag TEXT,
+                    lastModified TEXT,
+                    priority INTEGER NOT NULL DEFAULT 1,
+                    retryCount INTEGER NOT NULL DEFAULT 0
                 )
                 """.trimIndent()
             )
@@ -350,13 +371,18 @@ abstract class NovaDatabase : RoomDatabase() {
             val urlExpr = if ("url" in cols) "COALESCE(url, '')" else "''"
             val mimeExpr = if ("mimeType" in cols) "COALESCE(mimeType, 'application/octet-stream')" else "'application/octet-stream'"
             val statusExpr = if ("status" in cols) "COALESCE(status, 'PENDING')" else "'PENDING'"
+            val etagExpr = if ("etag" in cols) "etag" else "NULL"
+            val lastModifiedExpr = if ("lastModified" in cols) "lastModified" else "NULL"
+            val priorityExpr = if ("priority" in cols) "COALESCE(priority, 1)" else "1"
+            val retryCountExpr = if ("retryCount" in cols) "COALESCE(retryCount, 0)" else "0"
 
             db.execSQL(
                 """
                 INSERT INTO downloads_reconciled (
                     id, fileName, url, mimeType, totalBytes, downloadedBytes,
                     status, filePath, errorMessage, createdAt, category,
-                    supportsResume, sha256, safetyWarning
+                    supportsResume, sha256, safetyWarning, etag, lastModified,
+                    priority, retryCount
                 )
                 SELECT
                     id,
@@ -372,7 +398,11 @@ abstract class NovaDatabase : RoomDatabase() {
                     $categoryExpr,
                     $resumeExpr,
                     $shaExpr,
-                    $warningExpr
+                    $warningExpr,
+                    $etagExpr,
+                    $lastModifiedExpr,
+                    $priorityExpr,
+                    $retryCountExpr
                 FROM downloads
                 """.trimIndent()
             )
@@ -467,6 +497,17 @@ abstract class NovaDatabase : RoomDatabase() {
             db.execSQL(SQL_CREATE_CLIPBOARD_CREATED_INDEX)
         }
 
+        private fun ensurePhase4DownloadQueueColumns(db: SupportSQLiteDatabase) {
+            if (readTableColumns(db, "downloads").isEmpty()) {
+                db.execSQL(SQL_CREATE_DOWNLOADS)
+            } else {
+                ensureColumn(db, "downloads", "etag", "TEXT")
+                ensureColumn(db, "downloads", "lastModified", "TEXT")
+                ensureColumn(db, "downloads", "priority", "INTEGER NOT NULL DEFAULT 1")
+                ensureColumn(db, "downloads", "retryCount", "INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         private fun seedDefaultProfileRow(db: SupportSQLiteDatabase) {
             val now = System.currentTimeMillis()
             db.execSQL(
@@ -508,9 +549,15 @@ abstract class NovaDatabase : RoomDatabase() {
                     val expected = EXPECTED_DOWNLOAD_SCHEMA[name] ?: return false
                     val type = cursor.getString(typeIndex)?.uppercase() ?: ""
                     val notNull = cursor.getInt(notNullIndex) != 0
-                    val defaultValue = if (cursor.isNull(dfltIndex)) null else cursor.getString(dfltIndex)
+                    val defaultValue = if (cursor.isNull(dfltIndex)) null else cursor.getString(dfltIndex)?.trim('\'')
+                    val expectedDefault = expected.defaultValue
+                    val defaultMatches = if (expectedDefault == null) {
+                        defaultValue == null
+                    } else {
+                        defaultValue == expectedDefault
+                    }
                     val pk = cursor.getInt(pkIndex)
-                    if (type != expected.type || notNull != expected.notNull || defaultValue != null || pk != expected.primaryKey) {
+                    if (type != expected.type || notNull != expected.notNull || !defaultMatches || pk != expected.primaryKey) {
                         return false
                     }
                     found.add(name)
@@ -568,7 +615,15 @@ abstract class NovaDatabase : RoomDatabase() {
                 NovaDatabase::class.java,
                 "nova_browser.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8
+                )
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

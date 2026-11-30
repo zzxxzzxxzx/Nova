@@ -142,11 +142,23 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun getById(id: Long): DownloadEntity?
 
+    @Query("SELECT * FROM downloads WHERE status = :status ORDER BY priority DESC, createdAt ASC")
+    suspend fun getByStatus(status: String): List<DownloadEntity>
+
+    @Query("SELECT * FROM downloads WHERE url = :url AND status != 'CANCELLED' LIMIT 1")
+    suspend fun findExistingByUrl(url: String): DownloadEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(download: DownloadEntity): Long
 
     @Update
     suspend fun update(download: DownloadEntity)
+
+    @Query("UPDATE downloads SET priority = :priority WHERE id = :id")
+    suspend fun updatePriority(id: Long, priority: Int)
+
+    @Query("UPDATE downloads SET status = :status, errorMessage = :errorMessage WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String, errorMessage: String? = null)
 
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteById(id: Long)
