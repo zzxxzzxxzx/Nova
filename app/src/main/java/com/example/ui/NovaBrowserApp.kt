@@ -300,7 +300,7 @@ fun NovaBrowserApp(
         isIncognito = activeTab.isIncognito
     ) {
         Scaffold(
-            containerColor = Color.Transparent,
+            containerColor = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground,
             snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { _ ->
@@ -327,6 +327,8 @@ fun NovaBrowserApp(
                                     )
                                 } else if (activeTab.isHomePage) {
                                     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+                                    val recentHistory by viewModel.history.collectAsStateWithLifecycle()
+                                    val homeBookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
                                     HomeScreen(
                                         settings = settings,
                                         favorites = favorites,
@@ -366,7 +368,9 @@ fun NovaBrowserApp(
                                         onOpenClipboardManager = viewModel::openClipboardSheet,
                                         onOpenPageComparison = { viewModel.openPageComparison() },
                                         onOpenImageSearch = { viewModel.openImageSearchDialog(null) },
-                                        onOpenAutomation = { viewModel.navigateToScreen(NovaScreen.AUTOMATION) }
+                                        onOpenAutomation = { viewModel.navigateToScreen(NovaScreen.AUTOMATION) },
+                                        recentHistory = if (activeTab.isIncognito) emptyList() else recentHistory,
+                                        bookmarks = if (activeTab.isIncognito) emptyList() else homeBookmarks
                                     )
                                 } else {
                                     val isCurrentBookmarked by remember(activeTab.url) {
@@ -1124,7 +1128,7 @@ fun NovaBrowserApp(
                         val glass = LocalNovaGlass.current
                         AlertDialog(
                             onDismissRequest = { viewModel.confirmAutomationSensitiveAction(false) },
-                            containerColor = glass.solidDialogBg,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             title = { Text("Confirm Automation Action") },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1181,7 +1185,7 @@ fun WebsitePermissionPromptDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text("$permissionTitle Requested") },

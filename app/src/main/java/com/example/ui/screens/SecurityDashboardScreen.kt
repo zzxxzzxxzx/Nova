@@ -8,35 +8,40 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Cookie
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.GppGood
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.Rule
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -45,11 +50,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -77,10 +84,17 @@ import com.example.security.DomainPrivacyReport
 import com.example.security.SecurityRiskLevel
 import com.example.security.SiteCookieInspection
 import com.example.ui.NovaBrowserViewModel
-import com.example.ui.theme.GlassCard
-import com.example.ui.theme.GlassIconButton
-import com.example.ui.theme.LocalNovaGlass
-import com.example.ui.theme.novaOutlinedTextFieldColors
+import com.example.ui.components.NovaAlertDialog
+import com.example.ui.components.NovaCard
+import com.example.ui.components.NovaOutlinedButton
+import com.example.ui.components.NovaPrimaryButton
+import com.example.ui.components.NovaSectionCard
+import com.example.ui.components.NovaSegmentedControl
+import com.example.ui.components.NovaSwitchRow
+import com.example.ui.components.NovaTextField
+import com.example.ui.components.NovaTonalIconButton
+import com.example.ui.components.NovaTopAppBar
+import com.example.ui.theme.NovaSpacing
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,7 +110,6 @@ fun SecurityDashboardScreen(
     viewModel: NovaBrowserViewModel,
     onBack: () -> Unit
 ) {
-    val glass = LocalNovaGlass.current
     val scrollState = rememberScrollState()
     var newDomainInput by remember { mutableStateOf("") }
     var isExceptionInput by remember { mutableStateOf(false) }
@@ -163,173 +176,214 @@ fun SecurityDashboardScreen(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            NovaTopAppBar(
+                title = "Security Dashboard",
+                subtitle = activeSessionLabel,
+                navigationIconModifier = Modifier.testTag("security_back_button"),
+                onNavigateBack = onBack
+            )
+        }
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .widthIn(max = 680.dp)
-                .align(Alignment.TopCenter)
+                .padding(innerPadding)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GlassIconButton(
-                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back",
-                    onClick = onBack,
-                    modifier = Modifier.testTag("security_back_button")
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = "Security Dashboard",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .widthIn(max = 700.dp)
+                    .align(Alignment.TopCenter)
                     .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)
             ) {
-                // Unified Security Posture Card
-                GlassCard(shape = RoundedCornerShape(24.dp), elevated = true) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                // 1. Security Overview Hero Card
+                NovaCard(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    elevated = true,
+                    contentPadding = PaddingValues(NovaSpacing.xl)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = CircleShape,
+                            color = if (allProtectionsOn) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            },
+                            modifier = Modifier.size(52.dp)
                         ) {
-                            val badgeColor = if (allProtectionsOn) glass.successColor else glass.warningColor
-                            Surface(
-                                shape = CircleShape,
-                                color = if (allProtectionsOn) glass.successContainer else glass.warningContainer,
-                                modifier = Modifier.size(54.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Shield,
-                                        contentDescription = null,
-                                        tint = badgeColor,
-                                        modifier = Modifier.size(30.dp)
-                                    )
-                                }
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Shield,
+                                    contentDescription = null,
+                                    tint = if (allProtectionsOn) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                )
                             }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        }
+                        Spacer(modifier = Modifier.width(NovaSpacing.lg))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                            ) {
+                                Text(
+                                    text = if (allProtectionsOn) "All Shields Active" else "Partial Protection",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.secondaryContainer
                                 ) {
                                     Text(
-                                        text = if (allProtectionsOn) "All Shields Active" else "Partial Protection",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                        text = activeSessionLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = 3.dp)
                                     )
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = glass.accentSoft
-                                    ) {
-                                        Text(
-                                            text = activeSessionLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = glass.accent,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
                                 }
-                                Text(
-                                    text = "Last check: $lastCheckText",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "URLhaus + Android Safe Browsing, tracker blocking, IDN defense, and WebView privacy layers.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = glass.accent
-                                )
                             }
+                            Text(
+                                text = "Last URL check: $lastCheckText",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "URLhaus + Android Safe Browsing, EasyList/EasyPrivacy filtering, IDN homograph check, and WebView cookie/UA protections.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
+                    }
 
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ProtectionPostureChip("Safe Browsing", settings.safeBrowsingEnabled)
-                            ProtectionPostureChip("Ads & Trackers", settings.adBlockerEnabled && settings.trackerProtectionEnabled)
-                            ProtectionPostureChip("HTTPS Check", settings.httpsOnlyWarning)
-                            ProtectionPostureChip("3P Cookies", settings.blockThirdPartyCookies || activeTab.isIncognito)
-                            ProtectionPostureChip("Anti-Fingerprint", antiFingerprintStatus.activeForCurrentSite)
-                            ProtectionPostureChip("IDN Defense", true)
-                        }
+                    Spacer(modifier = Modifier.height(NovaSpacing.md))
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
+                    ) {
+                        ProtectionPostureChip("Safe Browsing", settings.safeBrowsingEnabled)
+                        ProtectionPostureChip("Ads & Trackers", settings.adBlockerEnabled && settings.trackerProtectionEnabled)
+                        ProtectionPostureChip("HTTPS Check", settings.httpsOnlyWarning)
+                        ProtectionPostureChip("3P Cookies", settings.blockThirdPartyCookies || activeTab.isIncognito)
+                        ProtectionPostureChip("Anti-Fingerprint", antiFingerprintStatus.activeForCurrentSite)
+                        ProtectionPostureChip("IDN Defense", true)
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    StatGlassTile("Ads Blocked", settings.totalAdsBlocked.toString(), glass.accent, Modifier.weight(1f))
-                    StatGlassTile("Trackers Blocked", settings.totalTrackersBlocked.toString(), glass.successColor, Modifier.weight(1f))
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    StatGlassTile("Threats Blocked", settings.totalDangerousUrlsBlocked.toString(), glass.errorColor, Modifier.weight(1f))
-                    StatGlassTile("Subresources Blocked", settings.totalBlockedSubresources.toString(), glass.warningColor, Modifier.weight(1f))
+                // Blocking Counters Grid
+                Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                    ) {
+                        StatTile(
+                            label = "Ads Blocked",
+                            value = settings.totalAdsBlocked.toString(),
+                            valueColor = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatTile(
+                            label = "Trackers Blocked",
+                            value = settings.totalTrackersBlocked.toString(),
+                            valueColor = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                    ) {
+                        StatTile(
+                            label = "Threats Blocked",
+                            value = settings.totalDangerousUrlsBlocked.toString(),
+                            valueColor = if (settings.totalDangerousUrlsBlocked > 0) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatTile(
+                            label = "Subresources Blocked",
+                            value = settings.totalBlockedSubresources.toString(),
+                            valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
 
-                // Current Connection + TLS Details
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Active Tab Connection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            if (!activeTab.isHomePage && activeTab.url.isNotBlank()) {
-                                val hostLabel = BrowserUrlUtils.extractDisplayHost(activeTab.url)
-                                if (hostLabel.isNotBlank()) {
+                // 2. Active Tab Connection + TLS Details
+                NovaSectionCard(
+                    title = "Active Tab Connection",
+                    subtitle = if (!activeTab.isHomePage && activeTab.url.isNotBlank()) {
+                        BrowserUrlUtils.extractDisplayHost(activeTab.url).ifBlank { null }
+                    } else null,
+                    icon = if (activeTab.isHomePage || activeTab.isSecureHttps) Icons.Outlined.Lock else Icons.Outlined.WarningAmber
+                ) {
+                    if (activeTab.isHomePage || activeTab.url.isBlank()) {
+                        Text(
+                            text = "On NOVA Home (local screen — no external connection active)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (activeTab.isSecureHttps) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                } else {
+                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                                ) {
+                                    Icon(
+                                        imageVector = if (activeTab.isSecureHttps) Icons.Outlined.Lock else Icons.Outlined.WarningAmber,
+                                        contentDescription = null,
+                                        tint = if (activeTab.isSecureHttps) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        },
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                     Text(
-                                        text = hostLabel,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = glass.accent,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = if (activeTab.isSecureHttps) "HTTPS Encrypted Connection" else "Insecure HTTP Connection",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (activeTab.isSecureHttps) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        }
                                     )
                                 }
-                            }
-                        }
-                        if (activeTab.isHomePage || activeTab.url.isBlank()) {
-                            Text("On NOVA Home (local screen)", style = MaterialTheme.typography.bodyMedium)
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = if (activeTab.isSecureHttps) Icons.Outlined.Lock else Icons.Outlined.WarningAmber,
-                                    contentDescription = null,
-                                    tint = if (activeTab.isSecureHttps) glass.successColor else glass.warningColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (activeTab.isSecureHttps) "HTTPS Encrypted Connection" else "Insecure HTTP Connection",
-                                    fontWeight = FontWeight.Medium
-                                )
                             }
                             Text(
                                 text = "${activeTab.securityCheckStatus.label} (${activeTab.detectionSource.label})",
@@ -337,80 +391,96 @@ fun SecurityDashboardScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (activeTab.tlsIssuedTo != null || activeTab.tlsIssuedBy != null || activeTab.tlsValidUntil != null) {
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                                 activeTab.tlsIssuedTo?.let {
-                                    Text("Issued To: $it", style = MaterialTheme.typography.bodySmall)
+                                    ConnectionDetailRow("Issued To", it)
                                 }
                                 activeTab.tlsIssuedBy?.let {
-                                    Text("Issued By: $it", style = MaterialTheme.typography.bodySmall)
+                                    ConnectionDetailRow("Issued By", it)
                                 }
                                 activeTab.tlsValidUntil?.let {
-                                    Text("Valid Until: $it", style = MaterialTheme.typography.bodySmall)
+                                    ConnectionDetailRow("Valid Until", it)
                                 }
                             } else if (activeTab.isSecureHttps) {
                                 Text(
-                                    text = "TLS certificate details become available once the page finishes its handshake.",
+                                    text = "TLS certificate details become available once the page completes its handshake.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             activeTab.securityReason?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
                 }
 
-                // Smart Cookie Management Card
-                val inspection = cookieInspection
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = glass.accentSoft,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Cookie,
-                                            contentDescription = null,
-                                            tint = glass.accent,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text("Smart Cookie Management", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        text = inspection?.profileLabel ?: activeSessionLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = glass.accent
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = viewModel::refreshActiveSiteCookieInspection,
-                                modifier = Modifier.testTag("refresh_cookie_inspection_button")
-                            ) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh cookie status")
-                            }
-                        }
+                // 3. Shield Controls
+                NovaSectionCard(
+                    title = "Privacy & Protection Controls",
+                    subtitle = "Core safety & content filtering",
+                    icon = Icons.Outlined.GppGood
+                ) {
+                    NovaSwitchRow(
+                        title = "Safe Browsing (URLhaus + Android)",
+                        subtitle = "Verify URLs against malware and phishing feeds",
+                        checked = settings.safeBrowsingEnabled,
+                        onCheckedChange = viewModel::updateSafeBrowsing
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    NovaSwitchRow(
+                        title = "Ad Blocker (EasyList)",
+                        subtitle = "Block intrusive advertising scripts and domains",
+                        checked = settings.adBlockerEnabled,
+                        onCheckedChange = viewModel::updateAdBlocker
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    NovaSwitchRow(
+                        title = "Tracker Protection (EasyPrivacy)",
+                        subtitle = "Block cross-site analytics and strip tracking parameters",
+                        checked = settings.trackerProtectionEnabled,
+                        onCheckedChange = viewModel::updateTrackerProtection
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    NovaSwitchRow(
+                        title = "HTTPS Protection Warning",
+                        subtitle = "Warn before loading unencrypted HTTP pages",
+                        checked = settings.httpsOnlyWarning,
+                        onCheckedChange = viewModel::updateHttpsOnlyWarning
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    NovaSwitchRow(
+                        title = "Clear History & Cookies on Exit",
+                        subtitle = "Automatically wipe browsing state when exiting NOVA",
+                        checked = settings.clearDataOnExit,
+                        onCheckedChange = viewModel::updateClearDataOnExit
+                    )
+                }
 
-                        // Selected Website Section
+                // 4. Smart Cookie Management Card
+                val inspection = cookieInspection
+                NovaSectionCard(
+                    title = "Smart Cookie Management",
+                    subtitle = inspection?.profileLabel ?: activeSessionLabel,
+                    icon = Icons.Outlined.Cookie,
+                    trailing = {
+                        NovaTonalIconButton(
+                            icon = Icons.Outlined.Refresh,
+                            contentDescription = "Refresh cookie status",
+                            onClick = viewModel::refreshActiveSiteCookieInspection,
+                            modifier = Modifier.testTag("refresh_cookie_inspection_button")
+                        )
+                    }
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)) {
                         Text(
                             text = "Selected Website",
                             style = MaterialTheme.typography.labelLarge,
-                            color = glass.accent,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                         if (inspection == null || !inspection.isSupportedSiteUrl) {
@@ -433,11 +503,25 @@ fun SecurityDashboardScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = "${inspection.cookieCount} visible cookie${if (inspection.cookieCount == 1) "" else "s"}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (inspection.cookieCount > 0) glass.accent else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (inspection.cookieCount > 0) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    }
+                                ) {
+                                    Text(
+                                        text = "${inspection.cookieCount} visible cookie${if (inspection.cookieCount == 1) "" else "s"}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (inspection.cookieCount > 0) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = 3.dp)
+                                    )
+                                }
                             }
 
                             if (inspection.cookieNames.isNotEmpty()) {
@@ -447,29 +531,29 @@ fun SecurityDashboardScreen(
                                 ) {
                                     inspection.cookieNames.take(12).forEach { cookieName ->
                                         Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = glass.glassSurfaceElevated,
-                                            border = BorderStroke(1.dp, glass.glassBorder)
+                                            shape = MaterialTheme.shapes.small,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                         ) {
                                             Text(
                                                 text = cookieName,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = NovaSpacing.xs)
                                             )
                                         }
                                     }
                                     if (inspection.cookieNames.size > 12) {
                                         Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = glass.accentSoft
+                                            shape = MaterialTheme.shapes.small,
+                                            color = MaterialTheme.colorScheme.primaryContainer
                                         ) {
                                             Text(
                                                 text = "+${inspection.cookieNames.size - 12} more",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = glass.accent,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = NovaSpacing.xs)
                                             )
                                         }
                                     }
@@ -482,62 +566,83 @@ fun SecurityDashboardScreen(
                                 )
                             }
 
-                            OutlinedButton(
-                                onClick = viewModel::clearActiveSiteCookies,
+                            NovaOutlinedButton(
+                                text = "Clear Site Cookies (${inspection.host})",
+                                icon = Icons.Outlined.DeleteOutline,
                                 enabled = inspection.cookieCount > 0,
+                                onClick = viewModel::clearActiveSiteCookies,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("clear_site_cookies_button")
-                            ) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Clear Site Cookies (${inspection.host})")
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = glass.glassSurfaceElevated,
-                            border = BorderStroke(1.dp, glass.glassBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = inspection?.limitationNote ?: SiteCookieInspection.DEFAULT_LIMITATION_NOTE,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(10.dp)
                             )
                         }
 
-                        HorizontalDivider()
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(NovaSpacing.md),
+                                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = inspection?.limitationNote ?: SiteCookieInspection.DEFAULT_LIMITATION_NOTE,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
 
-                        // Current Profile Operations Section
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
                         Text(
                             text = "Current Profile (${inspection?.profileLabel ?: activeSessionLabel})",
                             style = MaterialTheme.typography.labelLarge,
-                            color = glass.accent,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
-                        ShieldToggleRow(
-                            title = "Block Third-Party Cookies",
-                            checked = settings.blockThirdPartyCookies,
-                            onCheckedChange = viewModel::updateBlockThirdPartyCookies,
-                            switchModifier = Modifier.testTag("cookie_block_third_party_switch")
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Block Third-Party Cookies",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = settings.blockThirdPartyCookies,
+                                onCheckedChange = viewModel::updateBlockThirdPartyCookies,
+                                modifier = Modifier.testTag("cookie_block_third_party_switch")
+                            )
+                        }
                         if (activeTab.isIncognito) {
                             Text(
                                 text = "Private tabs always block third-party cookies and isolate cookies until all Private tabs are closed.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = glass.accent
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
                         ) {
-                            OutlinedButton(
+                            NovaOutlinedButton(
+                                text = "Session Only",
                                 onClick = {
                                     viewModel.clearCurrentProfileCookies(
                                         sessionOnly = true,
@@ -546,19 +651,18 @@ fun SecurityDashboardScreen(
                                 },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("clear_session_cookies_button")
-                            ) {
-                                Text("Session Only", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Button(
+                            )
+                            OutlinedButton(
                                 onClick = {
                                     clearProfileSiteStorage = false
                                     showClearProfileCookiesDialog = true
                                 },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = glass.errorColor,
-                                    contentColor = Color.White
+                                shape = MaterialTheme.shapes.medium,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                                    contentColor = MaterialTheme.colorScheme.error
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
@@ -571,67 +675,42 @@ fun SecurityDashboardScreen(
                     }
                 }
 
-                // Anti-Fingerprinting Protection Card
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = glass.accentSoft,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Fingerprint,
-                                            contentDescription = null,
-                                            tint = glass.accent,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text("Anti-Fingerprinting Protection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        text = if (antiFingerprintStatus.activeForCurrentSite) {
-                                            "Active • Conservative WebView layer"
-                                        } else if (!settings.antiFingerprintingEnabled) {
-                                            "Disabled globally"
-                                        } else {
-                                            "Site exception active for $activeDomain"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (antiFingerprintStatus.activeForCurrentSite) glass.successColor else glass.warningColor
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = settings.antiFingerprintingEnabled,
-                                onCheckedChange = viewModel::updateAntiFingerprinting,
-                                modifier = Modifier.testTag("anti_fingerprinting_switch")
-                            )
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // 5. Anti-Fingerprinting Protection Card
+                NovaSectionCard(
+                    title = "Anti-Fingerprinting Protection",
+                    subtitle = if (antiFingerprintStatus.activeForCurrentSite) {
+                        "Active • Conservative WebView layer"
+                    } else if (!settings.antiFingerprintingEnabled) {
+                        "Disabled globally"
+                    } else {
+                        "Site exception active for $activeDomain"
+                    },
+                    icon = Icons.Outlined.Fingerprint,
+                    trailing = {
+                        Switch(
+                            checked = settings.antiFingerprintingEnabled,
+                            onCheckedChange = viewModel::updateAntiFingerprinting,
+                            modifier = Modifier.testTag("anti_fingerprinting_switch")
+                        )
+                    }
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)) {
                             antiFingerprintStatus.activeMitigations.forEach { item ->
                                 Row(verticalAlignment = Alignment.Top) {
                                     Icon(
                                         imageVector = Icons.Outlined.CheckCircle,
                                         contentDescription = null,
-                                        tint = if (antiFingerprintStatus.activeForCurrentSite) glass.successColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (antiFingerprintStatus.activeForCurrentSite) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         modifier = Modifier
                                             .padding(top = 2.dp)
-                                            .size(14.dp)
+                                            .size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(NovaSpacing.sm))
                                     Text(
                                         text = item,
                                         style = MaterialTheme.typography.bodySmall,
@@ -642,27 +721,33 @@ fun SecurityDashboardScreen(
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = glass.glassSurfaceElevated,
-                            border = BorderStroke(1.dp, glass.glassBorder),
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = antiFingerprintStatus.limitationNote,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(10.dp)
+                                modifier = Modifier.padding(NovaSpacing.md)
                             )
                         }
 
                         if (activeDomain.isNotBlank() && BrowserUrlUtils.isAllowedWebUrl(activeTab.url)) {
-                            HorizontalDivider()
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 52.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = NovaSpacing.sm)
+                                ) {
                                     Text(
                                         text = "Site Exception ($activeDomain)",
                                         style = MaterialTheme.typography.bodyMedium,
@@ -683,15 +768,18 @@ fun SecurityDashboardScreen(
                         }
 
                         if (antiFingerprintExemptions.isNotEmpty()) {
-                            HorizontalDivider()
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                             Text(
                                 text = "Anti-Fingerprinting Site Exceptions (${antiFingerprintExemptions.size})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
                             )
                             antiFingerprintExemptions.forEach { rule ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -701,7 +789,8 @@ fun SecurityDashboardScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     IconButton(
-                                        onClick = { viewModel.toggleSiteAntiFingerprintException(rule.domain) }
+                                        onClick = { viewModel.toggleSiteAntiFingerprintException(rule.domain) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             Icons.Outlined.DeleteOutline,
@@ -714,103 +803,276 @@ fun SecurityDashboardScreen(
                     }
                 }
 
-                // Intelligent IDN & Punycode Protection Engine Card
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                // 6. Intelligent IDN & Punycode Protection Engine Card
+                NovaSectionCard(
+                    title = "Intelligent IDN Protection",
+                    subtitle = "Punycode & Homograph Defense",
+                    icon = Icons.Outlined.Language,
+                    trailing = {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = glass.accent.copy(alpha = 0.16f),
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Shield,
-                                            contentDescription = null,
-                                            tint = glass.accent,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text("Intelligent IDN Protection Engine", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                    Text("Punycode & Homograph Defense", style = MaterialTheme.typography.labelSmall, color = glass.accent)
-                                }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = glass.successColor.copy(alpha = 0.16f)
-                            ) {
-                                Text(
-                                    text = "Active",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = glass.successColor,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
+                            Text(
+                                text = "Active",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = NovaSpacing.xs)
+                            )
                         }
+                    }
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Text(
-                            text = "Distinguishes legitimate internationalized domains (Thai, Cyrillic, Arabic, Japanese, etc.) from deceptive homograph brand attacks using Unicode normalization and script boundary analysis.",
+                            text = "Distinguishes legitimate internationalized domains from deceptive homograph attacks using Unicode normalization and script boundary analysis.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (activeTab.isIdn && !activeTab.decodedUnicodeHost.isNullOrBlank()) {
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                            Text("Active Tab IDN Transparency", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Decoded Domain:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(activeTab.decodedUnicodeHost, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            Text(
+                                text = "Active Tab IDN Transparency",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            ConnectionDetailRow("Decoded Domain", activeTab.decodedUnicodeHost)
+                            ConnectionDetailRow("Punycode / ACE", BrowserUrlUtils.extractDisplayHost(activeTab.url))
+                        }
+                    }
+                }
+
+                // 7. Website Permissions Card
+                var selectedPermissionFilter by remember { mutableStateOf<SitePermissionType?>(null) }
+                val filteredPermissions = remember(sitePermissions, selectedPermissionFilter) {
+                    if (selectedPermissionFilter == null) sitePermissions
+                    else sitePermissions.filter { it.permissionType == selectedPermissionFilter?.name }
+                }
+                NovaSectionCard(
+                    title = "Website Permissions",
+                    subtitle = "Camera, Microphone, Location & Notifications",
+                    icon = Icons.Outlined.VerifiedUser
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)) {
+                        Text(
+                            text = "Manage site-specific permissions granted or blocked across browsing sessions.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                        ) {
+                            FilterChip(
+                                selected = selectedPermissionFilter == null,
+                                onClick = { selectedPermissionFilter = null },
+                                label = { Text("All (${sitePermissions.size})") }
+                            )
+                            SitePermissionType.entries.forEach { pType ->
+                                val count = sitePermissions.count { it.permissionType == pType.name }
+                                FilterChip(
+                                    selected = selectedPermissionFilter == pType,
+                                    onClick = { selectedPermissionFilter = if (selectedPermissionFilter == pType) null else pType },
+                                    label = { Text("${pType.label} ($count)") }
+                                )
                             }
-                            val displayHost = BrowserUrlUtils.extractDisplayHost(activeTab.url)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Punycode / ACE:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(displayHost, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        }
+                        if (filteredPermissions.isEmpty()) {
+                            Text(
+                                text = if (sitePermissions.isEmpty()) {
+                                    "No stored site permissions yet."
+                                } else {
+                                    "No stored ${selectedPermissionFilter?.label?.lowercase()} permissions."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            filteredPermissions.forEachIndexed { index, perm ->
+                                val permLabel = runCatching {
+                                    SitePermissionType.valueOf(perm.permissionType).label
+                                }.getOrDefault(perm.permissionType)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 52.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = perm.domain,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "$permLabel • ${perm.policy}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = when (perm.policy) {
+                                                "ALLOW" -> MaterialTheme.colorScheme.primary
+                                                "BLOCK" -> MaterialTheme.colorScheme.error
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (perm.policy != "ALLOW") {
+                                            TextButton(
+                                                onClick = {
+                                                    runCatching { SitePermissionType.valueOf(perm.permissionType) }.getOrNull()?.let { pType ->
+                                                        viewModel.updateSitePermissionPolicy(perm.domain, pType, PermissionPolicy.ALLOW)
+                                                    }
+                                                },
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) { Text("Allow", color = MaterialTheme.colorScheme.primary) }
+                                        }
+                                        if (perm.policy != "BLOCK") {
+                                            TextButton(
+                                                onClick = {
+                                                    runCatching { SitePermissionType.valueOf(perm.permissionType) }.getOrNull()?.let { pType ->
+                                                        viewModel.updateSitePermissionPolicy(perm.domain, pType, PermissionPolicy.BLOCK)
+                                                    }
+                                                },
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) { Text("Block", color = MaterialTheme.colorScheme.error) }
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.revokeSitePermission(perm.id) },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Revoke permission")
+                                        }
+                                    }
+                                }
+                                if (index < filteredPermissions.lastIndex) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                }
                             }
                         }
                     }
                 }
 
-                // Per-Domain Privacy Reports
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Per-Domain Privacy Report", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            if (sortedReports.isNotEmpty()) {
-                                TextButton(onClick = viewModel::clearDomainReports) { Text("Reset") }
+                // 8. Custom Blocklist & Site Exceptions
+                NovaSectionCard(
+                    title = "Custom Blocklist & Exceptions",
+                    subtitle = "User-defined domain allow/block rules",
+                    icon = Icons.Outlined.Rule
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)) {
+                        NovaTextField(
+                            value = newDomainInput,
+                            onValueChange = { newDomainInput = it },
+                            label = "Domain (e.g. ads.example.com)",
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        NovaSegmentedControl(
+                            options = listOf(false, true),
+                            selectedOption = isExceptionInput,
+                            onOptionSelected = { isExceptionInput = it },
+                            labelProvider = { exception -> if (exception) "Allow Exception" else "Block Domain" }
+                        )
+                        NovaPrimaryButton(
+                            text = if (isExceptionInput) "Add Site Exception" else "Add Blocked Domain",
+                            icon = Icons.Outlined.Add,
+                            enabled = newDomainInput.isNotBlank(),
+                            onClick = {
+                                if (newDomainInput.isNotBlank()) {
+                                    viewModel.viewModelScopeAddRule(newDomainInput, isExceptionInput)
+                                    newDomainInput = ""
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (blockRules.isNotEmpty()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            blockRules.forEachIndexed { index, rule ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = rule.domain,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = if (rule.isException) "Allowed Exception" else "Blocked",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (rule.isException) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.error
+                                            }
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.viewModelScopeRemoveRule(rule.id) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove rule")
+                                    }
+                                }
+                                if (index < blockRules.lastIndex) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                }
                             }
                         }
-                        if (sortedReports.isEmpty()) {
-                            Text(
-                                "Blocked ads and trackers per visited domain will appear here during your browsing session.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            sortedReports.forEach { report ->
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(report.pageDomain, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                // 9. Per-Domain Privacy Report
+                NovaSectionCard(
+                    title = "Per-Domain Privacy Report",
+                    subtitle = "Session ad & tracker activity",
+                    icon = Icons.Outlined.Public,
+                    trailing = if (sortedReports.isNotEmpty()) {
+                        {
+                            TextButton(
+                                onClick = viewModel::clearDomainReports,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("Reset")
+                            }
+                        }
+                    } else null
+                ) {
+                    if (sortedReports.isEmpty()) {
+                        Text(
+                            text = "Blocked ads and trackers per visited domain will appear here during your browsing session.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                            sortedReports.forEachIndexed { index, report ->
+                                Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Text(
-                                            "${report.trackersBlocked} trackers • ${report.adsBlocked} ads",
+                                            text = report.pageDomain,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${report.trackersBlocked} trackers • ${report.adsBlocked} ads",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = glass.successColor
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                     val topTrackers = report.trackerDomains.entries.sortedByDescending { it.value }.take(3)
@@ -821,36 +1083,45 @@ fun SecurityDashboardScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    HorizontalDivider(modifier = Modifier.padding(top = 6.dp))
+                                }
+                                if (index < sortedReports.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = NovaSpacing.xs),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // Recent Security Interceptions Log
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Recent Security Interceptions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            if (securityEvents.isNotEmpty()) {
-                                TextButton(onClick = viewModel::clearSecurityEvents) { Text("Clear Log") }
+                // 10. Recent Security Interceptions Log
+                NovaSectionCard(
+                    title = "Recent Security Interceptions",
+                    subtitle = "Blocked navigations & subresources",
+                    icon = Icons.Outlined.Security,
+                    trailing = if (securityEvents.isNotEmpty()) {
+                        {
+                            TextButton(
+                                onClick = viewModel::clearSecurityEvents,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("Clear Log")
                             }
                         }
-                        if (securityEvents.isEmpty()) {
-                            Text(
-                                "No security threats or deceptive subresources intercepted yet in this session.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-                            securityEvents.forEach { event ->
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    } else null
+                ) {
+                    if (securityEvents.isEmpty()) {
+                        Text(
+                            text = "No security threats or deceptive subresources intercepted yet in this session.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+                        Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                            securityEvents.forEachIndexed { index, event ->
+                                Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -861,31 +1132,39 @@ fun SecurityDashboardScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = if (event.riskLevel == SecurityRiskLevel.DANGEROUS) glass.errorColor.copy(alpha = 0.16f) else glass.warningColor.copy(alpha = 0.16f)
+                                                shape = MaterialTheme.shapes.small,
+                                                color = if (event.riskLevel == SecurityRiskLevel.DANGEROUS) {
+                                                    MaterialTheme.colorScheme.errorContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.tertiaryContainer
+                                                }
                                             ) {
                                                 Text(
                                                     text = event.riskLevel.name,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = if (event.riskLevel == SecurityRiskLevel.DANGEROUS) glass.errorColor else glass.warningColor,
+                                                    color = if (event.riskLevel == SecurityRiskLevel.DANGEROUS) {
+                                                        MaterialTheme.colorScheme.onErrorContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                                    },
                                                     fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = 2.dp)
                                                 )
                                             }
                                             Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = glass.accentSoft
+                                                shape = MaterialTheme.shapes.small,
+                                                color = MaterialTheme.colorScheme.secondaryContainer
                                             ) {
                                                 Text(
                                                     text = if (event.isSubresource) "Subresource" else "Navigation",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = glass.onAccentSoft,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = 2.dp)
                                                 )
                                             }
                                         }
                                         Text(
-                                            timeFormat.format(Date(event.timestamp)),
+                                            text = timeFormat.format(Date(event.timestamp)),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -905,277 +1184,166 @@ fun SecurityDashboardScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
                                 }
-                            }
-                        }
-                    }
-                }
-
-                // Shield Controls (non-duplicated protection toggles)
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Shield Controls", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        ShieldToggleRow("Safe Browsing (URLhaus + Android)", settings.safeBrowsingEnabled, viewModel::updateSafeBrowsing)
-                        ShieldToggleRow("Ad Blocker (EasyList)", settings.adBlockerEnabled, viewModel::updateAdBlocker)
-                        ShieldToggleRow("Tracker Protection (EasyPrivacy)", settings.trackerProtectionEnabled, viewModel::updateTrackerProtection)
-                        ShieldToggleRow("HTTPS Protection Warning", settings.httpsOnlyWarning, viewModel::updateHttpsOnlyWarning)
-                        ShieldToggleRow("Clear History & Cookies on Exit", settings.clearDataOnExit, viewModel::updateClearDataOnExit)
-                    }
-                }
-
-                // Custom Blocklist & Site Exceptions
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Custom Blocklist & Site Exceptions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        OutlinedTextField(
-                            value = newDomainInput,
-                            onValueChange = { newDomainInput = it },
-                            label = { Text("Domain (e.g. ads.example.com)") },
-                            singleLine = true,
-                            colors = novaOutlinedTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(if (isExceptionInput) "Mode: Allow Exception" else "Mode: Block Domain")
-                            Switch(checked = isExceptionInput, onCheckedChange = { isExceptionInput = it })
-                        }
-                        Button(
-                            onClick = {
-                                if (newDomainInput.isNotBlank()) {
-                                    viewModel.viewModelScopeAddRule(newDomainInput, isExceptionInput)
-                                    newDomainInput = ""
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isExceptionInput) "Add Site Exception" else "Add Blocked Domain")
-                        }
-
-                        blockRules.forEach { rule ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(rule.domain, style = MaterialTheme.typography.bodyLarge)
-                                    Text(
-                                        text = if (rule.isException) "Allowed Exception" else "Blocked",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (rule.isException) glass.successColor else glass.errorColor
+                                if (index < securityEvents.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = NovaSpacing.xs),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                     )
                                 }
-                                IconButton(onClick = { viewModel.viewModelScopeRemoveRule(rule.id) }) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove rule")
-                                }
                             }
                         }
                     }
                 }
 
-                // Website Permissions Card
-                var selectedPermissionFilter by remember { mutableStateOf<SitePermissionType?>(null) }
-                val filteredPermissions = remember(sitePermissions, selectedPermissionFilter) {
-                    if (selectedPermissionFilter == null) sitePermissions
-                    else sitePermissions.filter { it.permissionType == selectedPermissionFilter?.name }
-                }
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Website Permissions (Camera, Mic, Location, Notifications)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Manage site-specific permissions granted or blocked across browsing sessions.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedPermissionFilter == null,
-                                onClick = { selectedPermissionFilter = null },
-                                label = { Text("All (${sitePermissions.size})") }
-                            )
-                            SitePermissionType.entries.forEach { pType ->
-                                val count = sitePermissions.count { it.permissionType == pType.name }
-                                FilterChip(
-                                    selected = selectedPermissionFilter == pType,
-                                    onClick = { selectedPermissionFilter = if (selectedPermissionFilter == pType) null else pType },
-                                    label = { Text("${pType.label} ($count)") }
-                                )
-                            }
-                        }
-                        if (filteredPermissions.isEmpty()) {
-                            Text(
-                                text = if (sitePermissions.isEmpty()) "No stored site permissions yet." else "No stored ${selectedPermissionFilter?.label?.lowercase()} permissions.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            filteredPermissions.forEach { perm ->
-                                val permLabel = runCatching {
-                                    SitePermissionType.valueOf(perm.permissionType).label
-                                }.getOrDefault(perm.permissionType)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(perm.domain, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            text = "$permLabel • Policy: ${perm.policy}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = when (perm.policy) {
-                                                "ALLOW" -> glass.successColor
-                                                "BLOCK" -> glass.errorColor
-                                                else -> glass.accent
-                                            }
-                                        )
-                                    }
-                                    Row {
-                                        if (perm.policy != "ALLOW") {
-                                            TextButton(onClick = {
-                                                runCatching { SitePermissionType.valueOf(perm.permissionType) }.getOrNull()?.let { pType ->
-                                                    viewModel.updateSitePermissionPolicy(perm.domain, pType, PermissionPolicy.ALLOW)
-                                                }
-                                            }) { Text("Allow", color = glass.successColor) }
-                                        }
-                                        if (perm.policy != "BLOCK") {
-                                            TextButton(onClick = {
-                                                runCatching { SitePermissionType.valueOf(perm.permissionType) }.getOrNull()?.let { pType ->
-                                                    viewModel.updateSitePermissionPolicy(perm.domain, pType, PermissionPolicy.BLOCK)
-                                                }
-                                            }) { Text("Block", color = glass.errorColor) }
-                                        }
-                                        IconButton(onClick = { viewModel.revokeSitePermission(perm.id) }) {
-                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Revoke permission")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(NovaSpacing.xxl))
             }
         }
     }
 
     if (showClearProfileCookiesDialog) {
-        AlertDialog(
+        NovaAlertDialog(
+            title = "Clear Profile Cookies?",
+            icon = Icons.Outlined.Cookie,
             onDismissRequest = { showClearProfileCookiesDialog = false },
-            containerColor = glass.solidDialogBg,
-            title = { Text("Clear Profile Cookies?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "This removes all cookies stored in ${cookieInspection?.profileLabel ?: activeSessionLabel} and signs you out of websites in this profile.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { clearProfileSiteStorage = !clearProfileSiteStorage }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = clearProfileSiteStorage,
-                            onCheckedChange = { clearProfileSiteStorage = it }
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Also clear website storage (localStorage / IndexedDB)",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.clearCurrentProfileCookies(
-                            sessionOnly = false,
-                            includeSiteStorage = clearProfileSiteStorage
-                        )
-                        showClearProfileCookiesDialog = false
-                    },
-                    modifier = Modifier.testTag("confirm_clear_profile_cookies_button")
+            confirmText = "Clear Cookies",
+            confirmModifier = Modifier.testTag("confirm_clear_profile_cookies_button"),
+            onConfirm = {
+                viewModel.clearCurrentProfileCookies(
+                    sessionOnly = false,
+                    includeSiteStorage = clearProfileSiteStorage
+                )
+                showClearProfileCookiesDialog = false
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)) {
+                Text(
+                    text = "This removes all cookies stored in ${cookieInspection?.profileLabel ?: activeSessionLabel} and signs you out of websites in this profile.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { clearProfileSiteStorage = !clearProfileSiteStorage }
+                        .padding(vertical = NovaSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Clear Cookies", color = glass.errorColor)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearProfileCookiesDialog = false }) {
-                    Text("Cancel")
+                    Checkbox(
+                        checked = clearProfileSiteStorage,
+                        onCheckedChange = { clearProfileSiteStorage = it }
+                    )
+                    Spacer(modifier = Modifier.width(NovaSpacing.sm))
+                    Text(
+                        text = "Also clear website storage (localStorage / IndexedDB)",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
-        )
-    }
-}
-
-@Composable
-private fun ProtectionPostureChip(label: String, active: Boolean) {
-    val glass = LocalNovaGlass.current
-    val fg = if (active) glass.successColor else MaterialTheme.colorScheme.onSurfaceVariant
-    val bg = if (active) glass.successColor.copy(alpha = 0.14f) else glass.glassSurfaceElevated
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = bg,
-        border = BorderStroke(1.dp, if (active) glass.successColor.copy(alpha = 0.35f) else glass.glassBorder)
-    ) {
-        Text(
-            text = if (active) "$label: On" else "$label: Off",
-            style = MaterialTheme.typography.labelSmall,
-            color = fg,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
-}
-
-@Composable
-private fun StatGlassTile(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
-    GlassCard(shape = RoundedCornerShape(18.dp), modifier = modifier) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(text = value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = accent)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun ShieldToggleRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    switchModifier: Modifier = Modifier
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+private fun ProtectionPostureChip(label: String, active: Boolean) {
+    val container = if (active) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val content = if (active) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = container,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (active) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        )
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = switchModifier)
+        Row(
+            modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = NovaSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (active) Icons.Outlined.CheckCircle else Icons.Outlined.RemoveCircleOutline,
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = if (active) "$label: On" else "$label: Off",
+                style = MaterialTheme.typography.labelSmall,
+                color = content,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatTile(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    NovaCard(
+        shape = MaterialTheme.shapes.large,
+        contentPadding = PaddingValues(NovaSpacing.lg),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = valueColor
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConnectionDetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = NovaSpacing.md)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

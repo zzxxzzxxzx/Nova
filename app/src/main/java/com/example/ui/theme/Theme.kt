@@ -28,6 +28,26 @@ import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.UiDensity
 import com.example.data.settings.WallpaperOption
 
+/**
+ * Material 3 spatial grid & elevation tokens for NOVA Browser.
+ */
+object NovaSpacing {
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 12.dp
+    val lg = 16.dp
+    val xl = 20.dp
+    val xxl = 24.dp
+    val xxxl = 32.dp
+}
+
+object NovaElevation {
+    val level0 = 0.dp
+    val level1 = 1.dp
+    val level2 = 3.dp
+    val level3 = 6.dp
+}
+
 data class NovaGlassTokens(
     val isDark: Boolean,
     val isIncognito: Boolean,
@@ -61,20 +81,20 @@ val LocalNovaGlass = staticCompositionLocalOf {
     NovaGlassTokens(
         isDark = false,
         isIncognito = false,
-        glassSurface = LightGlassSurface,
-        glassSurfaceElevated = LightGlassSurfaceElevated,
-        glassBorder = LightGlassBorder,
+        glassSurface = NovaLightSurfaceContainerLow,
+        glassSurfaceElevated = NovaLightSurface,
+        glassBorder = NovaLightOutlineVariant,
         accent = OceanBluePrimary,
         onAccent = Color.White,
         accentSoft = OceanBlueSoft,
         onAccentSoft = Color(0xFF0C4A6E),
         solidDialogBg = LightSolidDialogBg,
-        surfaceElevated = Color(0xFFF8FAFC),
+        surfaceElevated = NovaLightSurfaceContainerLow,
         secondaryText = LightOnSurfaceVariant,
         tertiaryText = LightTertiaryText,
         placeholderText = LightPlaceholderText,
         disabledText = LightDisabledText,
-        dividerColor = Color(0xFFCBD5E1),
+        dividerColor = NovaLightOutlineVariant,
         successColor = SecureEmeraldLight,
         warningColor = WarningAmberLight,
         errorColor = DangerRoseLight,
@@ -88,12 +108,12 @@ val LocalNovaGlass = staticCompositionLocalOf {
     )
 }
 
-private val NovaShapes = Shapes(
+val NovaShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
@@ -119,20 +139,21 @@ fun NovaBrowserTheme(
     }
 
     val clampedAlpha = if (useDark) {
-        uiOpacityDark.coerceIn(0.42f, 0.98f)
+        uiOpacityDark.coerceIn(0.65f, 1.0f)
     } else {
-        uiOpacityLight.coerceIn(0.45f, 0.98f)
+        uiOpacityLight.coerceIn(0.65f, 1.0f)
     }
-    val elevatedAlpha = (clampedAlpha + 0.08f).coerceAtMost(0.98f)
-    val borderAlpha = if (useDark) (0.28f + clampedAlpha * 0.16f) else (0.18f + clampedAlpha * 0.18f)
 
     val customPrimaryRaw = if (customAccentHex != 0L) Color(customAccentHex) else null
     val customPrimary = customPrimaryRaw?.let { resolveAdaptiveAccent(it, useDark) }
     val context = LocalContext.current
 
-    val glassLightSurface = Color(0xFFFFFFFF).copy(alpha = clampedAlpha)
-    val glassDarkSurface = AmoledSurface.copy(alpha = clampedAlpha)
-    val glassIncognitoSurface = Color(0xFF18142C).copy(alpha = clampedAlpha.coerceAtLeast(0.76f))
+    // Dynamic color applies only when explicitly enabled, supported on Android 12+,
+    // and not overridden by Incognito or a custom user HEX accent.
+    val allowDynamicColor = dynamicColor &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        !isIncognito &&
+        customAccentHex == 0L
 
     val baseScheme = when {
         isIncognito -> {
@@ -173,7 +194,7 @@ fun NovaBrowserTheme(
             )
         }
 
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        allowDynamicColor -> {
             if (useDark) {
                 val dyn = dynamicDarkColorScheme(context)
                 val resolvedPrimary = resolveAdaptiveAccent(dyn.primary, isDark = true)
@@ -215,17 +236,18 @@ fun NovaBrowserTheme(
                     onPrimaryContainer = contrastOn(dyn.primaryContainer),
                     onSecondary = contrastOn(dyn.secondary),
                     onSecondaryContainer = contrastOn(dyn.secondaryContainer),
-                    surface = Color(0xFFFFFFFF),
-                    surfaceContainerLowest = Color(0xFFFFFFFF),
-                    surfaceContainerLow = Color(0xFFF8FAFC),
-                    surfaceContainer = Color(0xFFF1F5F9),
-                    surfaceContainerHigh = LightSolidDialogBg,
-                    surfaceContainerHighest = Color(0xFFE2E8F0),
+                    background = NovaLightBackground,
+                    surface = NovaLightSurface,
+                    surfaceContainerLowest = NovaLightSurfaceContainerLowest,
+                    surfaceContainerLow = NovaLightSurfaceContainerLow,
+                    surfaceContainer = NovaLightSurfaceContainer,
+                    surfaceContainerHigh = NovaLightSurfaceContainerHigh,
+                    surfaceContainerHighest = NovaLightSurfaceContainerHighest,
                     onBackground = LightOnSurface,
                     onSurface = LightOnSurface,
                     onSurfaceVariant = LightOnSurfaceVariant,
-                    outline = Color(0xFF94A3B8),
-                    outlineVariant = Color(0xFFCBD5E1),
+                    outline = NovaLightOutline,
+                    outlineVariant = NovaLightOutlineVariant,
                     error = DangerRoseLight,
                     onError = Color.White,
                     errorContainer = DangerContainerLight,
@@ -292,19 +314,19 @@ fun NovaBrowserTheme(
                 onTertiary = Color.White,
                 tertiaryContainer = Color(0xFFCCFBF1),
                 onTertiaryContainer = Color(0xFF134E4A),
-                background = Color(0xFFF3F7FC),
-                surface = Color(0xFFFFFFFF),
-                surfaceContainerLowest = Color(0xFFFFFFFF),
-                surfaceContainerLow = Color(0xFFF8FAFC),
-                surfaceContainer = Color(0xFFF1F5F9),
-                surfaceContainerHigh = LightSolidDialogBg,
-                surfaceContainerHighest = Color(0xFFE2E8F0),
-                surfaceVariant = Color(0xFFE2E8F0),
+                background = NovaLightBackground,
+                surface = NovaLightSurface,
+                surfaceContainerLowest = NovaLightSurfaceContainerLowest,
+                surfaceContainerLow = NovaLightSurfaceContainerLow,
+                surfaceContainer = NovaLightSurfaceContainer,
+                surfaceContainerHigh = NovaLightSurfaceContainerHigh,
+                surfaceContainerHighest = NovaLightSurfaceContainerHighest,
+                surfaceVariant = NovaLightSurfaceContainerHighest,
                 onBackground = LightOnSurface,
                 onSurface = LightOnSurface,
                 onSurfaceVariant = LightOnSurfaceVariant,
-                outline = Color(0xFF94A3B8),
-                outlineVariant = Color(0xFFCBD5E1),
+                outline = NovaLightOutline,
+                outlineVariant = NovaLightOutlineVariant,
                 error = DangerRoseLight,
                 onError = Color.White,
                 errorContainer = DangerContainerLight,
@@ -318,24 +340,13 @@ fun NovaBrowserTheme(
 
     val resolvedAccent = if (isIncognito) IncognitoAccent else baseScheme.primary
     val resolvedAccentSoft = baseScheme.primaryContainer
+    // Material 3 tonal surfaces replace translucent glassmorphism with clean solid/near-opaque layering.
     val glassTokens = NovaGlassTokens(
         isDark = useDark,
         isIncognito = isIncognito,
-        glassSurface = when {
-            isIncognito -> glassIncognitoSurface
-            useDark -> glassDarkSurface
-            else -> glassLightSurface
-        },
-        glassSurfaceElevated = when {
-            isIncognito -> Color(0xFF201A3B).copy(alpha = elevatedAlpha.coerceAtLeast(0.84f))
-            useDark -> Color(0xFF182235).copy(alpha = elevatedAlpha)
-            else -> Color(0xFFFFFFFF).copy(alpha = elevatedAlpha)
-        },
-        glassBorder = when {
-            isIncognito -> Color(0xFFA78BFA).copy(alpha = 0.42f)
-            useDark -> Color(0xFF94A3B8).copy(alpha = borderAlpha)
-            else -> Color(0xFF94A3B8).copy(alpha = borderAlpha)
-        },
+        glassSurface = baseScheme.surfaceContainerLow,
+        glassSurfaceElevated = baseScheme.surfaceContainer,
+        glassBorder = baseScheme.outlineVariant.copy(alpha = if (useDark) 0.72f else 0.85f),
         accent = resolvedAccent,
         onAccent = contrastOn(resolvedAccent),
         accentSoft = resolvedAccentSoft,
@@ -345,11 +356,7 @@ fun NovaBrowserTheme(
             useDark -> AmoledSolidDialogBg
             else -> LightSolidDialogBg
         },
-        surfaceElevated = when {
-            isIncognito -> IncognitoSolidDialogBg
-            useDark -> AmoledSolidDialogBg
-            else -> Color(0xFFF8FAFC)
-        },
+        surfaceElevated = baseScheme.surfaceContainerHigh,
         secondaryText = baseScheme.onSurfaceVariant,
         tertiaryText = if (useDark) AmoledTertiaryText else LightTertiaryText,
         placeholderText = if (useDark) AmoledPlaceholderText else LightPlaceholderText,

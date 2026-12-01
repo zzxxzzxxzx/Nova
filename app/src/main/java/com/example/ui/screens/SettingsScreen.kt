@@ -6,40 +6,47 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,10 +55,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,9 +70,13 @@ import com.example.data.settings.SearchEngine
 import com.example.security.AppLockManager
 import com.example.ui.NovaBrowserViewModel
 import com.example.ui.SettingsCategory
-import com.example.ui.theme.GlassCard
-import com.example.ui.theme.GlassIconButton
-import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.components.NovaAlertDialog
+import com.example.ui.components.NovaCard
+import com.example.ui.components.NovaEmptyState
+import com.example.ui.components.NovaSettingsSection
+import com.example.ui.components.NovaTextField
+import com.example.ui.components.NovaTopAppBar
+import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.novaOutlinedTextFieldColors
 
 @Composable
@@ -87,7 +99,6 @@ fun SettingsScreen(
     onOpenDiagnostics: () -> Unit = {},
     onBack: () -> Unit
 ) {
-    val glass = LocalNovaGlass.current
     val scrollState = rememberScrollState()
     val sitePermissions by viewModel.sitePermissions.collectAsStateWithLifecycle()
 
@@ -143,67 +154,46 @@ fun SettingsScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            NovaTopAppBar(
+                title = activeCategory?.title ?: "Settings",
+                subtitle = if (activeCategory != null) "Settings" else null,
+                navigationContentDescription = if (activeCategory != null) "Back to Settings" else "Back",
+                navigationIconModifier = Modifier.testTag("settings_back_button"),
+                onNavigateBack = {
+                    if (activeCategory != null) {
+                        if (onSelectCategory != null) {
+                            onBack()
+                        } else {
+                            setCategory(null, null)
+                        }
+                    } else {
+                        if (activeSearchQuery.isNotBlank()) {
+                            setSearchQuery("")
+                        }
+                        onBack()
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .widthIn(max = 680.dp)
-                .align(Alignment.TopCenter)
+                .padding(innerPadding)
         ) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GlassIconButton(
-                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = if (activeCategory != null) "Back to Settings" else "Back",
-                    onClick = {
-                        if (activeCategory != null) {
-                            if (onSelectCategory != null) {
-                                onBack()
-                            } else {
-                                setCategory(null, null)
-                            }
-                        } else {
-                            if (activeSearchQuery.isNotBlank()) {
-                                setSearchQuery("")
-                            }
-                            onBack()
-                        }
-                    },
-                    modifier = Modifier.testTag("settings_back_button")
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    if (activeCategory != null) {
-                        Text(
-                            text = "Settings",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = glass.accent
-                        )
-                    }
-                    Text(
-                        text = activeCategory?.title ?: "Settings",
-                        style = if (activeCategory != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .widthIn(max = 700.dp)
+                    .align(Alignment.TopCenter)
                     .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.sm)
                     .testTag("settings_scroll_container"),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)
             ) {
                 val animMs = if (settings.smoothAnimations) 180 else 0
                 AnimatedContent(
@@ -213,7 +203,7 @@ fun SettingsScreen(
                     },
                     label = "settings_category_transition"
                 ) { currentCat ->
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)) {
                         if (currentCat == null) {
                             OutlinedTextField(
                                 value = activeSearchQuery,
@@ -221,7 +211,12 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("settings_search_input"),
-                                placeholder = { Text("Search settings") },
+                                placeholder = {
+                                    Text(
+                                        text = "Search settings",
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Outlined.Search,
@@ -233,7 +228,9 @@ fun SettingsScreen(
                                     if (activeSearchQuery.isNotBlank()) {
                                         IconButton(
                                             onClick = { setSearchQuery("") },
-                                            modifier = Modifier.testTag("settings_search_clear")
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("settings_search_clear")
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Close,
@@ -243,12 +240,12 @@ fun SettingsScreen(
                                     }
                                 },
                                 singleLine = true,
-                                shape = RoundedCornerShape(18.dp),
+                                shape = CircleShape,
                                 colors = novaOutlinedTextFieldColors(
-                                    focusedContainerColor = glass.glassSurface,
-                                    unfocusedContainerColor = glass.glassSurface,
-                                    focusedBorderColor = glass.accent,
-                                    unfocusedBorderColor = glass.glassBorder
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                                 )
                             )
 
@@ -274,132 +271,114 @@ fun SettingsScreen(
                                     )
                                 }
                                 sections.forEach { (sectionTitle, sectionCategories) ->
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(
-                                            text = sectionTitle,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = glass.accent,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        )
-                                        GlassCard(shape = RoundedCornerShape(22.dp)) {
-                                            Column(modifier = Modifier.fillMaxWidth()) {
-                                                sectionCategories.forEachIndexed { index, category ->
-                                                    SettingsCategoryRow(
-                                                        category = category,
-                                                        liveBadge = categoryLiveSummary(
-                                                            category = category,
-                                                            settings = settings,
-                                                            sitePermissionsCount = sitePermissions.size
-                                                        ),
-                                                        onClick = { setCategory(category, null) }
-                                                    )
-                                                    if (index < sectionCategories.lastIndex) {
-                                                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                                            SettingsRowDivider()
-                                                        }
-                                                    }
+                                    NovaSettingsSection(title = sectionTitle) {
+                                        sectionCategories.forEachIndexed { index, category ->
+                                            SettingsCategoryRow(
+                                                category = category,
+                                                liveBadge = categoryLiveSummary(
+                                                    category = category,
+                                                    settings = settings,
+                                                    sitePermissionsCount = sitePermissions.size
+                                                ),
+                                                onClick = { setCategory(category, null) }
+                                            )
+                                            if (index < sectionCategories.lastIndex) {
+                                                Box(modifier = Modifier.padding(horizontal = NovaSpacing.md)) {
+                                                    SettingsRowDivider()
                                                 }
                                             }
                                         }
                                     }
                                 }
-                    } else if (searchMatches.isEmpty()) {
-                        GlassCard(
-                            shape = RoundedCornerShape(22.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_search_empty")
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 28.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            } else if (searchMatches.isEmpty()) {
+                                NovaCard(
+                                    shape = MaterialTheme.shapes.large,
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_search_empty")
+                                ) {
+                                    NovaEmptyState(
+                                        icon = Icons.Outlined.SearchOff,
+                                        title = "No matching settings",
+                                        description = "Try searching for theme, wallpaper, refresh rate, search engine, cookies, downloads, or zoom.",
+                                        actionLabel = "Clear Search",
+                                        onAction = { setSearchQuery("") }
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "${searchMatches.size} ${if (searchMatches.size == 1) "result" else "results"}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = NovaSpacing.xs)
+                                )
+                                NovaCard(
+                                    shape = MaterialTheme.shapes.large,
+                                    contentPadding = PaddingValues(vertical = NovaSpacing.xs, horizontal = NovaSpacing.xs)
+                                ) {
+                                    searchMatches.forEachIndexed { index, entry ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 64.dp)
+                                                .clip(MaterialTheme.shapes.medium)
+                                                .clickable { setCategory(entry.category, entry.key) }
+                                                .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.md)
+                                                .testTag("settings_search_result_${entry.key}"),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = NovaSpacing.md),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = entry.title,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${entry.category.title} • ${entry.subtitle}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Outlined.ChevronRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        if (index < searchMatches.lastIndex) {
+                                            Box(modifier = Modifier.padding(horizontal = NovaSpacing.md)) {
+                                                SettingsRowDivider()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.SearchOff,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(32.dp)
-                                )
                                 Text(
-                                    text = "No matching settings",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = "Try searching for theme, wallpaper, refresh rate, search engine, cookies, downloads, or zoom.",
+                                    text = currentCat.description,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
+                                    modifier = Modifier.padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.md)
                                 )
-                                TextButton(onClick = { setSearchQuery("") }) {
-                                    Text("Clear Search")
-                                }
                             }
-                        }
-                    } else {
-                        Text(
-                            text = "${searchMatches.size} ${if (searchMatches.size == 1) "result" else "results"}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                        GlassCard(shape = RoundedCornerShape(22.dp)) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                searchMatches.forEachIndexed { index, entry ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = 64.dp)
-                                            .clickable { setCategory(entry.category, entry.key) }
-                                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                                            .testTag("settings_search_result_${entry.key}"),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                            Text(
-                                                text = entry.title,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = "${entry.category.title} • ${entry.subtitle}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = Icons.Outlined.ChevronRight,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    if (index < searchMatches.lastIndex) {
-                                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                            SettingsRowDivider()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                        } else {
-                            Text(
-                                text = currentCat.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
                             SettingsCategorySubpage(
                                 category = currentCat,
                                 settings = settings,
@@ -425,68 +404,69 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(NovaSpacing.xxl))
             }
         }
     }
 
     if (showSearchEngineDialog) {
-        AlertDialog(
+        NovaAlertDialog(
+            title = "Default Search Engine",
+            icon = Icons.Outlined.Search,
             onDismissRequest = { showSearchEngineDialog = false },
-            title = { Text("Default Search Engine") },
-            text = {
-                Column {
-                    SearchEngine.entries.forEach { engine ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.updateSearchEngine(engine)
-                                    showSearchEngineDialog = false
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = settings.searchEngine == engine,
-                                onClick = {
-                                    viewModel.updateSearchEngine(engine)
-                                    showSearchEngineDialog = false
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(engine.label)
-                        }
+            confirmText = "Close",
+            dismissText = null,
+            onConfirm = { showSearchEngineDialog = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)) {
+                SearchEngine.entries.forEach { engine ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable {
+                                viewModel.updateSearchEngine(engine)
+                                showSearchEngineDialog = false
+                            }
+                            .padding(horizontal = NovaSpacing.xs, vertical = NovaSpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = settings.searchEngine == engine,
+                            onClick = {
+                                viewModel.updateSearchEngine(engine)
+                                showSearchEngineDialog = false
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(NovaSpacing.sm))
+                        Text(engine.label, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { showSearchEngineDialog = false }) { Text("Close") } }
-        )
+            }
+        }
     }
 
     if (showHomepageDialog) {
         var urlInput by remember { mutableStateOf(settings.homepageUrl) }
-        AlertDialog(
+        NovaAlertDialog(
+            title = "Homepage URL",
+            icon = Icons.Outlined.Home,
             onDismissRequest = { showHomepageDialog = false },
-            title = { Text("Homepage URL") },
-            text = {
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    label = { Text("Use nova://home or https://...") },
-                    singleLine = true,
-                    colors = novaOutlinedTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.updateHomepageUrl(urlInput)
-                    showHomepageDialog = false
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showHomepageDialog = false }) { Text("Cancel") } }
-        )
+            confirmText = "Save",
+            onConfirm = {
+                viewModel.updateHomepageUrl(urlInput)
+                showHomepageDialog = false
+            }
+        ) {
+            NovaTextField(
+                value = urlInput,
+                onValueChange = { urlInput = it },
+                label = "Use nova://home or https://...",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     if (showClearDataDialog) {
@@ -495,74 +475,84 @@ fun SettingsScreen(
         var clearCache by remember { mutableStateOf(true) }
         var clearDownloads by remember { mutableStateOf(false) }
 
-        AlertDialog(
+        NovaAlertDialog(
+            title = "Clear Browsing Data",
+            icon = Icons.Outlined.DeleteSweep,
             onDismissRequest = { showClearDataDialog = false },
-            title = { Text("Clear Browsing Data") },
-            text = {
-                Column {
-                    ClearOptionRow("Browsing History", clearHist) { clearHist = it }
-                    ClearOptionRow("Cookies & Site Storage", clearCookies) { clearCookies = it }
-                    ClearOptionRow("Cached Images & Files", clearCache) { clearCache = it }
-                    ClearOptionRow("Download History", clearDownloads) { clearDownloads = it }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.clearBrowsingData(clearHist, clearCookies, clearCache, clearDownloads)
-                    showClearDataDialog = false
-                }) { Text("Clear Now") }
-            },
-            dismissButton = { TextButton(onClick = { showClearDataDialog = false }) { Text("Cancel") } }
-        )
+            confirmText = "Clear Now",
+            onConfirm = {
+                viewModel.clearBrowsingData(clearHist, clearCookies, clearCache, clearDownloads)
+                showClearDataDialog = false
+            }
+        ) {
+            Column {
+                ClearOptionRow("Browsing History", clearHist) { clearHist = it }
+                ClearOptionRow("Cookies & Site Storage", clearCookies) { clearCookies = it }
+                ClearOptionRow("Cached Images & Files", clearCache) { clearCache = it }
+                ClearOptionRow("Download History", clearDownloads) { clearDownloads = it }
+            }
+        }
     }
 
     if (showPinSetupDialog) {
         var pin by remember { mutableStateOf("") }
-        AlertDialog(
+        NovaAlertDialog(
+            title = "Set App Lock PIN",
+            icon = Icons.Outlined.Lock,
             onDismissRequest = { showPinSetupDialog = false },
-            title = { Text("Set App Lock PIN") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter a 4 to 6 digit fallback PIN for App Lock (Biometrics will also be supported if enrolled).")
-                    OutlinedTextField(
-                        value = pin,
-                        onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) pin = it },
-                        label = { Text("PIN (4-6 digits)") },
-                        singleLine = true,
-                        colors = novaOutlinedTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = pin.length >= 4,
-                    onClick = {
-                        viewModel.updateAppLock(true, AppLockManager.hashPin(pin))
-                        showPinSetupDialog = false
-                    }
-                ) { Text("Enable Lock") }
-            },
-            dismissButton = { TextButton(onClick = { showPinSetupDialog = false }) { Text("Cancel") } }
-        )
+            confirmText = "Enable Lock",
+            confirmEnabled = pin.length >= 4,
+            onConfirm = {
+                viewModel.updateAppLock(true, AppLockManager.hashPin(pin))
+                showPinSetupDialog = false
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                Text(
+                    text = "Enter a 4 to 6 digit fallback PIN for App Lock (Biometrics will also be supported if enrolled).",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                NovaTextField(
+                    value = pin,
+                    onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) pin = it },
+                    label = "PIN (4-6 digits)",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 
     if (showPrivacyPolicyDialog) {
-        AlertDialog(
+        NovaAlertDialog(
+            title = "Privacy Policy",
+            icon = Icons.Outlined.Policy,
             onDismissRequest = { showPrivacyPolicyDialog = false },
-            title = { Text("Privacy Policy") },
-            text = { Text(stringResource(R.string.privacy_policy_text)) },
-            confirmButton = { TextButton(onClick = { showPrivacyPolicyDialog = false }) { Text("OK") } }
-        )
+            confirmText = "OK",
+            dismissText = null,
+            onConfirm = { showPrivacyPolicyDialog = false }
+        ) {
+            Text(
+                text = stringResource(R.string.privacy_policy_text),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
     }
 
     if (showLicensesDialog) {
-        AlertDialog(
+        NovaAlertDialog(
+            title = "Open-Source Licenses",
+            icon = Icons.Outlined.Description,
             onDismissRequest = { showLicensesDialog = false },
-            title = { Text("Open-Source Licenses") },
-            text = { Text(stringResource(R.string.open_source_licenses_text)) },
-            confirmButton = { TextButton(onClick = { showLicensesDialog = false }) { Text("OK") } }
-        )
+            confirmText = "OK",
+            dismissText = null,
+            onConfirm = { showLicensesDialog = false }
+        ) {
+            Text(
+                text = stringResource(R.string.open_source_licenses_text),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
     }
 }
 
@@ -571,13 +561,15 @@ private fun ClearOptionRow(label: String, checked: Boolean, onCheckedChange: (Bo
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(MaterialTheme.shapes.small)
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
+            .padding(vertical = NovaSpacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(label)
+        Spacer(modifier = Modifier.width(NovaSpacing.sm))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

@@ -14,6 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -31,81 +32,60 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Neutral app-wide canvas for secondary screens (Settings, Bookmarks, History, Downloads, Diagnostics, etc.)
- * and browser container behind opaque WebViews, preserving clean Light Glass & Dark AMOLED separation
- * without leaking Homepage custom wallpaper onto unrelated screens.
+ * Clean Material 3 neutral background canvas for screens and WebView host containers.
+ * Replaces legacy gradient backgrounds with MaterialTheme.colorScheme.background.
  */
 @Composable
 fun NovaGlassBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val glass = LocalNovaGlass.current
-    val backgroundBrush = when {
-        glass.isIncognito -> Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF0A0816),
-                Color(0xFF130F26),
-                Color(0xFF07060F)
-            )
-        )
-        glass.isDark -> Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF05070D),
-                Color(0xFF0B111E),
-                Color(0xFF06080F)
-            )
-        )
-        else -> Brush.linearGradient(
-            colors = listOf(
-                Color(0xFFF2F6FC),
-                Color(0xFFE9F1FA),
-                Color(0xFFF6F9FE)
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(900f, 1600f)
-        )
-    }
-
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(backgroundBrush)
+                .background(MaterialTheme.colorScheme.background)
         ) {
             content()
         }
     }
 }
 
+/**
+ * Material 3 tonal surface container (backwards-compatible wrapper for existing screens).
+ */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     elevated: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val glass = LocalNovaGlass.current
-    val bgColor = if (elevated) glass.glassSurfaceElevated else glass.glassSurface
-
-    // Shadow omitted on translucent glass surfaces because HWUI shadow geometry tessellates
-    // into polygonal halos visible behind circular and pill-shaped glass containers.
+    val containerColor = if (elevated) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
     val cardModifier = modifier.clip(shape)
 
     Surface(
         modifier = if (onClick != null) cardModifier.clickable(onClick = onClick) else cardModifier,
         shape = shape,
-        color = bgColor,
+        color = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, glass.glassBorder),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+        border = BorderStroke(1.dp, borderColor),
+        tonalElevation = if (elevated) NovaElevation.level1 else NovaElevation.level0,
+        shadowElevation = NovaElevation.level0
     ) {
         Box(content = content)
     }
 }
 
+/**
+ * Material 3 circular tonal icon button with guaranteed >= 48.dp touch target via M3 semantics.
+ */
 @Composable
 fun GlassIconButton(
     icon: ImageVector,
@@ -115,18 +95,18 @@ fun GlassIconButton(
     size: Dp = 44.dp,
     tint: Color = MaterialTheme.colorScheme.onSurface
 ) {
-    val glass = LocalNovaGlass.current
     Surface(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(size)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         shape = CircleShape,
-        color = glass.glassSurfaceElevated,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = tint,
-        border = BorderStroke(1.dp, glass.glassBorder),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        tonalElevation = NovaElevation.level1,
+        shadowElevation = NovaElevation.level0
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -143,41 +123,29 @@ fun GlassIconButton(
 fun NovaOrbLogo(
     modifier: Modifier = Modifier,
     size: Dp = 64.dp,
-    accent: Color = LocalNovaGlass.current.accent
+    accent: Color = MaterialTheme.colorScheme.primary
 ) {
     val isIncognito = LocalNovaGlass.current.isIncognito
+    val secondaryTone = if (isIncognito) Color(0xFF7C3AED) else Color(0xFF38BDF8)
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val radius = minOf(w, h) * 0.45f
+        val radius = minOf(w, h) * 0.44f
         val center = Offset(w / 2f, h / 2f)
 
         drawCircle(
             brush = Brush.linearGradient(
-                colors = listOf(
-                    accent.copy(alpha = 0.25f),
-                    accent.copy(alpha = 0.08f)
-                )
+                colors = listOf(accent, secondaryTone)
             ),
-            radius = radius * 1.08f,
-            center = center
-        )
-        drawCircle(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    accent,
-                    if (isIncognito) Color(0xFF7C3AED) else Color(0xFF38BDF8)
-                )
-            ),
-            radius = radius * 0.88f,
+            radius = radius,
             center = center
         )
 
         val strokeWidth = w * 0.095f
-        val leftX = center.x - radius * 0.32f
-        val rightX = center.x + radius * 0.32f
-        val topY = center.y - radius * 0.34f
-        val bottomY = center.y + radius * 0.34f
+        val leftX = center.x - radius * 0.34f
+        val rightX = center.x + radius * 0.34f
+        val topY = center.y - radius * 0.36f
+        val bottomY = center.y + radius * 0.36f
 
         val nPath = Path().apply {
             moveTo(leftX, bottomY)
@@ -192,7 +160,7 @@ fun NovaOrbLogo(
         )
 
         drawCircle(
-            color = Color.White.copy(alpha = 0.92f),
+            color = Color.White.copy(alpha = 0.94f),
             radius = w * 0.055f,
             center = Offset(center.x + radius * 0.62f, center.y - radius * 0.62f)
         )

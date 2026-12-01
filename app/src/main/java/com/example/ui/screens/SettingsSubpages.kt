@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -26,9 +27,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
@@ -52,12 +56,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,9 +85,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.db.PermissionPolicy
 import com.example.data.db.SitePermissionType
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Close
 import com.example.data.settings.AddressBarPosition
 import com.example.data.settings.BrowserSettings
 import com.example.data.settings.DisplayRefreshMode
@@ -97,12 +99,14 @@ import com.example.data.settings.UiDensity
 import com.example.performance.DisplayPerformanceManager
 import com.example.ui.NovaBrowserViewModel
 import com.example.ui.SettingsCategory
+import com.example.ui.components.NovaCard
+import com.example.ui.components.NovaSegmentedControl
+import com.example.ui.components.NovaTextField
 import com.example.ui.theme.AccentPalette
-import com.example.ui.theme.GlassCard
 import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.blendAccentContainer
 import com.example.ui.theme.contrastOn
-import com.example.ui.theme.novaOutlinedTextFieldColors
 import com.example.ui.theme.resolveAdaptiveAccent
 import com.example.ui.wallpaper.WallpaperCatalog
 import com.example.ui.wallpaper.WallpaperCategory
@@ -124,7 +128,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("desktop_mode", "Desktop Mode by Default", "Request desktop site layout on new tabs", "desktop user agent viewport", SettingsCategory.GENERAL),
     SettingsSearchEntry("site_desktop_rules", "Per-Site Desktop Rules", "Configure Always Desktop or Always Mobile per domain", "desktop mobile site domain rules", SettingsCategory.GENERAL),
     // Appearance & Personalization
-    SettingsSearchEntry("theme", "Theme", "Light Glass, Dark AMOLED, or System Default", "dark mode light amoled theme contrast", SettingsCategory.APPEARANCE),
+    SettingsSearchEntry("theme", "Theme", "Light Minimal, Dark AMOLED, or System Default", "dark mode light amoled theme contrast", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("dynamic_color", "Dynamic Color", "Adapt accent palette to device wallpaper", "material you android 12 wallpaper color", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("accent", "Accent Color & Custom HEX", "21 curated presets or custom HSV/HEX color picker", "color blue cyan purple lavender violet indigo pink rose coral red orange amber yellow lime green emerald mint teal graphite hex custom", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("density", "UI Density", "Comfortable or Compact interface spacing", "layout compact comfortable", SettingsCategory.APPEARANCE),
@@ -176,7 +180,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("toolbar_actions", "Toolbar Quick Actions", "Customize, reorder, or reset address bar shortcuts", "toolbar reload reader bookmark share reorder", SettingsCategory.ADVANCED),
     SettingsSearchEntry("swipe_nav", "Edge Swipe Back / Forward", "Swipe from screen edges to navigate pages", "gestures swipe back forward", SettingsCategory.ADVANCED),
     SettingsSearchEntry("text_zoom", "Webpage Text Zoom", "Scale webpage font size from 75% to 180%", "accessibility font size zoom scale", SettingsCategory.ADVANCED),
-    SettingsSearchEntry("animations", "Smooth Animations", "Enable glass motion transitions", "reduce motion animations", SettingsCategory.ADVANCED),
+    SettingsSearchEntry("animations", "Smooth Animations", "Enable motion transitions across screens", "reduce motion animations", SettingsCategory.ADVANCED),
     SettingsSearchEntry("reading_list", "Reading List", "View saved offline articles", "articles reading list", SettingsCategory.ADVANCED),
     SettingsSearchEntry("notes_clips", "Notes & Web Clips", "View integrated webpage notes and excerpts", "notes web clipper", SettingsCategory.ADVANCED),
     // About NOVA
@@ -207,48 +211,53 @@ fun SettingsCategoryRow(
     modifier: Modifier = Modifier,
     liveBadge: String? = null
 ) {
-    val glass = LocalNovaGlass.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 68.dp)
+            .defaultMinSize(minHeight = 64.dp)
+            .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.md)
             .testTag("settings_category_${category.name.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            modifier = Modifier.size(42.dp),
-            shape = RoundedCornerShape(13.dp),
-            color = glass.accentSoft
+            modifier = Modifier.size(40.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.primaryContainer
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = categoryIcon(category),
                     contentDescription = null,
-                    tint = glass.accent,
-                    modifier = Modifier.size(21.dp)
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(NovaSpacing.md))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = category.title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = liveBadge?.takeIf { it.isNotBlank() } ?: category.description,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (!liveBadge.isNullOrBlank()) glass.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (!liveBadge.isNullOrBlank()) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(NovaSpacing.sm))
         Icon(
             imageVector = Icons.Outlined.ChevronRight,
             contentDescription = null,
@@ -263,23 +272,23 @@ fun SettingsGroupSurface(
     label: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val glass = LocalNovaGlass.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
         if (!label.isNullOrBlank()) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = glass.accent,
-                modifier = Modifier.padding(horizontal = 4.dp)
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = NovaSpacing.xs)
             )
         }
-        GlassCard(shape = RoundedCornerShape(20.dp)) {
+        NovaCard(
+            shape = MaterialTheme.shapes.large,
+            contentPadding = PaddingValues(horizontal = NovaSpacing.lg, vertical = NovaSpacing.md)
+        ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(NovaSpacing.md),
                 content = content
             )
         }
@@ -291,17 +300,16 @@ private fun HighlightableSettingItem(
     isHighlighted: Boolean,
     content: @Composable () -> Unit
 ) {
-    val glass = LocalNovaGlass.current
     if (!isHighlighted) {
         content()
     } else {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(glass.accentSoft.copy(alpha = 0.45f))
-                .border(1.2.dp, glass.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                .border(1.2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium)
+                .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.xs)
         ) {
             content()
         }
@@ -311,8 +319,8 @@ private fun HighlightableSettingItem(
 @Composable
 fun SettingsRowDivider() {
     HorizontalDivider(
-        thickness = 0.75.dp,
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     )
 }
 
@@ -326,15 +334,30 @@ fun SettingsSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = 52.dp)
+            .clip(MaterialTheme.shapes.small)
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp),
+            .padding(vertical = NovaSpacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = NovaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
@@ -350,15 +373,25 @@ fun SettingsNavRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .defaultMinSize(minHeight = 52.dp)
+            .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = NovaSpacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = NovaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -371,7 +404,8 @@ fun SettingsNavRow(
             Icon(
                 imageVector = Icons.Outlined.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -482,17 +516,18 @@ fun SettingsCategorySubpage(
         SettingsCategory.APPEARANCE -> {
             SettingsGroupSurface("Theme & Colors") {
                 HighlightableSettingItem(highlightedSettingKey == "theme") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Theme", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ThemeMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = settings.themeMode == mode,
-                                    onClick = { viewModel.updateThemeMode(mode) },
-                                    label = { Text(mode.label) }
-                                )
-                            }
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                        Text(
+                            text = "Theme",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                        NovaSegmentedControl(
+                            options = ThemeMode.entries,
+                            selectedOption = settings.themeMode,
+                            onOptionSelected = viewModel::updateThemeMode,
+                            labelProvider = { it.label }
+                        )
                     }
                 }
                 SettingsRowDivider()
@@ -506,14 +541,18 @@ fun SettingsCategorySubpage(
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "accent") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Accent Color", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "Accent Color",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
                                 val activeLabel = if (settings.customAccentHex != 0L) {
                                     String.format("#%06X (Custom)", settings.customAccentHex and 0xFFFFFF)
                                 } else {
@@ -528,10 +567,12 @@ fun SettingsCategorySubpage(
                             if (settings.customAccentHex != 0L || settings.accentPalette != AccentPalette.OCEAN_BLUE) {
                                 TextButton(
                                     onClick = { viewModel.resetAccentDefault() },
-                                    modifier = Modifier.testTag("accent_reset_default_button")
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("accent_reset_default_button")
                                 ) {
                                     Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(NovaSpacing.xs))
                                     Text("Default")
                                 }
                             }
@@ -563,19 +604,19 @@ fun SettingsCategorySubpage(
                             }
                             Surface(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
                                     .clickable { showCustomColorDialog = true }
                                     .testTag("accent_custom_picker_button"),
                                 shape = CircleShape,
-                                color = glass.glassSurfaceElevated,
-                                border = BorderStroke(1.2.dp, glass.accent)
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (settings.customAccentHex != 0L) Icons.Outlined.Colorize else Icons.Outlined.Add,
                                         contentDescription = "Custom Color Picker",
-                                        tint = glass.accent,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -596,24 +637,21 @@ fun SettingsCategorySubpage(
 
             SettingsGroupSurface("Surfaces & Wallpaper") {
                 HighlightableSettingItem(highlightedSettingKey == "density") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Text("UI Density", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            UiDensity.entries.forEach { density ->
-                                FilterChip(
-                                    selected = settings.uiDensity == density,
-                                    onClick = { viewModel.updateUiDensity(density) },
-                                    label = { Text(density.label) }
-                                )
-                            }
-                        }
+                        NovaSegmentedControl(
+                            options = UiDensity.entries,
+                            selectedOption = settings.uiDensity,
+                            onOptionSelected = viewModel::updateUiDensity,
+                            labelProvider = { it.label }
+                        )
                     }
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "ui_transparency") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Text("UI Surface Transparency", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                             TransparencyPreset.entries.forEach { preset ->
                                 val selected = settings.uiOpacityLight == preset.lightAlpha
                                 FilterChip(
@@ -676,9 +714,9 @@ fun SettingsCategorySubpage(
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "home_quick_links") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         SettingsSwitchRow("Quick Links", "Show quick action tiles on Home", settings.showQuickLinks, viewModel::updateShowQuickLinks)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                             QuickLinkItem.entries.forEach { q ->
                                 FilterChip(
                                     selected = settings.enabledQuickLinks.contains(q),
@@ -691,7 +729,7 @@ fun SettingsCategorySubpage(
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "home_favorites") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         SettingsSwitchRow("Favorites Grid", "Show customizable website shortcuts", settings.showFavorites, viewModel::updateShowFavorites)
                         SettingsRowDivider()
                         SettingsNavRow("Customize Favorites", "Edit names, reorder, or add speed-dial sites", onClick = onCustomizeFavorites)
@@ -852,29 +890,30 @@ fun SettingsCategorySubpage(
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "download_location") {
                     val hasPermission = viewModel.downloadManager.hasCustomFolderAccess()
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Text("Download Destination", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                         Text(
                             text = viewModel.downloadManager.currentLocationSummary(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = glass.accent
+                            color = MaterialTheme.colorScheme.primary
                         )
                         if (settings.downloadTreeUri.isNotBlank() && !hasPermission) {
                             Text(
                                 text = "Custom folder access was revoked. Choose the folder again or restore Public Downloads.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = glass.warningColor
+                                color = MaterialTheme.colorScheme.error
                             )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
                         ) {
                             OutlinedButton(
                                 onClick = {
                                     runCatching { downloadTreeLauncher.launch(null) }
                                         .onFailure { viewModel.showMessage("Folder picker unavailable on this device") }
                                 },
+                                shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
@@ -917,7 +956,7 @@ fun SettingsCategorySubpage(
             val permissionsList by viewModel.sitePermissions.collectAsStateWithLifecycle()
             SettingsGroupSurface("Stored Site Permissions") {
                 HighlightableSettingItem(highlightedSettingKey == "site_permissions") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)) {
                         Text(
                             text = "Websites ask before accessing Camera, Microphone, Location, or Notifications. Decisions you choose to remember appear below.",
                             style = MaterialTheme.typography.bodySmall,
@@ -935,19 +974,27 @@ fun SettingsCategorySubpage(
                                     SitePermissionType.valueOf(perm.permissionType).label
                                 }.getOrDefault(perm.permissionType)
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 52.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(perm.domain, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            text = perm.domain,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         Text(
                                             text = "$typeLabel • ${perm.policy}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = when (perm.policy) {
-                                                "ALLOW" -> glass.successColor
-                                                "BLOCK" -> glass.errorColor
-                                                else -> glass.accent
+                                                "ALLOW" -> MaterialTheme.colorScheme.primary
+                                                "BLOCK" -> MaterialTheme.colorScheme.error
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                                             }
                                         )
                                     }
@@ -958,8 +1005,9 @@ fun SettingsCategorySubpage(
                                                     runCatching { SitePermissionType.valueOf(perm.permissionType) }.getOrNull()?.let { pType ->
                                                         viewModel.updateSitePermissionPolicy(perm.domain, pType, PermissionPolicy.ALLOW)
                                                     }
-                                                }
-                                            ) { Text("Allow", color = glass.successColor) }
+                                                },
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) { Text("Allow", color = MaterialTheme.colorScheme.primary) }
                                         }
                                         if (perm.policy != "BLOCK") {
                                             TextButton(
@@ -967,10 +1015,14 @@ fun SettingsCategorySubpage(
                                                     runCatching { SitePermissionType.valueOf(perm.permissionType) }.getOrNull()?.let { pType ->
                                                         viewModel.updateSitePermissionPolicy(perm.domain, pType, PermissionPolicy.BLOCK)
                                                     }
-                                                }
-                                            ) { Text("Block", color = glass.errorColor) }
+                                                },
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) { Text("Block", color = MaterialTheme.colorScheme.error) }
                                         }
-                                        IconButton(onClick = { viewModel.revokeSitePermission(perm.id) }) {
+                                        IconButton(
+                                            onClick = { viewModel.revokeSitePermission(perm.id) },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
                                             Icon(Icons.Outlined.DeleteOutline, contentDescription = "Revoke permission")
                                         }
                                     }
@@ -1001,9 +1053,9 @@ fun SettingsCategorySubpage(
 
             SettingsGroupSurface("Display & Refresh Rate") {
                 HighlightableSettingItem(highlightedSettingKey == "display_refresh") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Text("Refresh Rate Mode", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm), verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)) {
                             displayTelemetry.availableRefreshModes.forEach { mode ->
                                 FilterChip(
                                     selected = settings.displayRefreshMode == mode,
@@ -1030,13 +1082,17 @@ fun SettingsCategorySubpage(
                         Text(
                             text = statusText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (displayTelemetry.isApplied || settings.displayRefreshMode == DisplayRefreshMode.SYSTEM_DEFAULT) glass.accent else glass.warningColor
+                            color = if (displayTelemetry.isApplied || settings.displayRefreshMode == DisplayRefreshMode.SYSTEM_DEFAULT) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.tertiary
+                            }
                         )
                         displayTelemetry.limitationReason?.let { notice ->
                             Text(
                                 text = "Notice: $notice",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = glass.warningColor
+                                color = MaterialTheme.colorScheme.tertiary
                             )
                         }
                         if (displayTelemetry.measuredFrameCount > 0) {
@@ -1073,32 +1129,26 @@ fun SettingsCategorySubpage(
         SettingsCategory.ADVANCED -> {
             SettingsGroupSurface("Toolbar & Gestures") {
                 HighlightableSettingItem(highlightedSettingKey == "address_bar") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Text("Address Bar Position", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AddressBarPosition.entries.forEach { pos ->
-                                FilterChip(
-                                    selected = settings.addressBarPosition == pos,
-                                    onClick = { viewModel.updateAddressBarPosition(pos) },
-                                    label = { Text(pos.label) }
-                                )
-                            }
-                        }
+                        NovaSegmentedControl(
+                            options = AddressBarPosition.entries,
+                            selectedOption = settings.addressBarPosition,
+                            onOptionSelected = viewModel::updateAddressBarPosition,
+                            labelProvider = { it.label }
+                        )
                     }
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "toolbar_layout") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Text("Toolbar Layout Style", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ToolbarLayoutStyle.entries.forEach { style ->
-                                FilterChip(
-                                    selected = settings.toolbarLayoutStyle == style,
-                                    onClick = { viewModel.updateToolbarLayoutStyle(style) },
-                                    label = { Text(style.label) }
-                                )
-                            }
-                        }
+                        NovaSegmentedControl(
+                            options = ToolbarLayoutStyle.entries,
+                            selectedOption = settings.toolbarLayoutStyle,
+                            onOptionSelected = viewModel::updateToolbarLayoutStyle,
+                            labelProvider = { it.label }
+                        )
                         Text(
                             text = settings.toolbarLayoutStyle.description,
                             style = MaterialTheme.typography.bodySmall,
@@ -1108,17 +1158,14 @@ fun SettingsCategorySubpage(
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "tab_layout") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Text("Tab Overview Layout", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TabOverviewLayout.entries.forEach { layout ->
-                                FilterChip(
-                                    selected = settings.tabOverviewLayout == layout,
-                                    onClick = { viewModel.updateTabOverviewLayout(layout) },
-                                    label = { Text(layout.label) }
-                                )
-                            }
-                        }
+                        NovaSegmentedControl(
+                            options = TabOverviewLayout.entries,
+                            selectedOption = settings.tabOverviewLayout,
+                            onOptionSelected = viewModel::updateTabOverviewLayout,
+                            labelProvider = { it.label }
+                        )
                     }
                 }
                 SettingsRowDivider()
@@ -1126,7 +1173,7 @@ fun SettingsCategorySubpage(
                     val orderedActive = remember(settings.toolbarActionOrder, settings.toolbarActions) {
                         settings.toolbarActionOrder.filter { it in settings.toolbarActions }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1146,24 +1193,26 @@ fun SettingsCategorySubpage(
                             }
                             TextButton(
                                 onClick = { viewModel.resetToolbarDefaults() },
-                                modifier = Modifier.testTag("reset_toolbar_defaults_button")
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("reset_toolbar_defaults_button")
                             ) {
                                 Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(NovaSpacing.xs))
                                 Text("Reset")
                             }
                         }
                         orderedActive.forEachIndexed { idx, act ->
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = glass.glassSurfaceElevated,
-                                border = BorderStroke(1.dp, glass.glassBorder),
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                                        .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.xs),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
@@ -1175,21 +1224,21 @@ fun SettingsCategorySubpage(
                                     IconButton(
                                         onClick = { viewModel.moveToolbarAction(act, -1) },
                                         enabled = idx > 0,
-                                        modifier = Modifier.size(38.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Move ${act.label} earlier")
                                     }
                                     IconButton(
                                         onClick = { viewModel.moveToolbarAction(act, 1) },
                                         enabled = idx < orderedActive.lastIndex,
-                                        modifier = Modifier.size(38.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Move ${act.label} later")
                                     }
                                     if (orderedActive.size > ToolbarConfigDefaults.MIN_QUICK_ACTIONS) {
                                         IconButton(
                                             onClick = { viewModel.toggleToolbarAction(act) },
-                                            modifier = Modifier.size(38.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
                                             Icon(Icons.Outlined.Close, contentDescription = "Remove ${act.label}", modifier = Modifier.size(18.dp))
                                         }
@@ -1197,7 +1246,7 @@ fun SettingsCategorySubpage(
                                 }
                             }
                         }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                             ToolbarAction.entries.forEach { act ->
                                 FilterChip(
                                     selected = act in settings.toolbarActions,
@@ -1216,18 +1265,40 @@ fun SettingsCategorySubpage(
 
             SettingsGroupSurface("Accessibility & Motion") {
                 HighlightableSettingItem(highlightedSettingKey == "text_zoom") {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Webpage Text Zoom (${settings.textZoomPercent}%)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Webpage Text Zoom", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "${settings.textZoomPercent}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = NovaSpacing.xs)
+                                )
+                            }
+                        }
                         Slider(
                             value = settings.textZoomPercent.toFloat(),
                             onValueChange = { viewModel.updateTextZoom((it / 5f).roundToInt() * 5) },
-                            valueRange = 75f..180f
+                            valueRange = 75f..180f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary
+                            )
                         )
                     }
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "animations") {
-                    SettingsSwitchRow("Smooth Animations", "Enable glass motion transitions across screens", settings.smoothAnimations, viewModel::updateSmoothAnimations)
+                    SettingsSwitchRow("Smooth Animations", "Enable motion transitions across screens", settings.smoothAnimations, viewModel::updateSmoothAnimations)
                 }
             }
 
@@ -1298,12 +1369,16 @@ private fun AccentSwatchCircle(
 ) {
     Surface(
         modifier = modifier
-            .size(38.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         shape = CircleShape,
         color = color,
-        border = if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface) else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
+        border = if (selected) {
+            BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface)
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        }
     ) {
         if (selected) {
             Box(contentAlignment = Alignment.Center) {
@@ -1348,17 +1423,18 @@ private fun CustomAccentColorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Custom Accent Color") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text("Custom Accent Color", style = MaterialTheme.typography.headlineSmall) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.medium,
                     color = previewContainer,
                     border = BorderStroke(1.dp, previewAdaptive.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(NovaSpacing.md),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -1388,7 +1464,7 @@ private fun CustomAccentColorDialog(
                     }
                 }
 
-                OutlinedTextField(
+                NovaTextField(
                     value = hexText,
                     onValueChange = { input ->
                         val cleaned = if (input.startsWith("#")) input else "#$input"
@@ -1409,15 +1485,19 @@ private fun CustomAccentColorDialog(
                             hexError = "Enter 6 hex digits (e.g. #0EA5E9)"
                         }
                     },
-                    label = { Text("HEX Color (#RRGGBB)") },
-                    isError = hexError != null,
-                    supportingText = hexError?.let { msg -> { Text(msg) } },
+                    label = "HEX Color (#RRGGBB)",
                     singleLine = true,
-                    colors = novaOutlinedTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("custom_accent_hex_input")
                 )
+                if (hexError != null) {
+                    Text(
+                        text = hexError.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
 
                 Text("Hue (${hue.roundToInt()}°)", style = MaterialTheme.typography.labelMedium)
                 Slider(
@@ -1464,7 +1544,7 @@ private fun CustomAccentColorDialog(
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs)) {
                 TextButton(onClick = onRestoreDefault) { Text("Default") }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }

@@ -4,33 +4,44 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 
-// NOVA Blue (Default Primary Accent)
+// NOVA Oceanic Blue (Primary Brand Accent)
 val OceanBluePrimary = Color(0xFF0284C7)
 val OceanBlueBright = Color(0xFF0EA5E9)
 val OceanBlueSoft = Color(0xFFE0F2FE)
 val OceanBlueDeep = Color(0xFF0369A1)
 
-// Light Glassmorphism Palette
-val LightGlassBgStart = Color(0xFFEAF4FF)
-val LightGlassBgMid = Color(0xFFF0EFFF)
-val LightGlassBgEnd = Color(0xFFE4F1FE)
-val LightGlassSurface = Color(0xCCFFFFFF) // ~80% crisp frosted white
-val LightGlassSurfaceElevated = Color(0xE8FFFFFF) // ~91% elevated glass
-val LightGlassBorder = Color(0x5994A3B8) // subtle cool slate border without white halo
-val LightOnSurface = Color(0xFF0F172A)
+// Material 3 Minimal Light Neutral Surfaces (Deep Navy Typography + Neutral Slate Layers)
+val NovaLightBackground = Color(0xFFF8FAFC)
+val NovaLightSurface = Color(0xFFFFFFFF)
+val NovaLightSurfaceContainerLowest = Color(0xFFFFFFFF)
+val NovaLightSurfaceContainerLow = Color(0xFFF4F7FA)
+val NovaLightSurfaceContainer = Color(0xFFEEF2F6)
+val NovaLightSurfaceContainerHigh = Color(0xFFE7EDF4)
+val NovaLightSurfaceContainerHighest = Color(0xFFDDE5EE)
+val NovaLightOutline = Color(0xFF94A3B8)
+val NovaLightOutlineVariant = Color(0xFFD6DFE9)
+
+// Legacy Light Glass constants (mapped to clean Material 3 neutral surfaces for compatibility)
+val LightGlassBgStart = Color(0xFFF8FAFC)
+val LightGlassBgMid = Color(0xFFF4F7FA)
+val LightGlassBgEnd = Color(0xFFEEF2F6)
+val LightGlassSurface = Color(0xFFF4F7FA)
+val LightGlassSurfaceElevated = Color(0xFFFFFFFF)
+val LightGlassBorder = Color(0xFFD6DFE9)
+val LightOnSurface = Color(0xFF0F172A) // Deep Navy typography
 val LightOnSurfaceVariant = Color(0xFF475569)
 val LightTertiaryText = Color(0xFF64748B)
 val LightPlaceholderText = Color(0xFF64748B)
 val LightDisabledText = Color(0xFF94A3B8)
 val LightSolidDialogBg = Color(0xFFFFFFFF)
 
-// Dark AMOLED Palette (high-contrast legible slate hierarchy)
+// Dark Neutral & AMOLED Palette (layered dark slate hierarchy with high-contrast legibility)
 val AmoledBlack = Color(0xFF000000)
 val AmoledSurface = Color(0xFF111827)
 val AmoledSurfaceVariant = Color(0xFF243044)
-val AmoledGlassSurface = Color(0xCC111827)
-val AmoledGlassSurfaceElevated = Color(0xE61A2334)
-val AmoledGlassBorder = Color(0x4D94A3B8)
+val AmoledGlassSurface = Color(0xFF111827)
+val AmoledGlassSurfaceElevated = Color(0xFF182235)
+val AmoledGlassBorder = Color(0xFF2B384E)
 val AmoledOnSurface = Color(0xFFF8FAFC)
 val AmoledOnSurfaceVariant = Color(0xFFCBD5E1)
 val AmoledTertiaryText = Color(0xFF94A3B8)
@@ -40,12 +51,12 @@ val AmoledOutline = Color(0xFF64748B)
 val AmoledOutlineVariant = Color(0xFF334155)
 val AmoledSolidDialogBg = Color(0xFF182235)
 
-// Incognito Palette
+// Incognito Material 3 Dark Palette
 val IncognitoBg = Color(0xFF0B0A14)
-val IncognitoSurface = Color(0xD918162B)
+val IncognitoSurface = Color(0xFF161329)
 val IncognitoOpaqueSurface = Color(0xFF161329)
 val IncognitoAccent = Color(0xFFA78BFA)
-val IncognitoBorder = Color(0x59A78BFA)
+val IncognitoBorder = Color(0xFF3A3060)
 val IncognitoSolidDialogBg = Color(0xFF1F193B)
 
 // Semantic Status Colors (legacy constants kept for compatibility; prefer LocalNovaGlass semantic tokens in UI)

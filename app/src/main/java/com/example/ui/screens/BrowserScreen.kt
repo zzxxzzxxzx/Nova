@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -101,6 +102,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -116,6 +118,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -126,6 +129,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.ui.theme.NovaElevation
+import com.example.ui.theme.NovaSpacing
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -397,12 +402,14 @@ fun BrowserWebViewScreen(
             }
 
             AnimatedVisibility(visible = isFindInPageVisible) {
-                GlassCard(
-                    shape = RoundedCornerShape(16.dp),
-                    elevated = true,
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = NovaElevation.level2,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.xs)
                 ) {
                     Row(
                         modifier = Modifier
@@ -415,13 +422,17 @@ fun BrowserWebViewScreen(
                             onValueChange = onUpdateFindQuery,
                             placeholder = { Text("Find in page") },
                             singleLine = true,
-                            colors = novaOutlinedTextFieldColors(),
+                            colors = novaOutlinedTextFieldColors(
+                                focusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = Color.Transparent
+                            ),
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (tab.findTotalMatches > 0) "${tab.findActiveIndex + 1}/${tab.findTotalMatches}" else "0/0",
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         IconButton(onClick = { onFindNext(false) }) {
                             Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Previous match")
@@ -444,18 +455,22 @@ fun BrowserWebViewScreen(
                 if (isSplitBar) orderedEnabledActions.take(settings.toolbarLayoutStyle.maxQuickActions) else emptyList()
             }
 
-            GlassCard(
-                shape = RoundedCornerShape(24.dp),
-                elevated = true,
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
+                tonalElevation = NovaElevation.level2,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = NovaSpacing.md, vertical = 6.dp)
             ) {
                 Column {
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val showInlineBack = !isSplitBar && maxWidth >= 340.dp
                         val maxQuickActions = when {
                             isSplitBar -> 0
-                            maxWidth < 360.dp -> minOf(2, settings.toolbarLayoutStyle.maxQuickActions)
+                            maxWidth < 360.dp -> minOf(1, settings.toolbarLayoutStyle.maxQuickActions)
                             else -> settings.toolbarLayoutStyle.maxQuickActions
                         }
                         val inlineActions = orderedEnabledActions.take(maxQuickActions)
@@ -464,23 +479,39 @@ fun BrowserWebViewScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                .padding(horizontal = NovaSpacing.xs, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (showInlineBack) {
+                                IconButton(
+                                    onClick = onGoBack,
+                                    enabled = tab.canGoBack,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("browser_back_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                        contentDescription = "Back",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
                             IconButton(
                                 onClick = {
                                     onRefreshSiteCookieInspection()
                                     showSecurityInfoDialog = true
                                 },
                                 modifier = Modifier
-                                    .size(width = 42.dp, height = 44.dp)
+                                    .minimumInteractiveComponentSize()
                                     .testTag("address_security_button")
                             ) {
                                 val iconTint = when {
                                     tab.sslErrorMessage != null || tab.pendingSafeBrowsingUrl != null -> glass.errorColor
                                     tab.isSecureHttps && tab.securityCheckStatus == SecurityCheckStatus.VERIFIED_SAFE -> glass.successColor
                                     !tab.isSecureHttps -> glass.warningColor
-                                    else -> glass.accent
+                                    else -> MaterialTheme.colorScheme.primary
                                 }
                                 Icon(
                                     imageVector = if (tab.isSecureHttps && tab.sslErrorMessage == null) Icons.Outlined.Lock else Icons.Outlined.WarningAmber,
@@ -494,9 +525,9 @@ fun BrowserWebViewScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .widthIn(min = 96.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(MaterialTheme.shapes.medium)
                                     .clickable(onClick = onFocusAddressBar)
-                                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
                                     .testTag("address_bar_pill")
                             ) {
                                 Text(
@@ -515,7 +546,7 @@ fun BrowserWebViewScreen(
                                             if (tab.isReaderMode) add("Reader")
                                         }.joinToString(" • "),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = glass.accent,
+                                        color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -529,10 +560,10 @@ fun BrowserWebViewScreen(
                                     "Paused"
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = glass.accentSoft,
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(MaterialTheme.shapes.small)
                                         .clickable(onClick = onOpenScheduledRefresh)
                                         .padding(horizontal = 2.dp)
                                         .testTag("browser_scheduled_refresh_badge")
@@ -545,14 +576,14 @@ fun BrowserWebViewScreen(
                                         Icon(
                                             imageVector = Icons.Outlined.Timer,
                                             contentDescription = "Scheduled refresh status",
-                                            tint = glass.accent,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = badgeLabel,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = glass.accent
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                     }
                                 }
@@ -563,7 +594,7 @@ fun BrowserWebViewScreen(
                                     action = action,
                                     tab = tab,
                                     isBookmarked = isBookmarked,
-                                    accentColor = glass.accent,
+                                    accentColor = MaterialTheme.colorScheme.primary,
                                     onReloadOrStop = onReloadOrStop,
                                     onToggleReaderMode = onToggleReaderMode,
                                     onVoiceControl = onVoiceControl,
@@ -580,22 +611,23 @@ fun BrowserWebViewScreen(
 
                             Box(
                                 modifier = Modifier
-                                    .size(width = 42.dp, height = 44.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .clickable(onClick = onOpenTabOverview)
+                                    .padding(6.dp)
                                     .testTag("browser_tabs_button"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Surface(
-                                    modifier = Modifier.size(23.dp),
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color.Transparent,
+                                    modifier = Modifier.size(24.dp),
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                     contentColor = MaterialTheme.colorScheme.onSurface,
-                                    border = BorderStroke(1.8.dp, MaterialTheme.colorScheme.onSurface)
+                                    border = BorderStroke(1.6.dp, MaterialTheme.colorScheme.onSurfaceVariant)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = tabCount.toString(),
+                                            text = if (tabCount > 99) "99+" else tabCount.toString(),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -607,14 +639,15 @@ fun BrowserWebViewScreen(
                                 IconButton(
                                     onClick = { showOverflowMenu = true },
                                     modifier = Modifier
-                                        .size(width = 42.dp, height = 44.dp)
+                                        .minimumInteractiveComponentSize()
                                         .testTag("browser_more_button")
                                 ) {
                                     Icon(Icons.Outlined.MoreVert, contentDescription = "Browser menu", modifier = Modifier.size(21.dp))
                                 }
                                 DropdownMenu(
                                     expanded = showOverflowMenu,
-                                    onDismissRequest = { showOverflowMenu = false }
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                 ) {
                                     if (!isSplitBar) {
                                         // Compact navigation strip replacing redundant Back/Forward/Home menu item
@@ -663,7 +696,13 @@ fun BrowserWebViewScreen(
                                     if (ToolbarAction.BOOKMARK !in visibleActions) {
                                         DropdownMenuItem(
                                             text = { Text(if (isBookmarked) "Remove Bookmark" else "Bookmark Page") },
-                                            leadingIcon = { Icon(if (isBookmarked) Icons.Outlined.Star else Icons.Outlined.BookmarkBorder, null) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                                    contentDescription = null,
+                                                    tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            },
                                             onClick = { showOverflowMenu = false; onToggleBookmark() }
                                         )
                                     }
@@ -858,11 +897,14 @@ fun BrowserWebViewScreen(
                     }
 
                     if (isSplitBar) {
-                        HorizontalDivider(thickness = 0.75.dp, color = glass.glassBorder.copy(alpha = 0.5f))
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .padding(horizontal = NovaSpacing.sm, vertical = 2.dp)
                                 .testTag("browser_split_action_bar"),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
@@ -870,14 +912,14 @@ fun BrowserWebViewScreen(
                             IconButton(
                                 onClick = onGoBack,
                                 enabled = tab.canGoBack,
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
                             }
                             IconButton(
                                 onClick = onGoForward,
                                 enabled = tab.canGoForward,
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(20.dp))
                             }
@@ -886,7 +928,7 @@ fun BrowserWebViewScreen(
                                     action = action,
                                     tab = tab,
                                     isBookmarked = isBookmarked,
-                                    accentColor = glass.accent,
+                                    accentColor = MaterialTheme.colorScheme.primary,
                                     onReloadOrStop = onReloadOrStop,
                                     onToggleReaderMode = onToggleReaderMode,
                                     onVoiceControl = onVoiceControl,
@@ -902,7 +944,7 @@ fun BrowserWebViewScreen(
                             }
                             IconButton(
                                 onClick = onGoHome,
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(Icons.Outlined.Home, contentDescription = "Home", modifier = Modifier.size(20.dp))
                             }
@@ -912,8 +954,9 @@ fun BrowserWebViewScreen(
                     if (tab.isLoading) {
                         LinearProgressIndicator(
                             progress = { (tab.progress / 100f).coerceIn(0.05f, 1f) },
-                            color = glass.accent,
-                            trackColor = Color.Transparent,
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            strokeCap = StrokeCap.Round,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(2.5.dp)
@@ -1593,23 +1636,33 @@ private fun SecurityInterstitialCard(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(NovaSpacing.xxl),
         contentAlignment = Alignment.Center
     ) {
-        GlassCard(shape = RoundedCornerShape(28.dp), elevated = true, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = NovaElevation.level1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+        ) {
+            Column(modifier = Modifier.padding(NovaSpacing.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(shape = CircleShape, color = accentColor.copy(alpha = 0.14f), modifier = Modifier.size(64.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(imageVector = icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(34.dp))
+                        Icon(imageVector = icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(32.dp))
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(text = title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(NovaSpacing.lg))
+                Text(text = title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(NovaSpacing.xxl))
                 Button(
                     onClick = onPrimaryClick,
+                    shape = MaterialTheme.shapes.medium,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accentColor,
                         contentColor = contrastOn(accentColor)
@@ -1619,11 +1672,15 @@ private fun SecurityInterstitialCard(
                     Text(primaryButtonText)
                 }
                 if (secondaryButtonText != null && onSecondaryClick != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(onClick = onSecondaryClick, modifier = Modifier.fillMaxWidth()) { Text(secondaryButtonText) }
+                    Spacer(modifier = Modifier.height(NovaSpacing.sm))
+                    OutlinedButton(
+                        onClick = onSecondaryClick,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(secondaryButtonText) }
                 }
                 if (tertiaryText != null && onTertiaryClick != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(NovaSpacing.xs))
                     TextButton(onClick = onTertiaryClick) { Text(tertiaryText) }
                 }
             }
@@ -1653,7 +1710,7 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.RELOAD -> {
             IconButton(
                 onClick = onReloadOrStop,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(
                     imageVector = if (tab.isLoading) Icons.Outlined.Close else Icons.Outlined.Refresh,
@@ -1665,7 +1722,7 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.READER_MODE -> {
             IconButton(
                 onClick = onToggleReaderMode,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.MenuBook,
@@ -1678,7 +1735,7 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.VOICE_CONTROL -> {
             IconButton(
                 onClick = onVoiceControl,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(Icons.Outlined.Mic, contentDescription = "Voice command", modifier = Modifier.size(21.dp))
             }
@@ -1686,10 +1743,10 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.BOOKMARK -> {
             IconButton(
                 onClick = onToggleBookmark,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(
-                    imageVector = if (isBookmarked) Icons.Outlined.Star else Icons.Outlined.BookmarkBorder,
+                    imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                     contentDescription = "Bookmark",
                     tint = if (isBookmarked) accentColor else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(21.dp)
@@ -1699,7 +1756,7 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.SHARE -> {
             IconButton(
                 onClick = onShare,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(Icons.Outlined.Share, contentDescription = "Share", modifier = Modifier.size(21.dp))
             }
@@ -1707,7 +1764,7 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.TAB_HISTORY -> {
             IconButton(
                 onClick = onOpenTabTimeline,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(Icons.Outlined.Timeline, contentDescription = "Tab history timeline", modifier = Modifier.size(21.dp))
             }
@@ -1715,7 +1772,7 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.DESKTOP_MODE -> {
             IconButton(
                 onClick = onToggleDesktopMode,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(
                     imageVector = Icons.Outlined.DesktopWindows,
@@ -1728,7 +1785,7 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.FIND_IN_PAGE -> {
             IconButton(
                 onClick = onOpenFindInPage,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(Icons.Outlined.FindInPage, contentDescription = "Find in page", modifier = Modifier.size(21.dp))
             }
@@ -1736,7 +1793,7 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.TRANSLATE -> {
             IconButton(
                 onClick = onOpenTranslate,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Translate,
@@ -1749,7 +1806,7 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.NEW_TAB -> {
             IconButton(
                 onClick = onNewTab,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = "New tab", modifier = Modifier.size(21.dp))
             }
@@ -1757,7 +1814,7 @@ private fun ToolbarQuickActionButton(
         ToolbarAction.DOWNLOADS -> {
             IconButton(
                 onClick = onOpenDownloads,
-                modifier = Modifier.size(width = 42.dp, height = 44.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(Icons.Outlined.Download, contentDescription = "Downloads", modifier = Modifier.size(21.dp))
             }
@@ -1775,7 +1832,6 @@ fun OmniboxOverlay(
     onOpenQrScanner: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val glass = LocalNovaGlass.current
     val focusRequester = remember { FocusRequester() }
     val enabledShortcuts = remember(searchShortcuts) { searchShortcuts.filter { it.isEnabled } }
     val detectedPrefix = remember(query, enabledShortcuts) {
@@ -1784,28 +1840,37 @@ fun OmniboxOverlay(
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                MaterialTheme.colorScheme.background.copy(
-                    alpha = if (glass.isDark) 0.94f else 0.88f
-                )
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(16.dp)
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            GlassCard(shape = RoundedCornerShape(26.dp), elevated = true, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.md)
+                .widthIn(max = 640.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                tonalElevation = NovaElevation.level2,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = NovaSpacing.sm, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onDismiss) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Close search")
                     }
                     OutlinedTextField(
@@ -1825,11 +1890,17 @@ fun OmniboxOverlay(
                             .testTag("omnibox_text_field")
                     )
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
+                        IconButton(
+                            onClick = { onQueryChange("") },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
                             Icon(Icons.Outlined.Close, contentDescription = "Clear text")
                         }
                     } else {
-                        IconButton(onClick = onOpenQrScanner) {
+                        IconButton(
+                            onClick = onOpenQrScanner,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
                             Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Scan QR")
                         }
                     }
@@ -1837,52 +1908,64 @@ fun OmniboxOverlay(
             }
 
             if (enabledShortcuts.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(NovaSpacing.sm))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     enabledShortcuts.forEach { shortcut ->
                         val isActiveShortcut = detectedPrefix?.first?.id == shortcut.id
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isActiveShortcut) glass.accent else glass.glassSurface,
-                            border = BorderStroke(1.dp, if (isActiveShortcut) glass.accent else glass.glassBorder),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    val rest = detectedPrefix?.second ?: query.trim()
-                                    onQueryChange("${shortcut.keyword}: $rest")
-                                }
-                                .testTag("omnibox_shortcut_${shortcut.keyword}")
-                        ) {
-                            Text(
-                                text = "${shortcut.keyword}: ${shortcut.label}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isActiveShortcut) glass.onAccent else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
+                        FilterChip(
+                            selected = isActiveShortcut,
+                            onClick = {
+                                val rest = detectedPrefix?.second ?: query.trim()
+                                onQueryChange("${shortcut.keyword}: $rest")
+                            },
+                            label = {
+                                Text(
+                                    text = "${shortcut.keyword}: ${shortcut.label}",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            },
+                            modifier = Modifier.testTag("omnibox_shortcut_${shortcut.keyword}")
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(NovaSpacing.md))
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                modifier = Modifier.fillMaxSize()
+            ) {
                 if (detectedPrefix != null) {
                     val (shortcut, shortcutQuery) = detectedPrefix
                     item {
-                        GlassCard(shape = RoundedCornerShape(16.dp), onClick = { if (shortcutQuery.isNotBlank()) onSubmitQuery(query) }) {
-                            Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Surface(shape = RoundedCornerShape(8.dp), color = glass.accentSoft) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                            onClick = { if (shortcutQuery.isNotBlank()) onSubmitQuery(query) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.extraSmall,
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
                                     Text(
                                         text = "${shortcut.keyword}:",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = glass.accent,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
@@ -1902,18 +1985,38 @@ fun OmniboxOverlay(
                     }
                 } else if (query.isNotBlank()) {
                     item {
-                        GlassCard(shape = RoundedCornerShape(16.dp), onClick = { onSubmitQuery(query) }) {
-                            Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Search, contentDescription = null, tint = glass.accent)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(text = "Go to \"$query\"", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            onClick = { onSubmitQuery(query) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(NovaSpacing.md))
+                                Text(
+                                    text = "Go to \"$query\"",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
                         }
                     }
                 }
 
                 items(suggestions) { item ->
-                    GlassCard(shape = RoundedCornerShape(16.dp), onClick = { onSubmitQuery(item.url ?: item.text) }) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                        onClick = { onSubmitQuery(item.url ?: item.text) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1923,14 +2026,25 @@ fun OmniboxOverlay(
                             Icon(
                                 imageVector = if (item.isHistoryOrBookmark) Icons.Outlined.History else Icons.Outlined.Search,
                                 contentDescription = null,
-                                tint = glass.accent,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(NovaSpacing.md))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(text = item.text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = item.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 if (!item.url.isNullOrBlank()) {
-                                    Text(text = item.url, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = item.url,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }

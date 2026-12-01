@@ -1,77 +1,101 @@
 package com.example.ui.screens
 
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
-
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Sort
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LowPriority
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Audiotrack
-import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PauseCircleOutline
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Sort
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.ViewList
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,11 +104,22 @@ import com.example.browser.BrowserUrlUtils
 import com.example.data.db.BookmarkEntity
 import com.example.data.db.DownloadCategory
 import com.example.data.db.DownloadEntity
+import com.example.data.db.DownloadPriority
 import com.example.data.db.DownloadStatus
 import com.example.data.db.HistoryEntity
+import com.example.downloads.DownloadLiveMetrics
+import com.example.media.MediaItem
+import com.example.media.MediaLibraryManager
+import com.example.ui.components.NovaCard
+import com.example.ui.components.NovaEmptyState
+import com.example.ui.components.NovaLinearProgress
+import com.example.ui.components.NovaSegmentedControl
+import com.example.ui.components.NovaTonalIconButton
+import com.example.ui.components.NovaTopAppBar
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassIconButton
 import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.novaOutlinedTextFieldColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -334,7 +369,7 @@ fun DownloadsScreen(
     wifiOnlyMode: Boolean,
     downloadLocationSummary: String = "Android Public Downloads / NOVA",
     hasCustomFolder: Boolean = false,
-    liveMetrics: Map<Long, com.example.downloads.DownloadLiveMetrics> = emptyMap(),
+    liveMetrics: Map<Long, DownloadLiveMetrics> = emptyMap(),
     maxConcurrentDownloads: Int = 2,
     onChangeConcurrency: (Int) -> Unit = {},
     onChangeDownloadFolder: () -> Unit = {},
@@ -342,29 +377,27 @@ fun DownloadsScreen(
     onPause: (Long) -> Unit,
     onResume: (Long) -> Unit,
     onRetry: (Long) -> Unit = {},
-    onChangePriority: (Long, com.example.data.db.DownloadPriority) -> Unit = { _, _ -> },
+    onChangePriority: (Long, DownloadPriority) -> Unit = { _, _ -> },
     onCancel: (Long) -> Unit,
     onOpenFile: (DownloadEntity) -> Unit,
     onShareFile: (DownloadEntity) -> Unit = {},
     onDeleteRecord: (Long) -> Unit,
     onClearAll: () -> Unit,
-    mediaLibraryManager: com.example.media.MediaLibraryManager? = null,
-    onRenameMediaFile: (com.example.media.MediaItem, String) -> Unit = { _, _ -> },
-    onDeleteMediaFile: (com.example.media.MediaItem) -> Unit = {},
+    mediaLibraryManager: MediaLibraryManager? = null,
+    onRenameMediaFile: (MediaItem, String) -> Unit = { _, _ -> },
+    onDeleteMediaFile: (MediaItem) -> Unit = {},
     onBack: () -> Unit
 ) {
-    val glass = LocalNovaGlass.current
-    val coroutineScope = rememberCoroutineScope()
     var selectedScreenTab by remember { mutableIntStateOf(0) } // 0: Queue, 1: Media Library
 
     // Queue tab state
     var selectedQueueCategory by remember { mutableStateOf(DownloadCategory.ALL) }
     var queueSearchQuery by remember { mutableStateOf("") }
     var priorityDialogDownloadId by remember { mutableStateOf<Long?>(null) }
-    var currentSelectedPriority by remember { mutableStateOf(com.example.data.db.DownloadPriority.NORMAL) }
+    var currentSelectedPriority by remember { mutableStateOf(DownloadPriority.NORMAL) }
 
     // Media Library tab state
-    var mediaItems by remember { mutableStateOf<List<com.example.media.MediaItem>>(emptyList()) }
+    var mediaItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var selectedMediaCategory by remember { mutableStateOf(DownloadCategory.ALL) }
     var mediaSearchQuery by remember { mutableStateOf("") }
     var isGridView by remember { mutableStateOf(true) }
@@ -372,9 +405,9 @@ fun DownloadsScreen(
     var showSortMenu by remember { mutableStateOf(false) }
 
     // Dialog states for Media
-    var previewMediaItem by remember { mutableStateOf<com.example.media.MediaItem?>(null) }
-    var detailsMediaItem by remember { mutableStateOf<com.example.media.MediaItem?>(null) }
-    var renameMediaItem by remember { mutableStateOf<com.example.media.MediaItem?>(null) }
+    var previewMediaItem by remember { mutableStateOf<MediaItem?>(null) }
+    var detailsMediaItem by remember { mutableStateOf<MediaItem?>(null) }
+    var renameMediaItem by remember { mutableStateOf<MediaItem?>(null) }
 
     LaunchedEffect(downloads, mediaLibraryManager) {
         if (mediaLibraryManager != null) {
@@ -406,450 +439,401 @@ fun DownloadsScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+    val activeQueueCount = remember(downloads) {
+        downloads.count { it.status == "RUNNING" || it.status == "PENDING" || it.status == "PAUSED" }
+    }
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            NovaTopAppBar(
+                title = "Downloads & Media",
+                subtitle = if (selectedScreenTab == 0) {
+                    "${formatBytes(storageBytes)} • ${downloads.size} file${if (downloads.size == 1) "" else "s"}"
+                } else {
+                    "${mediaItems.size} media item${if (mediaItems.size == 1) "" else "s"}"
+                },
+                navigationIconModifier = Modifier.testTag("downloads_back_button"),
+                onNavigateBack = onBack,
+                actions = {
+                    if (downloads.isNotEmpty() && selectedScreenTab == 0) {
+                        IconButton(
+                            onClick = onClearAll,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteSweep,
+                                contentDescription = "Clear download history"
+                            )
+                        }
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .widthIn(max = 720.dp)
-                .align(Alignment.TopCenter)
-                .padding(horizontal = 16.dp)
+                .padding(innerPadding)
         ) {
-            // Header
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = NovaSpacing.lg)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        modifier = Modifier.testTag("downloads_back_button")
+                PrimaryTabRow(
+                    selectedTabIndex = selectedScreenTab,
+                    containerColor = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Tab(
+                        selected = selectedScreenTab == 0,
+                        onClick = { selectedScreenTab = 0 },
+                        text = { Text("Download Queue ($activeQueueCount)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("downloads_queue_tab")
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text("Downloads & Media", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                }
-                if (downloads.isNotEmpty() && selectedScreenTab == 0) {
-                    GlassIconButton(
-                        icon = Icons.Outlined.DeleteSweep,
-                        contentDescription = "Clear download history",
-                        onClick = onClearAll
+                    Tab(
+                        selected = selectedScreenTab == 1,
+                        onClick = { selectedScreenTab = 1 },
+                        text = { Text("Media Library (${mediaItems.size})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("downloads_media_library_tab")
                     )
                 }
-            }
 
-            // Dual Tab Selector: Download Queue vs Media Library
-            androidx.compose.material3.PrimaryTabRow(
-                selectedTabIndex = selectedScreenTab,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                androidx.compose.material3.Tab(
-                    selected = selectedScreenTab == 0,
-                    onClick = { selectedScreenTab = 0 },
-                    text = { Text("Download Queue (${downloads.count { it.status == "RUNNING" || it.status == "PENDING" || it.status == "PAUSED" }})") },
-                    modifier = Modifier.testTag("downloads_queue_tab")
-                )
-                androidx.compose.material3.Tab(
-                    selected = selectedScreenTab == 1,
-                    onClick = { selectedScreenTab = 1 },
-                    text = { Text("Media Library (${mediaItems.size})") },
-                    modifier = Modifier.testTag("downloads_media_library_tab")
-                )
-            }
+                Spacer(modifier = Modifier.height(NovaSpacing.md))
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (selectedScreenTab == 0) {
-                // ==================== TAB 0: DOWNLOAD QUEUE ====================
-                // Storage, Destination & Wi-Fi Card
-                GlassCard(shape = RoundedCornerShape(18.dp)) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                if (selectedScreenTab == 0) {
+                    // ==================== TAB 0: DOWNLOAD QUEUE ====================
+                    NovaCard(
+                        shape = MaterialTheme.shapes.large,
+                        contentPadding = PaddingValues(NovaSpacing.md)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Storage, null, tint = glass.accent, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Storage: ${formatBytes(storageBytes)} • ${downloads.size} item(s)", style = MaterialTheme.typography.labelLarge)
-                            }
-                            if (wifiOnlyMode) {
+                        Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Outlined.Wifi, null, tint = glass.successColor, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Wi-Fi only", style = MaterialTheme.typography.labelSmall, color = glass.successColor)
+                                    Icon(
+                                        imageVector = Icons.Outlined.Storage,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(NovaSpacing.sm))
+                                    Text(
+                                        text = "Storage: ${formatBytes(storageBytes)} • ${downloads.size} item(s)",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
                                 }
-                            }
-                        }
-
-                        // Concurrency Limit Selector
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Concurrent downloads limit:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(1, 2, 3, 4).forEach { count ->
-                                    val isSelected = count == maxConcurrentDownloads
+                                if (wifiOnlyMode) {
                                     Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isSelected) glass.accent else glass.glassSurfaceElevated,
-                                        modifier = Modifier
-                                            .clickable { onChangeConcurrency(count) }
-                                            .padding(2.dp)
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.secondaryContainer
                                     ) {
-                                        Text(
-                                            text = "$count",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Wifi,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Wi-Fi only",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        // Folder destination
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Outlined.FolderOpen, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)) {
                                 Text(
-                                    text = downloadLocationSummary,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "Concurrent downloads limit",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                NovaSegmentedControl(
+                                    options = listOf(1, 2, 3, 4),
+                                    selectedOption = maxConcurrentDownloads,
+                                    onOptionSelected = onChangeConcurrency,
+                                    labelProvider = { "$it" }
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                TextButton(
-                                    onClick = onChangeDownloadFolder,
-                                    modifier = Modifier.testTag("downloads_change_folder_button")
-                                ) {
-                                    Text("Change")
-                                }
-                                if (hasCustomFolder) {
-                                    TextButton(
-                                        onClick = onRestoreDefaultDownloadFolder,
-                                        modifier = Modifier.testTag("downloads_default_folder_button")
-                                    ) {
-                                        Text("Default")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = queueSearchQuery,
-                    onValueChange = { queueSearchQuery = it },
-                    placeholder = { Text("Search download queue") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(22.dp),
-                    colors = novaOutlinedTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DownloadCategory.entries.forEach { cat ->
-                        FilterChip(
-                            selected = selectedQueueCategory == cat,
-                            onClick = { selectedQueueCategory = cat },
-                            label = { Text(cat.label) }
-                        )
-                    }
-                }
-
-                if (filteredQueue.isEmpty()) {
-                    EmptyCollectionState(
-                        icon = Icons.Outlined.Download,
-                        title = "No matching downloads",
-                        subtitle = "Downloaded files are queued with priority dispatching and auto-retry on network glitches."
-                    )
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(filteredQueue, key = { it.id }) { item ->
-                            val status = runCatching { DownloadStatus.valueOf(item.status) }.getOrDefault(DownloadStatus.PENDING)
-                            val metrics = liveMetrics[item.id]
-                            val prio = com.example.data.db.DownloadPriority.fromValue(item.priority)
-
-                            GlassCard(
-                                shape = RoundedCornerShape(18.dp),
-                                onClick = { if (status == DownloadStatus.COMPLETED) onOpenFile(item) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(item.fileName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(
-                                                text = formatQueueSubtitle(item, status, metrics),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = if (status == DownloadStatus.FAILED) glass.errorColor else if (status == DownloadStatus.COMPLETED) glass.successColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-
-                                        when (status) {
-                                            DownloadStatus.RUNNING, DownloadStatus.PENDING -> {
-                                                IconButton(onClick = { onPause(item.id) }) { Icon(Icons.Outlined.Pause, contentDescription = "Pause download") }
-                                                IconButton(onClick = { onCancel(item.id) }) { Icon(Icons.Outlined.Close, contentDescription = "Cancel download") }
-                                            }
-                                            DownloadStatus.PAUSED -> {
-                                                IconButton(onClick = { onResume(item.id) }) { Icon(Icons.Outlined.PlayArrow, contentDescription = "Resume download") }
-                                                IconButton(onClick = { onDeleteRecord(item.id) }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove") }
-                                            }
-                                            DownloadStatus.FAILED -> {
-                                                IconButton(onClick = { onRetry(item.id) }) { Icon(androidx.compose.material.icons.Icons.Outlined.Refresh, contentDescription = "Retry download", tint = glass.accent) }
-                                                IconButton(onClick = { onDeleteRecord(item.id) }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove") }
-                                            }
-                                            DownloadStatus.COMPLETED -> {
-                                                IconButton(onClick = { onOpenFile(item) }) { Icon(Icons.Outlined.OpenInNew, contentDescription = "Open file", tint = glass.accent) }
-                                                IconButton(onClick = { onShareFile(item) }) { Icon(Icons.Outlined.Share, contentDescription = "Share file") }
-                                                IconButton(onClick = { onDeleteRecord(item.id) }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove") }
-                                            }
-                                            DownloadStatus.CANCELLED -> {
-                                                IconButton(onClick = { onDeleteRecord(item.id) }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove") }
-                                            }
-                                        }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FolderOpen,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(NovaSpacing.sm))
+                                    Text(
+                                        text = downloadLocationSummary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs)) {
+                                    TextButton(
+                                        onClick = onChangeDownloadFolder,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("downloads_change_folder_button")
+                                    ) {
+                                        Text("Change")
                                     }
-
-                                    // Priority Chip + Category + SHA256 Badges
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        // Priority Badge
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = when (prio) {
-                                                com.example.data.db.DownloadPriority.HIGH -> glass.warningContainer
-                                                com.example.data.db.DownloadPriority.NORMAL -> glass.accentSoft
-                                                com.example.data.db.DownloadPriority.LOW -> glass.glassSurfaceElevated
-                                            },
-                                            modifier = Modifier.clickable {
-                                                currentSelectedPriority = prio
-                                                priorityDialogDownloadId = item.id
-                                            }
+                                    if (hasCustomFolder) {
+                                        TextButton(
+                                            onClick = onRestoreDefaultDownloadFolder,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("downloads_default_folder_button")
                                         ) {
-                                            Text(
-                                                text = "Prio: ${prio.label}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = when (prio) {
-                                                    com.example.data.db.DownloadPriority.HIGH -> glass.warningColor
-                                                    com.example.data.db.DownloadPriority.NORMAL -> glass.accent
-                                                    com.example.data.db.DownloadPriority.LOW -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-
-                                        Surface(shape = RoundedCornerShape(6.dp), color = glass.accentSoft) {
-                                            Text(
-                                                text = runCatching { DownloadCategory.valueOf(item.category).label }.getOrDefault("Other"),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = glass.accent,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-
-                                        if (status == DownloadStatus.RUNNING || status == DownloadStatus.PAUSED) {
-                                            Text(
-                                                text = if (item.supportsResume) "Resumable (Range)" else "No Range resume",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-
-                                    item.safetyWarning?.let { warn ->
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Surface(shape = RoundedCornerShape(10.dp), color = glass.warningContainer) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().padding(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(Icons.Outlined.WarningAmber, null, tint = glass.warningColor, modifier = Modifier.size(16.dp))
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(warn, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
-                                            }
-                                        }
-                                    }
-
-                                    if (status == DownloadStatus.RUNNING) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        if (item.totalBytes > 0L) {
-                                            val pct = (item.downloadedBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
-                                            LinearProgressIndicator(
-                                                progress = { pct },
-                                                color = glass.accent,
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        } else {
-                                            LinearProgressIndicator(color = glass.accent, modifier = Modifier.fillMaxWidth())
+                                            Text("Default")
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
-            } else {
-                // ==================== TAB 1: MEDIA LIBRARY ====================
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+
+                    Spacer(modifier = Modifier.height(NovaSpacing.md))
+
                     OutlinedTextField(
-                        value = mediaSearchQuery,
-                        onValueChange = { mediaSearchQuery = it },
-                        placeholder = { Text("Search media files") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        value = queueSearchQuery,
+                        onValueChange = { queueSearchQuery = it },
+                        placeholder = { Text("Search download queue") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (queueSearchQuery.isNotBlank()) {
+                                IconButton(
+                                    onClick = { queueSearchQuery = "" },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
                         singleLine = true,
-                        shape = RoundedCornerShape(22.dp),
-                        colors = novaOutlinedTextFieldColors(),
+                        shape = CircleShape,
+                        colors = novaOutlinedTextFieldColors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .testTag("media_search_text_field")
-                    )
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    // Grid / List Toggle
-                    IconButton(onClick = { isGridView = !isGridView }) {
-                        Icon(
-                            if (isGridView) androidx.compose.material.icons.Icons.Outlined.ViewList else androidx.compose.material.icons.Icons.Outlined.GridView,
-                            contentDescription = "Toggle Grid or List view",
-                            tint = glass.accent
-                        )
-                    }
-
-                    // Sort menu
-                    Box {
-                        IconButton(onClick = { showSortMenu = true }) {
-                            Icon(androidx.compose.material.icons.Icons.Outlined.Sort, contentDescription = "Sort media")
-                        }
-                        androidx.compose.material3.DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false }
-                        ) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Date (Newest first)") },
-                                onClick = { mediaSortOption = MediaSortOption.DATE_DESC; showSortMenu = false }
-                            )
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Date (Oldest first)") },
-                                onClick = { mediaSortOption = MediaSortOption.DATE_ASC; showSortMenu = false }
-                            )
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Name (A to Z)") },
-                                onClick = { mediaSortOption = MediaSortOption.NAME_ASC; showSortMenu = false }
-                            )
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Size (Largest first)") },
-                                onClick = { mediaSortOption = MediaSortOption.SIZE_DESC; showSortMenu = false }
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        DownloadCategory.ALL,
-                        DownloadCategory.IMAGES,
-                        DownloadCategory.MEDIA,
-                        DownloadCategory.DOCUMENTS,
-                        DownloadCategory.ARCHIVES,
-                        DownloadCategory.APPLICATIONS,
-                        DownloadCategory.OTHER
-                    ).forEach { cat ->
-                        FilterChip(
-                            selected = selectedMediaCategory == cat,
-                            onClick = { selectedMediaCategory = cat },
-                            label = { Text(cat.label) }
-                        )
-                    }
-                }
-
-                if (filteredMedia.isEmpty()) {
-                    EmptyCollectionState(
-                        icon = Icons.Outlined.Image,
-                        title = "No media files found",
-                        subtitle = "Images, videos, and audio downloaded with NOVA appear here with instant preview."
-                    )
-                } else if (isGridView) {
-                    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 140.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize()
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(vertical = NovaSpacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
                     ) {
-                        items(filteredMedia.size, key = { filteredMedia[it].id }) { idx ->
-                            val item = filteredMedia[idx]
-                            MediaGridCard(
-                                item = item,
-                                manager = mediaLibraryManager,
-                                onClick = { previewMediaItem = item },
-                                onShowDetails = { detailsMediaItem = item },
-                                onRename = { renameMediaItem = item },
-                                onShare = {
-                                    val dl = downloads.firstOrNull { it.id == item.id }
-                                    if (dl != null) onShareFile(dl)
-                                },
-                                onDelete = { onDeleteMediaFile(item) }
+                        DownloadCategory.entries.forEach { cat ->
+                            FilterChip(
+                                selected = selectedQueueCategory == cat,
+                                onClick = { selectedQueueCategory = cat },
+                                label = { Text(cat.label) }
                             )
+                        }
+                    }
+
+                    if (filteredQueue.isEmpty()) {
+                        NovaEmptyState(
+                            icon = Icons.Outlined.Download,
+                            title = "No matching downloads",
+                            description = "Downloaded files are queued with priority dispatching and auto-retry on network interruptions."
+                        )
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = NovaSpacing.xxl),
+                            verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)
+                        ) {
+                            items(filteredQueue, key = { it.id }) { item ->
+                                DownloadQueueItemCard(
+                                    item = item,
+                                    metrics = liveMetrics[item.id],
+                                    onPause = { onPause(item.id) },
+                                    onResume = { onResume(item.id) },
+                                    onRetry = { onRetry(item.id) },
+                                    onCancel = { onCancel(item.id) },
+                                    onOpenFile = { onOpenFile(item) },
+                                    onShareFile = { onShareFile(item) },
+                                    onDeleteRecord = { onDeleteRecord(item.id) },
+                                    onPickPriority = { prio ->
+                                        currentSelectedPriority = prio
+                                        priorityDialogDownloadId = item.id
+                                    }
+                                )
+                            }
                         }
                     }
                 } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(filteredMedia, key = { it.id }) { item ->
-                            MediaListRow(
-                                item = item,
-                                manager = mediaLibraryManager,
-                                onClick = { previewMediaItem = item },
-                                onShowDetails = { detailsMediaItem = item },
-                                onRename = { renameMediaItem = item },
-                                onShare = {
-                                    val dl = downloads.firstOrNull { it.id == item.id }
-                                    if (dl != null) onShareFile(dl)
-                                },
-                                onDelete = { onDeleteMediaFile(item) }
+                    // ==================== TAB 1: MEDIA LIBRARY ====================
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                    ) {
+                        OutlinedTextField(
+                            value = mediaSearchQuery,
+                            onValueChange = { mediaSearchQuery = it },
+                            placeholder = { Text("Search media files") },
+                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (mediaSearchQuery.isNotBlank()) {
+                                    IconButton(
+                                        onClick = { mediaSearchQuery = "" },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = CircleShape,
+                            colors = novaOutlinedTextFieldColors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("media_search_text_field")
+                        )
+
+                        NovaTonalIconButton(
+                            icon = if (isGridView) Icons.Outlined.ViewList else Icons.Outlined.GridView,
+                            contentDescription = "Toggle Grid or List view",
+                            onClick = { isGridView = !isGridView }
+                        )
+
+                        Box {
+                            NovaTonalIconButton(
+                                icon = Icons.Outlined.Sort,
+                                contentDescription = "Sort media",
+                                onClick = { showSortMenu = true }
                             )
+                            DropdownMenu(
+                                expanded = showSortMenu,
+                                onDismissRequest = { showSortMenu = false }
+                            ) {
+                                MediaSortOption.entries.forEach { option ->
+                                    val label = when (option) {
+                                        MediaSortOption.DATE_DESC -> "Date (Newest first)"
+                                        MediaSortOption.DATE_ASC -> "Date (Oldest first)"
+                                        MediaSortOption.NAME_ASC -> "Name (A to Z)"
+                                        MediaSortOption.SIZE_DESC -> "Size (Largest first)"
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        leadingIcon = if (mediaSortOption == option) {
+                                            { Icon(Icons.Outlined.Check, contentDescription = null) }
+                                        } else null,
+                                        onClick = {
+                                            mediaSortOption = option
+                                            showSortMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(vertical = NovaSpacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                    ) {
+                        listOf(
+                            DownloadCategory.ALL,
+                            DownloadCategory.IMAGES,
+                            DownloadCategory.MEDIA,
+                            DownloadCategory.DOCUMENTS,
+                            DownloadCategory.ARCHIVES,
+                            DownloadCategory.APPLICATIONS,
+                            DownloadCategory.OTHER
+                        ).forEach { cat ->
+                            FilterChip(
+                                selected = selectedMediaCategory == cat,
+                                onClick = { selectedMediaCategory = cat },
+                                label = { Text(cat.label) }
+                            )
+                        }
+                    }
+
+                    if (filteredMedia.isEmpty()) {
+                        NovaEmptyState(
+                            icon = Icons.Outlined.Image,
+                            title = "No media files found",
+                            description = "Images, videos, and audio downloaded with NOVA appear here with instant preview."
+                        )
+                    } else if (isGridView) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 152.dp),
+                            contentPadding = PaddingValues(bottom = NovaSpacing.xxl),
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(NovaSpacing.md),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(filteredMedia.size, key = { filteredMedia[it].id }) { idx ->
+                                val item = filteredMedia[idx]
+                                MediaGridCard(
+                                    item = item,
+                                    manager = mediaLibraryManager,
+                                    onClick = { previewMediaItem = item },
+                                    onShowDetails = { detailsMediaItem = item },
+                                    onRename = { renameMediaItem = item },
+                                    onShare = {
+                                        val dl = downloads.firstOrNull { it.id == item.id }
+                                        if (dl != null) onShareFile(dl)
+                                    },
+                                    onDelete = { onDeleteMediaFile(item) }
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = NovaSpacing.xxl),
+                            verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)
+                        ) {
+                            items(filteredMedia, key = { it.id }) { item ->
+                                MediaListRow(
+                                    item = item,
+                                    manager = mediaLibraryManager,
+                                    onClick = { previewMediaItem = item },
+                                    onShowDetails = { detailsMediaItem = item },
+                                    onRename = { renameMediaItem = item },
+                                    onShare = {
+                                        val dl = downloads.firstOrNull { it.id == item.id }
+                                        if (dl != null) onShareFile(dl)
+                                    },
+                                    onDelete = { onDeleteMediaFile(item) }
+                                )
+                            }
                         }
                     }
                 }
@@ -904,6 +888,311 @@ fun DownloadsScreen(
     }
 }
 
+@Composable
+private fun DownloadQueueItemCard(
+    item: DownloadEntity,
+    metrics: DownloadLiveMetrics?,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+    onOpenFile: () -> Unit,
+    onShareFile: () -> Unit,
+    onDeleteRecord: () -> Unit,
+    onPickPriority: (DownloadPriority) -> Unit
+) {
+    val status = runCatching { DownloadStatus.valueOf(item.status) }.getOrDefault(DownloadStatus.PENDING)
+    val prio = DownloadPriority.fromValue(item.priority)
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val statusBadgeContainer: Color
+    val statusBadgeContent: Color
+    val statusLabel: String
+    val statusIcon: ImageVector
+    when (status) {
+        DownloadStatus.RUNNING -> {
+            statusBadgeContainer = MaterialTheme.colorScheme.primaryContainer
+            statusBadgeContent = MaterialTheme.colorScheme.onPrimaryContainer
+            statusLabel = "Downloading"
+            statusIcon = Icons.Outlined.Download
+        }
+        DownloadStatus.PENDING -> {
+            statusBadgeContainer = MaterialTheme.colorScheme.surfaceContainerHigh
+            statusBadgeContent = MaterialTheme.colorScheme.onSurfaceVariant
+            statusLabel = "Queued"
+            statusIcon = Icons.Outlined.Schedule
+        }
+        DownloadStatus.PAUSED -> {
+            statusBadgeContainer = MaterialTheme.colorScheme.secondaryContainer
+            statusBadgeContent = MaterialTheme.colorScheme.onSecondaryContainer
+            statusLabel = "Paused"
+            statusIcon = Icons.Outlined.PauseCircleOutline
+        }
+        DownloadStatus.COMPLETED -> {
+            statusBadgeContainer = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+            statusBadgeContent = MaterialTheme.colorScheme.onPrimaryContainer
+            statusLabel = "Completed"
+            statusIcon = Icons.Outlined.CheckCircle
+        }
+        DownloadStatus.FAILED -> {
+            statusBadgeContainer = MaterialTheme.colorScheme.errorContainer
+            statusBadgeContent = MaterialTheme.colorScheme.onErrorContainer
+            statusLabel = "Failed"
+            statusIcon = Icons.Outlined.ErrorOutline
+        }
+        DownloadStatus.CANCELLED -> {
+            statusBadgeContainer = MaterialTheme.colorScheme.surfaceContainerHigh
+            statusBadgeContent = MaterialTheme.colorScheme.onSurfaceVariant
+            statusLabel = "Cancelled"
+            statusIcon = Icons.Outlined.Cancel
+        }
+    }
+
+    NovaCard(
+        shape = MaterialTheme.shapes.large,
+        contentPadding = PaddingValues(NovaSpacing.lg),
+        onClick = if (status == DownloadStatus.COMPLETED) onOpenFile else null
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = statusBadgeContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = statusIcon,
+                            contentDescription = statusLabel,
+                            tint = statusBadgeContent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(NovaSpacing.md))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = item.fileName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = formatQueueSubtitle(item, status, metrics),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (status == DownloadStatus.FAILED) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when (status) {
+                        DownloadStatus.RUNNING, DownloadStatus.PENDING -> {
+                            IconButton(
+                                onClick = onPause,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Outlined.Pause, contentDescription = "Pause download")
+                            }
+                        }
+                        DownloadStatus.PAUSED -> {
+                            IconButton(
+                                onClick = onResume,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Outlined.PlayArrow, contentDescription = "Resume download", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        DownloadStatus.FAILED -> {
+                            IconButton(
+                                onClick = onRetry,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = "Retry download", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        DownloadStatus.COMPLETED -> {
+                            IconButton(
+                                onClick = onOpenFile,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Outlined.OpenInNew, contentDescription = "Open file", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        DownloadStatus.CANCELLED -> {
+                            IconButton(
+                                onClick = onDeleteRecord,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove")
+                            }
+                        }
+                    }
+
+                    if (status != DownloadStatus.CANCELLED) {
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "More actions")
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false }
+                            ) {
+                                if (status == DownloadStatus.COMPLETED) {
+                                    DropdownMenuItem(
+                                        text = { Text("Open file") },
+                                        leadingIcon = { Icon(Icons.Outlined.OpenInNew, contentDescription = null) },
+                                        onClick = { menuExpanded = false; onOpenFile() }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Share") },
+                                        leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                                        onClick = { menuExpanded = false; onShareFile() }
+                                    )
+                                }
+                                if (status == DownloadStatus.RUNNING || status == DownloadStatus.PENDING || status == DownloadStatus.PAUSED) {
+                                    DropdownMenuItem(
+                                        text = { Text("Change Priority (${prio.label})") },
+                                        leadingIcon = { Icon(Icons.Outlined.LowPriority, contentDescription = null) },
+                                        onClick = { menuExpanded = false; onPickPriority(prio) }
+                                    )
+                                }
+                                if (status == DownloadStatus.RUNNING || status == DownloadStatus.PENDING) {
+                                    DropdownMenuItem(
+                                        text = { Text("Cancel Download") },
+                                        leadingIcon = { Icon(Icons.Outlined.Close, contentDescription = null) },
+                                        onClick = { menuExpanded = false; onCancel() }
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text("Remove from list") },
+                                        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
+                                        onClick = { menuExpanded = false; onDeleteRecord() }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (status == DownloadStatus.RUNNING) {
+                val progress = if (item.totalBytes > 0L) {
+                    (item.downloadedBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
+                } else null
+                NovaLinearProgress(progress = progress, height = 4.dp)
+            } else if (status == DownloadStatus.PAUSED && item.totalBytes > 0L) {
+                val progress = (item.downloadedBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
+                NovaLinearProgress(progress = progress, height = 4.dp)
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = statusBadgeContainer
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = statusBadgeContent,
+                        modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = 2.dp)
+                    )
+                }
+
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = when (prio) {
+                        DownloadPriority.HIGH -> MaterialTheme.colorScheme.tertiaryContainer
+                        DownloadPriority.NORMAL -> MaterialTheme.colorScheme.secondaryContainer
+                        DownloadPriority.LOW -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { onPickPriority(prio) }
+                ) {
+                    Text(
+                        text = "Prio: ${prio.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = when (prio) {
+                            DownloadPriority.HIGH -> MaterialTheme.colorScheme.onTertiaryContainer
+                            DownloadPriority.NORMAL -> MaterialTheme.colorScheme.onSecondaryContainer
+                            DownloadPriority.LOW -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = 2.dp)
+                    )
+                }
+
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Text(
+                        text = runCatching { DownloadCategory.valueOf(item.category).label }.getOrDefault("Other"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = 2.dp)
+                    )
+                }
+
+                if (status == DownloadStatus.RUNNING || status == DownloadStatus.PAUSED) {
+                    Text(
+                        text = if (item.supportsResume) "Resumable" else "No Range",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            item.safetyWarning?.let { warn ->
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(NovaSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(NovaSpacing.sm))
+                        Text(
+                            text = warn,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 enum class MediaSortOption {
     DATE_DESC,
     DATE_ASC,
@@ -913,15 +1202,14 @@ enum class MediaSortOption {
 
 @Composable
 private fun MediaGridCard(
-    item: com.example.media.MediaItem,
-    manager: com.example.media.MediaLibraryManager?,
+    item: MediaItem,
+    manager: MediaLibraryManager?,
     onClick: () -> Unit,
     onShowDetails: () -> Unit,
     onRename: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val glass = LocalNovaGlass.current
     var thumbnail by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -931,8 +1219,9 @@ private fun MediaGridCard(
         }
     }
 
-    GlassCard(
-        shape = RoundedCornerShape(14.dp),
+    NovaCard(
+        shape = MaterialTheme.shapes.large,
+        contentPadding = PaddingValues(0.dp),
         onClick = onClick,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -940,44 +1229,44 @@ private fun MediaGridCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(110.dp)
-                    .background(glass.glassSurface),
+                    .height(120.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
                 if (thumbnail != null) {
-                    androidx.compose.foundation.Image(
+                    Image(
                         bitmap = thumbnail!!.asImageBitmap(),
                         contentDescription = item.fileName,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Icon(
-                        when {
+                        imageVector = when {
                             item.category == DownloadCategory.IMAGES || item.mimeType.startsWith("image/") -> Icons.Outlined.Image
-                            item.mimeType.startsWith("video/") -> androidx.compose.material.icons.Icons.Outlined.Movie
-                            item.mimeType.startsWith("audio/") -> androidx.compose.material.icons.Icons.Outlined.Audiotrack
+                            item.mimeType.startsWith("video/") -> Icons.Outlined.Movie
+                            item.mimeType.startsWith("audio/") -> Icons.Outlined.Audiotrack
                             else -> Icons.Outlined.Download
                         },
                         contentDescription = null,
-                        tint = glass.accent,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(36.dp)
                     )
                 }
 
-                // Duration badge if video or audio
                 if (item.formattedDuration.isNotBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.8f),
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(4.dp)
+                            .padding(NovaSpacing.xs)
                     ) {
                         Text(
-                            item.formattedDuration,
+                            text = item.formattedDuration,
                             style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -986,25 +1275,45 @@ private fun MediaGridCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(start = NovaSpacing.md, top = NovaSpacing.xs, bottom = NovaSpacing.xs, end = NovaSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(item.fileName, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                    Text(item.formattedSize, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = item.fileName,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = item.formattedSize,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 Box {
-                    IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(28.dp)) {
-                        Icon(androidx.compose.material.icons.Icons.Outlined.MoreVert, contentDescription = "More", modifier = Modifier.size(16.dp))
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreVert,
+                            contentDescription = "More actions",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                    androidx.compose.material3.DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("Details") }, onClick = { menuExpanded = false; onShowDetails() })
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("Rename") }, onClick = { menuExpanded = false; onRename() })
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("Share") }, onClick = { menuExpanded = false; onShare() })
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("Delete") }, onClick = { menuExpanded = false; onDelete() })
-                    }
+                    MediaItemDropdownMenu(
+                        expanded = menuExpanded,
+                        onDismiss = { menuExpanded = false },
+                        onShowDetails = onShowDetails,
+                        onRename = onRename,
+                        onShare = onShare,
+                        onDelete = onDelete
+                    )
                 }
             }
         }
@@ -1013,15 +1322,14 @@ private fun MediaGridCard(
 
 @Composable
 private fun MediaListRow(
-    item: com.example.media.MediaItem,
-    manager: com.example.media.MediaLibraryManager?,
+    item: MediaItem,
+    manager: MediaLibraryManager?,
     onClick: () -> Unit,
     onShowDetails: () -> Unit,
     onRename: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val glass = LocalNovaGlass.current
     var thumbnail by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -1031,94 +1339,146 @@ private fun MediaListRow(
         }
     }
 
-    GlassCard(
-        shape = RoundedCornerShape(14.dp),
+    NovaCard(
+        shape = MaterialTheme.shapes.large,
+        contentPadding = PaddingValues(NovaSpacing.md),
         onClick = onClick
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(glass.glassSurface),
+                    .size(56.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
                 if (thumbnail != null) {
-                    androidx.compose.foundation.Image(
+                    Image(
                         bitmap = thumbnail!!.asImageBitmap(),
                         contentDescription = item.fileName,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Icon(
-                        when {
+                        imageVector = when {
                             item.category == DownloadCategory.IMAGES || item.mimeType.startsWith("image/") -> Icons.Outlined.Image
-                            item.mimeType.startsWith("video/") -> androidx.compose.material.icons.Icons.Outlined.Movie
-                            item.mimeType.startsWith("audio/") -> androidx.compose.material.icons.Icons.Outlined.Audiotrack
+                            item.mimeType.startsWith("video/") -> Icons.Outlined.Movie
+                            item.mimeType.startsWith("audio/") -> Icons.Outlined.Audiotrack
                             else -> Icons.Outlined.Download
                         },
                         contentDescription = null,
-                        tint = glass.accent,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(NovaSpacing.md))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(item.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(item.formattedSize, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = item.fileName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                    Text(
+                        text = item.formattedSize,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     if (item.formattedDuration.isNotBlank()) {
-                        Text(item.formattedDuration, style = MaterialTheme.typography.labelSmall, color = glass.accent)
+                        Text(
+                            text = item.formattedDuration,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
-                    Text(item.formattedDate, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = item.formattedDate,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
             Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(androidx.compose.material.icons.Icons.Outlined.MoreVert, contentDescription = "More")
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "More actions")
                 }
-                androidx.compose.material3.DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Details") }, onClick = { menuExpanded = false; onShowDetails() })
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Rename") }, onClick = { menuExpanded = false; onRename() })
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Share") }, onClick = { menuExpanded = false; onShare() })
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Delete") }, onClick = { menuExpanded = false; onDelete() })
-                }
+                MediaItemDropdownMenu(
+                    expanded = menuExpanded,
+                    onDismiss = { menuExpanded = false },
+                    onShowDetails = onShowDetails,
+                    onRename = onRename,
+                    onShare = onShare,
+                    onDelete = onDelete
+                )
             }
         }
     }
 }
 
 @Composable
+private fun MediaItemDropdownMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onShowDetails: () -> Unit,
+    onRename: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("Details") },
+            leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+            onClick = { onDismiss(); onShowDetails() }
+        )
+        DropdownMenuItem(
+            text = { Text("Rename") },
+            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+            onClick = { onDismiss(); onRename() }
+        )
+        DropdownMenuItem(
+            text = { Text("Share") },
+            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+            onClick = { onDismiss(); onShare() }
+        )
+        DropdownMenuItem(
+            text = { Text("Delete") },
+            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
+            onClick = { onDismiss(); onDelete() }
+        )
+    }
+}
+
+@Composable
 private fun EmptyCollectionState(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     subtitle: String
 ) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-            Icon(icon, contentDescription = null, tint = LocalNovaGlass.current.accent, modifier = Modifier.size(48.dp))
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    NovaEmptyState(
+        icon = icon,
+        title = title,
+        description = subtitle
+    )
 }
 
 private fun formatQueueSubtitle(
     item: DownloadEntity,
     status: DownloadStatus,
-    metrics: com.example.downloads.DownloadLiveMetrics?
+    metrics: DownloadLiveMetrics?
 ): String {
     val downloaded = formatBytes(item.downloadedBytes)
     val total = if (item.totalBytes > 0L) formatBytes(item.totalBytes) else "Unknown size"
