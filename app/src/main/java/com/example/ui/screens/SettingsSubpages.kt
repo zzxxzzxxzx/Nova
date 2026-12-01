@@ -191,6 +191,7 @@ fun categoryIcon(category: SettingsCategory): ImageVector = when (category) {
     SettingsCategory.APPEARANCE -> Icons.Outlined.Palette
     SettingsCategory.HOMEPAGE_SEARCH -> Icons.Outlined.Search
     SettingsCategory.PRIVACY_SECURITY -> Icons.Outlined.Shield
+    SettingsCategory.COOKIE_MANAGEMENT -> Icons.Outlined.Security
     SettingsCategory.AD_BLOCKER -> Icons.Outlined.Security
     SettingsCategory.DOWNLOADS -> Icons.Outlined.Download
     SettingsCategory.SITE_PERMISSIONS -> Icons.Outlined.VerifiedUser
@@ -774,6 +775,31 @@ fun SettingsCategorySubpage(
                 HighlightableSettingItem(highlightedSettingKey == "clear_data") {
                     SettingsNavRow("Clear Browsing Data", "History, cookies, website storage, and cache", onClick = onShowClearDataDialog)
                 }
+            }
+        }
+
+        SettingsCategory.COOKIE_MANAGEMENT -> {
+            SettingsGroupSurface("Cookie Policy & Isolation") {
+                HighlightableSettingItem(highlightedSettingKey == "third_party_cookies") {
+                    SettingsSwitchRow(
+                        "Block Third-Party Cookies",
+                        "Prevent cross-site cookie tracking across websites",
+                        settings.blockThirdPartyCookies,
+                        viewModel::updateBlockThirdPartyCookies
+                    )
+                }
+                SettingsRowDivider()
+                SettingsNavRow(
+                    "Site Cookie Inspector & Profile Cleanup",
+                    "Inspect active site cookies or clear cookies for the current profile",
+                    onClick = onOpenSecurityDashboard
+                )
+                SettingsRowDivider()
+                SettingsNavRow(
+                    "Clear Browsing Data",
+                    "Clear cookies, site storage, history, and cache",
+                    onClick = onShowClearDataDialog
+                )
             }
         }
 

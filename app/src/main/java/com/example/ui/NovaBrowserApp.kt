@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -89,6 +90,7 @@ import com.example.ui.screens.TabTimelineDialog
 import com.example.ui.screens.TranslatePageDialog
 import com.example.ui.screens.WallpaperStudioScreen
 import com.example.ui.screens.WebNotesScreen
+import com.example.ui.screens.WorkflowManagerScreen
 import com.example.ui.theme.NovaBrowserTheme
 import com.example.ui.theme.NovaGlassBackground
 import com.example.ui.theme.LocalNovaGlass
@@ -363,7 +365,8 @@ fun NovaBrowserApp(
                                         onOpenProfiles = viewModel::openProfilesDialog,
                                         onOpenClipboardManager = viewModel::openClipboardSheet,
                                         onOpenPageComparison = { viewModel.openPageComparison() },
-                                        onOpenImageSearch = { viewModel.openImageSearchDialog(null) }
+                                        onOpenImageSearch = { viewModel.openImageSearchDialog(null) },
+                                        onOpenAutomation = { viewModel.navigateToScreen(NovaScreen.AUTOMATION) }
                                     )
                                 } else {
                                     val isCurrentBookmarked by remember(activeTab.url) {
@@ -373,6 +376,7 @@ fun NovaBrowserApp(
                                     val siteDesktopPreferences by viewModel.siteDesktopPreferences.collectAsStateWithLifecycle()
                                     val scheduledRefreshStates by viewModel.scheduledRefreshStates.collectAsStateWithLifecycle()
                                     val siteCookieInspection by viewModel.siteCookieInspection.collectAsStateWithLifecycle()
+                                    val automationExecutionState by viewModel.automationExecutionState.collectAsStateWithLifecycle()
                                     val isSiteAdBlockExcepted = remember(blockRules, activeTab.url) {
                                         viewModel.adBlockerEngine.isSiteExcepted(activeTab.url)
                                     }
@@ -469,7 +473,13 @@ fun NovaBrowserApp(
                                         siteCookieInspection = siteCookieInspection,
                                         onRefreshSiteCookieInspection = viewModel::refreshActiveSiteCookieInspection,
                                         onClearSiteCookies = viewModel::clearActiveSiteCookies,
-                                        onToggleSiteAntiFingerprintException = viewModel::toggleSiteAntiFingerprintException
+                                        onToggleSiteAntiFingerprintException = viewModel::toggleSiteAntiFingerprintException,
+                                        automationExecutionState = automationExecutionState,
+                                        onOpenAutomation = { viewModel.navigateToScreen(NovaScreen.AUTOMATION) },
+                                        onPauseAutomation = viewModel::pauseAutomationWorkflow,
+                                        onResumeAutomation = viewModel::resumeAutomationWorkflow,
+                                        onCancelAutomation = viewModel::cancelAutomationWorkflow,
+                                        onDismissAutomationStatus = viewModel::dismissAutomationStatus
                                     )
                                 }
                             }
@@ -710,6 +720,33 @@ fun NovaBrowserApp(
                                     },
                                     onResetWallpaperDefaults = viewModel::resetWallpaperDefaults,
                                     onShowToast = viewModel::showMessage,
+                                    onBack = { viewModel.navigateBackInApp() }
+                                )
+                            }
+
+                            NovaScreen.AUTOMATION -> {
+                                val workflows by viewModel.automationWorkflows.collectAsStateWithLifecycle()
+                                val executionState by viewModel.automationExecutionState.collectAsStateWithLifecycle()
+                                val currentDomain = remember(activeTab.url, activeTab.isHomePage) {
+                                    if (activeTab.isHomePage) "" else com.example.browser.SmartDesktopResolver.normalizeDomain(activeTab.url)
+                                }
+                                WorkflowManagerScreen(
+                                    workflows = workflows,
+                                    executionState = executionState,
+                                    activeTabDomain = currentDomain,
+                                    activeProfileName = activeProfile?.name ?: "Personal",
+                                    isIncognito = activeTab.isIncognito,
+                                    onSaveWorkflow = viewModel::saveAutomationWorkflow,
+                                    onToggleEnabled = viewModel::toggleAutomationWorkflowEnabled,
+                                    onDuplicateWorkflow = viewModel::duplicateAutomationWorkflow,
+                                    onDeleteWorkflow = viewModel::deleteAutomationWorkflow,
+                                    onRunWorkflow = viewModel::runAutomationWorkflow,
+                                    onPauseExecution = viewModel::pauseAutomationWorkflow,
+                                    onResumeExecution = viewModel::resumeAutomationWorkflow,
+                                    onCancelExecution = viewModel::cancelAutomationWorkflow,
+                                    onDismissExecutionStatus = viewModel::dismissAutomationStatus,
+                                    onOpenActiveTab = { viewModel.navigateToScreen(NovaScreen.BROWSER) },
+                                    onShowMessage = viewModel::showMessage,
                                     onBack = { viewModel.navigateBackInApp() }
                                 )
                             }
@@ -1076,6 +1113,48 @@ fun NovaBrowserApp(
                             onAllow = { remember -> prompt.onAllow(remember) },
                             onBlock = { remember -> prompt.onBlock(remember) },
                             onDismiss = prompt.onDismiss
+                        )
+                    }
+
+                    // Phase 6 Stage 1: Sensitive Automation Step Confirmation
+                    val globalAutomationState by viewModel.automationExecutionState.collectAsStateWithLifecycle()
+                    if (globalAutomationState.status == com.example.automation.AutomationRunStatus.AWAITING_CONFIRMATION &&
+                        globalAutomationState.pendingConfirmationPrompt != null
+                    ) {
+                        val glass = LocalNovaGlass.current
+                        AlertDialog(
+                            onDismissRequest = { viewModel.confirmAutomationSensitiveAction(false) },
+                            containerColor = glass.solidDialogBg,
+                            title = { Text("Confirm Automation Action") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = globalAutomationState.workflowName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = globalAutomationState.pendingConfirmationPrompt.orEmpty(),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = { viewModel.confirmAutomationSensitiveAction(true) },
+                                    modifier = Modifier.testTag("automation_confirm_sensitive_yes")
+                                ) {
+                                    Text("Allow Once", color = glass.accent)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = { viewModel.confirmAutomationSensitiveAction(false) },
+                                    modifier = Modifier.testTag("automation_confirm_sensitive_no")
+                                ) {
+                                    Text("Stop Workflow", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
                         )
                     }
                 }

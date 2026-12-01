@@ -354,3 +354,24 @@ interface TabSessionDao {
         clearMetadataForProfile(profileId)
     }
 }
+
+@Dao
+interface AutomationWorkflowDao {
+    @Query("SELECT * FROM automation_workflows WHERE profileId = :profileId ORDER BY updatedAt DESC")
+    fun observeAllForProfile(profileId: String = "default"): Flow<List<AutomationWorkflowEntity>>
+
+    @Query("SELECT * FROM automation_workflows WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): AutomationWorkflowEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(workflow: AutomationWorkflowEntity)
+
+    @Query("UPDATE automation_workflows SET enabled = :enabled, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Boolean, updatedAt: Long)
+
+    @Query("DELETE FROM automation_workflows WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM automation_workflows WHERE profileId = :profileId")
+    suspend fun clearForProfile(profileId: String)
+}

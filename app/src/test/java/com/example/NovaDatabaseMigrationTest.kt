@@ -154,6 +154,25 @@ class NovaDatabaseMigrationTest {
             "applyViewportShim INTEGER NOT NULL DEFAULT 0",
             "antiFingerprintException INTEGER NOT NULL DEFAULT 0"
         ).forEach { assertTrue("Missing $it", siteDesktopSql.contains(it)) }
+
+        val automationSql = NovaDatabase.SQL_CREATE_AUTOMATION_WORKFLOWS
+        assertTrue(automationSql.contains("CREATE TABLE IF NOT EXISTS automation_workflows"))
+        listOf(
+            "id TEXT NOT NULL PRIMARY KEY",
+            "profileId TEXT NOT NULL DEFAULT 'default'",
+            "name TEXT NOT NULL",
+            "description TEXT NOT NULL",
+            "enabled INTEGER NOT NULL",
+            "allowedDomains TEXT NOT NULL",
+            "stepsJson TEXT NOT NULL",
+            "createdAt INTEGER NOT NULL",
+            "updatedAt INTEGER NOT NULL"
+        ).forEach { assertTrue("Missing $it", automationSql.contains(it)) }
+        assertTrue(
+            NovaDatabase.SQL_CREATE_AUTOMATION_WORKFLOWS_PROFILE_INDEX.contains(
+                "CREATE INDEX IF NOT EXISTS index_automation_workflows_profileId ON automation_workflows(profileId)"
+            )
+        )
     }
 
     @Test
@@ -161,11 +180,12 @@ class NovaDatabaseMigrationTest {
         val dbSource = resolveProjectFile("src/main/java/com/example/data/db/NovaDatabase.kt").readText()
         assertFalse(dbSource.contains(".fallbackToDestructiveMigration("))
         assertFalse(dbSource.contains(".fallbackToDestructiveMigrationOnDowngrade("))
-        assertTrue(dbSource.contains("version = 10"))
+        assertTrue(dbSource.contains("version = 11"))
         assertTrue(dbSource.contains(".addMigrations(\n"))
         assertTrue(dbSource.contains("Migration(7, 8)"))
         assertTrue(dbSource.contains("Migration(8, 9)"))
         assertTrue(dbSource.contains("Migration(9, 10)"))
+        assertTrue(dbSource.contains("Migration(10, 11)"))
     }
 
     @Test

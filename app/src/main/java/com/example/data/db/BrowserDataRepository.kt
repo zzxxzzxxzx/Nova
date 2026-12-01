@@ -48,6 +48,9 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
     val workspaces: Flow<List<WorkspaceEntity>> = _activeProfileId.flatMapLatest { pid ->
         db.workspaceDao().observeAllForProfile(pid)
     }
+    val automationWorkflows: Flow<List<AutomationWorkflowEntity>> = _activeProfileId.flatMapLatest { pid ->
+        db.automationWorkflowDao().observeAllForProfile(pid)
+    }
 
     // Profiles
     suspend fun ensureDefaultProfile(): BrowserProfileEntity {
@@ -101,6 +104,7 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
         db.webNoteDao().clearForProfile(profileId)
         db.clipboardDao().clearAllForProfile(profileId)
         db.workspaceDao().clearForProfile(profileId)
+        db.automationWorkflowDao().clearForProfile(profileId)
         db.tabSessionDao().clearNormalSession(profileId)
         db.browserProfileDao().deleteCustomProfile(profileId)
     }
@@ -532,6 +536,32 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
     }
 
     suspend fun deleteWorkspace(id: Long) = db.workspaceDao().deleteById(id)
+
+    // Phase 6 Stage 1: Web Automation Workflows
+    suspend fun upsertAutomationWorkflow(workflow: AutomationWorkflowEntity) {
+        db.automationWorkflowDao().upsert(workflow)
+    }
+
+    suspend fun setAutomationWorkflowEnabled(id: String, enabled: Boolean) {
+        db.automationWorkflowDao().setEnabled(id, enabled, System.currentTimeMillis())
+    }
+
+    suspend fun duplicateAutomationWorkflow(
+        source: AutomationWorkflowEntity,
+        newId: String
+    ): AutomationWorkflowEntity {
+        val now = System.currentTimeMillis()
+        val copy = source.copy(
+            id = newId,
+            name = "${source.name} (Copy)",
+            createdAt = now,
+            updatedAt = now
+        )
+        db.automationWorkflowDao().upsert(copy)
+        return copy
+    }
+
+    suspend fun deleteAutomationWorkflow(id: String) = db.automationWorkflowDao().deleteById(id)
 
     // Website Permission Center
     override val sitePermissions: Flow<List<SitePermissionEntity>> = db.sitePermissionDao().observeAll()

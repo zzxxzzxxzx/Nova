@@ -251,3 +251,19 @@ data class TabSessionMetadataEntity(
     val savedAt: Long,
     @ColumnInfo(defaultValue = "'default'") val profileId: String = "default"
 )
+
+@Entity(
+    tableName = "automation_workflows",
+    indices = [Index(value = ["profileId"])]
+)
+data class AutomationWorkflowEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(defaultValue = "'default'") val profileId: String = "default",
+    val name: String,
+    val description: String = "",
+    val enabled: Boolean = true,
+    val allowedDomains: String = "",
+    val stepsJson: String = "[]",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)

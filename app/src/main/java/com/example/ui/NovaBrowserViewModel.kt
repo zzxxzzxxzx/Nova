@@ -16,6 +16,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.example.automation.AutomationExecutionState
+import com.example.automation.AutomationSafetyPolicy
+import com.example.automation.AutomationStep
+import com.example.automation.AutomationStepCodec
+import com.example.automation.AutomationWebDriver
+import com.example.automation.WebAutomationEngine
 import com.example.browser.BrowserUrlUtils
 import com.example.browser.BrowsingSessionMode
 import com.example.browser.ClipboardFilterDecision
@@ -58,6 +64,7 @@ import com.example.browser.WebCompatibilityResolver
 import com.example.browser.WebHighlightEngine
 import com.example.browser.WebViewEventCallbacks
 import com.example.browser.WebViewPoolManager
+import com.example.data.db.AutomationWorkflowEntity
 import com.example.data.db.BookmarkEntity
 import com.example.data.db.BrowserDataRepository
 import com.example.data.db.BrowserProfileEntity
@@ -149,6 +156,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 class NovaBrowserViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -211,6 +220,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         get() = webViewPool.isMultiProfileIsolationSupported()
 
     val workspaces: StateFlow<List<WorkspaceEntity>> = dataRepository.workspaces
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val automationWorkflows: StateFlow<List<AutomationWorkflowEntity>> = dataRepository.automationWorkflows
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val domainReports: StateFlow<Map<String, DomainPrivacyReport>> = adBlockerEngine.domainReports
@@ -479,6 +491,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 applySavedHighlightsIfNeeded(tabId, url)
             }
             scheduledRefreshController.onPageLoadFinished(tabId)
+            automationEngine.onPageFinished(tabId, url)
             if (tabId == _activeTabId.value) {
                 refreshActiveSiteCookieInspection()
             }
@@ -898,17 +911,70 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     val webViewPool: WebViewPoolManager = WebViewPoolManager(application, adBlockerEngine, webCallbacks, safeBrowsingChecker)
 
+    private val automationDriver = object : AutomationWebDriver {
+        override fun getTabSnapshot(tabId: String): TabSession? = sessionCoordinator.findTab(tabId)
+
+        override suspend fun openUrl(tabId: String, url: String): Boolean = withContext(Dispatchers.Main) {
+            if (sessionCoordinator.findTab(tabId) == null) return@withContext false
+            loadUrlInTab(tabId, url)
+            true
+        }
+
+        override suspend fun goBack(tabId: String): Boolean = withContext(Dispatchers.Main) {
+            val t = sessionCoordinator.findTab(tabId) ?: return@withContext false
+            val wv = webViewPool.getExistingWebView(tabId, t.isIncognito) ?: return@withContext false
+            if (!wv.canGoBack()) return@withContext false
+            wv.goBack()
+            true
+        }
+
+        override suspend fun goForward(tabId: String): Boolean = withContext(Dispatchers.Main) {
+            val t = sessionCoordinator.findTab(tabId) ?: return@withContext false
+            val wv = webViewPool.getExistingWebView(tabId, t.isIncognito) ?: return@withContext false
+            if (!wv.canGoForward()) return@withContext false
+            wv.goForward()
+            true
+        }
+
+        override suspend fun reload(tabId: String): Boolean = withContext(Dispatchers.Main) {
+            val t = sessionCoordinator.findTab(tabId) ?: return@withContext false
+            val wv = webViewPool.getExistingWebView(tabId, t.isIncognito) ?: return@withContext false
+            wv.reload()
+            true
+        }
+
+        override suspend fun evaluateJs(tabId: String, isIncognito: Boolean, script: String): String? =
+            withContext(Dispatchers.Main) {
+                suspendCancellableCoroutine { cont ->
+                    webViewPool.evaluateJavascriptSafe(tabId, script, isIncognito) { raw ->
+                        if (cont.isActive) cont.resume(raw)
+                    }
+                }
+            }
+
+        override fun onNotification(message: String) {
+            showMessage(message)
+        }
+    }
+
+    private val automationEngine = WebAutomationEngine(viewModelScope, automationDriver)
+    val automationExecutionState: StateFlow<AutomationExecutionState> = automationEngine.state
+
     private val scheduledRefreshController = ScheduledRefreshController(
         appContext = application,
         scope = viewModelScope,
         tabLookup = { tabId -> sessionCoordinator.findTab(tabId) },
         environmentSnapshotProvider = {
             val ui = _uiState.value
+            val autoState = automationEngine.state.value
             RefreshEnvironmentSnapshot(
                 activeTabId = _activeTabId.value,
                 isBrowserScreenVisible = ui.currentScreen == NovaScreen.BROWSER && !ui.isPageComparisonVisible,
                 isAppInBackground = isAppInBackground,
-                isUserTypingInChrome = ui.isOmniboxFocused || ui.isFindInPageVisible || ui.pendingHighlightSelection != null,
+                isUserTypingInChrome = ui.isOmniboxFocused ||
+                    ui.isFindInPageVisible ||
+                    ui.pendingHighlightSelection != null ||
+                    (autoState.isActive && autoState.tabId == _activeTabId.value),
                 memoryPressure = AdaptiveMemoryManager.inspectMemoryPressure(getApplication())
             )
         },
@@ -1214,6 +1280,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 if (snap.activeMode == BrowsingSessionMode.PRIVATE && snap.privateSession.tabs.isEmpty()) {
                     syncFlowsFromCoordinator(sessionCoordinator.exitPrivateBrowsingToNormal())
                     sitePermissionManager.clearPrivateSessionPermissions()
+                    automationEngine.onPrivateSessionEnded()
                 }
             }
             val snap = sessionCoordinator.currentSnapshot()
@@ -1278,6 +1345,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 snap = sessionCoordinator.exitPrivateBrowsingToNormal()
                 syncFlowsFromCoordinator(snap)
                 sitePermissionManager.clearPrivateSessionPermissions()
+                automationEngine.onPrivateSessionEnded()
                 relockPrivateSessionIfEnabled()
             } else if (!snap.activeTab.isIncognito) {
                 relockPrivateSessionIfEnabled()
@@ -1889,6 +1957,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
         if (!target.isIncognito) {
             relockPrivateSessionIfEnabled()
+            if (automationEngine.state.value.isIncognito) {
+                automationEngine.onPrivateSessionEnded()
+            }
         }
         if (target.isSuspended && !target.isHomePage && target.url.isNotBlank()) {
             updateTab(tabId) { it.copy(isSuspended = false) }
@@ -1917,6 +1988,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun closeTab(tabId: String) {
         sitePermissionManager.cancelRequestsForTab(tabId)
         scheduledRefreshController.cancelTab(tabId)
+        automationEngine.onTabClosed(tabId)
         val outcome = sessionCoordinator.closeTab(tabId) ?: return
         val closedIsIncognito = outcome.closedTab.isIncognito
 
@@ -1990,6 +2062,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         } else {
             val snap = outcome.snapshot
             if (outcome.sessionBecameEmpty) {
+                automationEngine.onPrivateSessionEnded()
                 relockPrivateSessionIfEnabled()
                 if (_uiState.value.currentScreen == NovaScreen.BROWSER &&
                     snap.activeMode == BrowsingSessionMode.PRIVATE
@@ -2097,6 +2170,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             privateUndoTabTimerJob?.cancel()
             sitePermissionManager.clearPrivateSessionPermissions()
             privateClipboardStore.wipeAll()
+            automationEngine.onPrivateSessionEnded()
         } else {
             normalUndoTabTimerJob?.cancel()
             hasUserMutatedNormalSession = true
@@ -2105,6 +2179,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         (outcome.closedTabs + outcome.clearedPendingUndoTabs).forEach { tab ->
             scheduledRefreshController.cancelTab(tab.id)
             sitePermissionManager.cancelRequestsForTab(tab.id)
+            automationEngine.onTabClosed(tab.id)
             navSeqByTab.remove(tab.id)
             userDismissedMediaByTab.remove(tab.id)
             webViewPool.destroyTab(tab.id, incognitoOnly, outcome.remainingPrivateCount)
@@ -2176,6 +2251,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         (outcome.closedTabs + outcome.clearedPendingUndoTabs).forEach { tab ->
             scheduledRefreshController.cancelTab(tab.id)
             sitePermissionManager.cancelRequestsForTab(tab.id)
+            automationEngine.onTabClosed(tab.id)
             navSeqByTab.remove(tab.id)
             userDismissedMediaByTab.remove(tab.id)
             webViewPool.destroyTab(tab.id, tab.isIncognito, outcome.remainingPrivateCount)
@@ -3613,11 +3689,14 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             if (sessionCoordinator.currentSnapshot().activeMode == BrowsingSessionMode.PRIVATE) {
                 val nextSnap = sessionCoordinator.exitPrivateBrowsingToNormal()
                 syncFlowsFromCoordinator(nextSnap)
+                automationEngine.onPrivateSessionEnded()
             }
             return
         }
         viewModelScope.launch {
             scheduledRefreshController.cancelAll()
+            automationEngine.onPrivateSessionEnded()
+            automationEngine.onProfileSwitched(cleanTarget)
             val currentActive = sessionCoordinator.currentSnapshot().normal.activeTab
             if (!currentActive.isHomePage) {
                 val thumb = webViewPool.captureThumbnail(currentActive.id)
@@ -4874,8 +4953,120 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(qrShareUrl = null, qrShareTitle = null) }
     }
 
+    // Phase 6 Stage 1: Web Automation Foundation
+    fun saveAutomationWorkflow(
+        existingId: String?,
+        name: String,
+        description: String,
+        enabled: Boolean,
+        allowedDomainsRaw: String,
+        steps: List<AutomationStep>
+    ): String? {
+        if (getActiveTab().isIncognito) {
+            return "Workflows cannot be created or modified while in Private Mode."
+        }
+        val validationError = AutomationSafetyPolicy.validateWorkflow(name, allowedDomainsRaw, steps)
+        if (validationError != null) {
+            return validationError
+        }
+        val normalizedDomains = AutomationSafetyPolicy.parseAllowedDomains(allowedDomainsRaw).joinToString(", ")
+        val now = System.currentTimeMillis()
+        val profileId = currentActiveProfileId()
+        viewModelScope.launch {
+            val existing = existingId?.let { id ->
+                automationWorkflows.value.firstOrNull { it.id == id }
+            }
+            val entity = AutomationWorkflowEntity(
+                id = existing?.id ?: UUID.randomUUID().toString(),
+                profileId = existing?.profileId ?: profileId,
+                name = name.trim(),
+                description = description.trim(),
+                enabled = enabled,
+                allowedDomains = normalizedDomains,
+                stepsJson = AutomationStepCodec.encode(steps),
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now
+            )
+            dataRepository.upsertAutomationWorkflow(entity)
+            showMessage(if (existing == null) "Workflow saved" else "Workflow updated")
+        }
+        return null
+    }
+
+    fun toggleAutomationWorkflowEnabled(workflow: AutomationWorkflowEntity) {
+        if (getActiveTab().isIncognito) {
+            showMessage("Switch to Normal mode to modify saved workflows")
+            return
+        }
+        viewModelScope.launch {
+            dataRepository.setAutomationWorkflowEnabled(workflow.id, !workflow.enabled)
+        }
+    }
+
+    fun duplicateAutomationWorkflow(workflow: AutomationWorkflowEntity) {
+        if (getActiveTab().isIncognito) {
+            showMessage("Switch to Normal mode to duplicate workflows")
+            return
+        }
+        viewModelScope.launch {
+            dataRepository.duplicateAutomationWorkflow(workflow, UUID.randomUUID().toString())
+            showMessage("Duplicated \"${workflow.name}\"")
+        }
+    }
+
+    fun deleteAutomationWorkflow(workflowId: String) {
+        if (getActiveTab().isIncognito) {
+            showMessage("Switch to Normal mode to delete workflows")
+            return
+        }
+        if (automationEngine.state.value.isActive && automationEngine.state.value.workflowId == workflowId) {
+            automationEngine.cancel("Stopped because workflow was deleted.")
+        }
+        viewModelScope.launch {
+            dataRepository.deleteAutomationWorkflow(workflowId)
+            showMessage("Workflow deleted")
+        }
+    }
+
+    fun runAutomationWorkflow(workflow: AutomationWorkflowEntity) {
+        val activeTab = getActiveTab()
+        if (activeTab.isIncognito && settings.value.privateTabLockEnabled && !_uiState.value.isPrivateSessionUnlocked) {
+            showMessage("Unlock Private Tabs before running automation in Private Mode")
+            return
+        }
+        val result = automationEngine.startWorkflow(workflow, activeTab)
+        if (result.isFailure) {
+            showMessage(result.exceptionOrNull()?.localizedMessage ?: "Unable to start workflow")
+        } else {
+            scheduledRefreshController.reEvaluateAll()
+            showMessage("Running \"${workflow.name}\" on ${if (activeTab.isIncognito) "Private tab" else "active tab"}")
+        }
+    }
+
+    fun pauseAutomationWorkflow() {
+        automationEngine.pause()
+    }
+
+    fun resumeAutomationWorkflow() {
+        automationEngine.resume()
+    }
+
+    fun cancelAutomationWorkflow() {
+        automationEngine.cancel()
+        scheduledRefreshController.reEvaluateAll()
+    }
+
+    fun confirmAutomationSensitiveAction(approved: Boolean) {
+        automationEngine.confirmPendingAction(approved)
+    }
+
+    fun dismissAutomationStatus() {
+        automationEngine.dismissCompletedOrFailedBanner()
+    }
+
     override fun onCleared() {
         scheduledRefreshController.cancelAll()
+        automationEngine.shutdown()
         screenshotJob?.cancel()
         linkPreviewJob?.cancel()
         quickTranslateJob?.cancel()

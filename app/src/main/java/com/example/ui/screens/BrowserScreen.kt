@@ -129,11 +129,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.AutoAwesomeMotion
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.Timer
+import com.example.automation.AutomationExecutionState
+import com.example.automation.AutomationRunStatus
 import com.example.browser.BrowserUrlUtils
 import com.example.browser.OmniboxSuggestion
 import com.example.browser.ScheduledRefreshPauseReason
@@ -233,7 +238,13 @@ fun BrowserWebViewScreen(
     siteCookieInspection: com.example.security.SiteCookieInspection? = null,
     onRefreshSiteCookieInspection: () -> Unit = {},
     onClearSiteCookies: () -> Unit = {},
-    onToggleSiteAntiFingerprintException: (String) -> Unit = {}
+    onToggleSiteAntiFingerprintException: (String) -> Unit = {},
+    automationExecutionState: AutomationExecutionState = AutomationExecutionState(),
+    onOpenAutomation: () -> Unit = {},
+    onPauseAutomation: () -> Unit = {},
+    onResumeAutomation: () -> Unit = {},
+    onCancelAutomation: () -> Unit = {},
+    onDismissAutomationStatus: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val glass = LocalNovaGlass.current
@@ -292,6 +303,95 @@ fun BrowserWebViewScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         TextButton(onClick = onReloadOrStop) { Text("Reload") }
+                    }
+                }
+            }
+
+            if (automationExecutionState.tabId == tab.id &&
+                automationExecutionState.status != AutomationRunStatus.IDLE
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("browser_automation_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(onClick = onOpenAutomation)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesomeMotion,
+                                contentDescription = null,
+                                tint = glass.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${automationExecutionState.workflowName} • ${automationExecutionState.status.label}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val stepProgress = "Step ${
+                                    (automationExecutionState.currentStepIndex +
+                                        if (automationExecutionState.status == AutomationRunStatus.COMPLETED) 0 else 1)
+                                        .coerceAtMost(automationExecutionState.totalSteps.coerceAtLeast(1))
+                                }/${automationExecutionState.totalSteps}"
+                                Text(
+                                    text = automationExecutionState.lastError?.takeIf { it.isNotBlank() }
+                                        ?: "$stepProgress • ${automationExecutionState.currentActionLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (automationExecutionState.status == AutomationRunStatus.RUNNING) {
+                                IconButton(
+                                    onClick = onPauseAutomation,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Pause, contentDescription = "Pause workflow", modifier = Modifier.size(18.dp))
+                                }
+                            } else if (automationExecutionState.status == AutomationRunStatus.PAUSED) {
+                                IconButton(
+                                    onClick = onResumeAutomation,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Outlined.PlayArrow, contentDescription = "Resume workflow", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            if (automationExecutionState.isActive) {
+                                IconButton(
+                                    onClick = onCancelAutomation,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Stop, contentDescription = "Stop workflow", modifier = Modifier.size(18.dp))
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = onDismissAutomationStatus,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Dismiss workflow status", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -627,6 +727,12 @@ fun BrowserWebViewScreen(
                                         leadingIcon = { Icon(Icons.Outlined.Compare, null) },
                                         onClick = { showOverflowMenu = false; onOpenPageComparison() },
                                         modifier = Modifier.testTag("menu_compare_pages")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Web Automation") },
+                                        leadingIcon = { Icon(Icons.Outlined.AutoAwesomeMotion, null) },
+                                        onClick = { showOverflowMenu = false; onOpenAutomation() },
+                                        modifier = Modifier.testTag("menu_web_automation")
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Clipboard Manager") },

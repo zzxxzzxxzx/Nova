@@ -53,6 +53,10 @@ sealed interface NavDestination {
     data object WallpaperStudio : NavDestination {
         override val screen: NovaScreen = NovaScreen.WALLPAPER_STUDIO
     }
+
+    data object Automation : NavDestination {
+        override val screen: NovaScreen = NovaScreen.AUTOMATION
+    }
 }
 
 /**
@@ -138,6 +142,7 @@ class NavigationHistoryManager {
             NovaScreen.NOTES_CLIPS -> NavDestination.NotesClips
             NovaScreen.DIAGNOSTICS -> NavDestination.Diagnostics
             NovaScreen.WALLPAPER_STUDIO -> NavDestination.WallpaperStudio
+            NovaScreen.AUTOMATION -> NavDestination.Automation
         }
     }
 }

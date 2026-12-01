@@ -22,7 +22,8 @@ enum class NovaScreen {
     READING_LIST,
     NOTES_CLIPS,
     DIAGNOSTICS,
-    WALLPAPER_STUDIO
+    WALLPAPER_STUDIO,
+    AUTOMATION
 }
 
 enum class SettingsCategory(

@@ -28,9 +28,10 @@ import kotlinx.coroutines.launch
         WorkspaceEntity::class,
         SitePermissionEntity::class,
         TabSessionEntity::class,
-        TabSessionMetadataEntity::class
+        TabSessionMetadataEntity::class,
+        AutomationWorkflowEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -47,6 +48,7 @@ abstract class NovaDatabase : RoomDatabase() {
     abstract fun workspaceDao(): WorkspaceDao
     abstract fun sitePermissionDao(): SitePermissionDao
     abstract fun tabSessionDao(): TabSessionDao
+    abstract fun automationWorkflowDao(): AutomationWorkflowDao
 
     companion object {
         @Volatile
@@ -127,6 +129,14 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runLoggedMigration(10, 11) {
+                    ensurePhase6AutomationTable(db)
+                }
+            }
+        }
+
         internal const val SQL_CREATE_BROWSER_PROFILES = """
             CREATE TABLE IF NOT EXISTS browser_profiles (
                 id TEXT NOT NULL PRIMARY KEY,
@@ -151,6 +161,23 @@ abstract class NovaDatabase : RoomDatabase() {
                 antiFingerprintException INTEGER NOT NULL DEFAULT 0
             )
         """
+
+        internal const val SQL_CREATE_AUTOMATION_WORKFLOWS = """
+            CREATE TABLE IF NOT EXISTS automation_workflows (
+                id TEXT NOT NULL PRIMARY KEY,
+                profileId TEXT NOT NULL DEFAULT 'default',
+                name TEXT NOT NULL,
+                description TEXT NOT NULL,
+                enabled INTEGER NOT NULL,
+                allowedDomains TEXT NOT NULL,
+                stepsJson TEXT NOT NULL,
+                createdAt INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL
+            )
+        """
+
+        internal const val SQL_CREATE_AUTOMATION_WORKFLOWS_PROFILE_INDEX =
+            "CREATE INDEX IF NOT EXISTS index_automation_workflows_profileId ON automation_workflows(profileId)"
 
         internal const val SQL_CREATE_DOWNLOADS = """
             CREATE TABLE IF NOT EXISTS downloads (
@@ -546,6 +573,11 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        private fun ensurePhase6AutomationTable(db: SupportSQLiteDatabase) {
+            db.execSQL(SQL_CREATE_AUTOMATION_WORKFLOWS)
+            db.execSQL(SQL_CREATE_AUTOMATION_WORKFLOWS_PROFILE_INDEX)
+        }
+
         private fun seedDefaultProfileRow(db: SupportSQLiteDatabase) {
             val now = System.currentTimeMillis()
             db.execSQL(
@@ -662,7 +694,8 @@ abstract class NovaDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
-                    MIGRATION_9_10
+                    MIGRATION_9_10,
+                    MIGRATION_10_11
                 )
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

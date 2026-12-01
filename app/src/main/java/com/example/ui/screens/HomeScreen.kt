@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesomeMotion
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
@@ -141,7 +142,8 @@ fun HomeScreen(
     onOpenProfiles: () -> Unit = {},
     onOpenClipboardManager: () -> Unit = {},
     onOpenPageComparison: () -> Unit = {},
-    onOpenImageSearch: () -> Unit = {}
+    onOpenImageSearch: () -> Unit = {},
+    onOpenAutomation: () -> Unit = {}
 ) {
     val glass = LocalNovaGlass.current
     val scrollState = rememberScrollState()
@@ -269,6 +271,15 @@ fun HomeScreen(
                                     showMoreMenu = false
                                     onOpenImageSearch()
                                 }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Web Automation") },
+                                leadingIcon = { Icon(Icons.Outlined.AutoAwesomeMotion, null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenAutomation()
+                                },
+                                modifier = Modifier.testTag("home_menu_web_automation")
                             )
                             DropdownMenuItem(
                                 text = { Text("NOVA Diagnostics") },

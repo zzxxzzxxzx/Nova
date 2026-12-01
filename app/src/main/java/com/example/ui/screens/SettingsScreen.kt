@@ -598,6 +598,8 @@ private fun categoryLiveSummary(
         "${settings.searchEngine.label} • ${if (settings.searchSuggestions) "Suggestions On" else "Suggestions Off"}"
     SettingsCategory.PRIVACY_SECURITY ->
         "Safe Browsing ${if (settings.safeBrowsingEnabled) "On" else "Off"} • Anti-Fingerprint ${if (settings.antiFingerprintingEnabled) "On" else "Off"} • 3P Cookies ${if (settings.blockThirdPartyCookies) "Blocked" else "Allowed"}"
+    SettingsCategory.COOKIE_MANAGEMENT ->
+        if (settings.blockThirdPartyCookies) "Third-party cookies blocked" else "Third-party cookies allowed"
     SettingsCategory.AD_BLOCKER ->
         "Ads ${if (settings.adBlockerEnabled) "On" else "Off"} • Trackers ${if (settings.trackerProtectionEnabled) "On" else "Off"}"
     SettingsCategory.DOWNLOADS ->

@@ -2,6 +2,12 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v2.9.0 (Build 21) — Phase 6, Stage 1: Web Automation Foundation
+- **Web Automation Engine**: Added a coroutine-based, UI-independent `WebAutomationEngine` supporting sequential workflow execution, start, pause, resume, safe cancellation, configurable step timeouts, post-step delays, and failure policies (`STOP` / `CONTINUE`) without spawning extra WebViews.
+- **Reusable Web Actions**: Implemented 11 initial WebView actions (`Open URL`, `Navigate Back`, `Navigate Forward`, `Reload Page`, `Wait for Page Load`, `Wait Duration`, `Click Element`, `Enter Text`, `Scroll`, `Read Visible Text`, and `Check Element Exists`) using safe JSON-escaped DOM interactions.
+- **Persistent Workflows & Manager UI**: Upgraded `NovaDatabase` to v11 (`MIGRATION_10_11`) with profile-scoped `automation_workflows` storage, added `WorkflowManagerScreen` following NOVA Minimal Light/Dark design for creating, editing, enabling/disabling, duplicating, deleting, and manually running workflows, and added a live execution bar and menu entry in Browser and Home screens.
+- **Safety & Session Boundaries**: Enforced explicit user initiation, approved-domain validation (halting automatically on unapproved domain navigation), sensitive data/form blocking (passwords, payment fields, auth tokens), user confirmation prompts before risky clicks/actions, and Private Mode session boundaries.
+
 ## v2.8.0 (Build 20) — Phase 3: Privacy & Security Enhancement
 - **Smart Cookie Management**: Added profile-aware `CookiePrivacyManager` and `WebViewPoolManager.resolveCookieStore` respecting Normal, custom browser profiles, and Private browsing isolation. Users can inspect non-HttpOnly cookie names for the active website, clear cookies for the selected website without wiping unrelated domains, or clear session-only / all cookies (with optional site storage cleanup) for the current profile while seeing clear disclosures of Android WebView `CookieManager` `HttpOnly`/path-scoped limitations.
 - **Anti-Fingerprinting Protection**: Added `AntiFingerprintingEngine` providing a conservative WebView-compatible layer that reduces User-Agent entropy (stripping device model, OS build ID, and `; wv` marker while preserving Chrome major version), disables form-data persistence in `WebSettings`, integrates with third-party cookie blocking and tracking parameter stripping, supports global toggle in Settings/Dashboard plus per-site compatibility exceptions (`NovaDatabase` v10), and avoids unsafe JS API spoofing.
