@@ -372,6 +372,7 @@ fun NovaBrowserApp(
                                     val blockRules by viewModel.blockRules.collectAsStateWithLifecycle()
                                     val siteDesktopPreferences by viewModel.siteDesktopPreferences.collectAsStateWithLifecycle()
                                     val scheduledRefreshStates by viewModel.scheduledRefreshStates.collectAsStateWithLifecycle()
+                                    val siteCookieInspection by viewModel.siteCookieInspection.collectAsStateWithLifecycle()
                                     val isSiteAdBlockExcepted = remember(blockRules, activeTab.url) {
                                         viewModel.adBlockerEngine.isSiteExcepted(activeTab.url)
                                     }
@@ -464,7 +465,11 @@ fun NovaBrowserApp(
                                         onOpenQrShare = viewModel::openQrShareForActiveTab,
                                         onOpenSiteCompatibility = viewModel::openSiteDesktopRulesDialog,
                                         onSaveSiteCompatibility = viewModel::setSiteCompatibilityPreference,
-                                        onResetSiteCompatibility = viewModel::resetSiteCompatibilityPreference
+                                        onResetSiteCompatibility = viewModel::resetSiteCompatibilityPreference,
+                                        siteCookieInspection = siteCookieInspection,
+                                        onRefreshSiteCookieInspection = viewModel::refreshActiveSiteCookieInspection,
+                                        onClearSiteCookies = viewModel::clearActiveSiteCookies,
+                                        onToggleSiteAntiFingerprintException = viewModel::toggleSiteAntiFingerprintException
                                     )
                                 }
                             }
@@ -797,6 +802,7 @@ fun NovaBrowserApp(
                             onSetRule = viewModel::setSiteDesktopPreference,
                             onSaveCompatibilityRule = viewModel::setSiteCompatibilityPreference,
                             onResetRule = viewModel::resetSiteCompatibilityPreference,
+                            onToggleAntiFingerprintException = viewModel::toggleSiteAntiFingerprintException,
                             onDismiss = viewModel::dismissSiteDesktopRulesDialog
                         )
                     }

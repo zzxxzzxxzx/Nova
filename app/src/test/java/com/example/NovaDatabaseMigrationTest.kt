@@ -151,7 +151,8 @@ class NovaDatabaseMigrationTest {
             "updatedAt INTEGER NOT NULL",
             "compatProfile TEXT NOT NULL DEFAULT 'DEFAULT'",
             "forceZoom INTEGER NOT NULL DEFAULT 0",
-            "applyViewportShim INTEGER NOT NULL DEFAULT 0"
+            "applyViewportShim INTEGER NOT NULL DEFAULT 0",
+            "antiFingerprintException INTEGER NOT NULL DEFAULT 0"
         ).forEach { assertTrue("Missing $it", siteDesktopSql.contains(it)) }
     }
 
@@ -160,10 +161,11 @@ class NovaDatabaseMigrationTest {
         val dbSource = resolveProjectFile("src/main/java/com/example/data/db/NovaDatabase.kt").readText()
         assertFalse(dbSource.contains(".fallbackToDestructiveMigration("))
         assertFalse(dbSource.contains(".fallbackToDestructiveMigrationOnDowngrade("))
-        assertTrue(dbSource.contains("version = 9"))
+        assertTrue(dbSource.contains("version = 10"))
         assertTrue(dbSource.contains(".addMigrations(\n"))
         assertTrue(dbSource.contains("Migration(7, 8)"))
         assertTrue(dbSource.contains("Migration(8, 9)"))
+        assertTrue(dbSource.contains("Migration(9, 10)"))
     }
 
     @Test

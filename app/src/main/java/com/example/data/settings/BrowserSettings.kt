@@ -351,6 +351,7 @@ data class BrowserSettings(
     val trackerProtectionEnabled: Boolean = true,
     val httpsOnlyWarning: Boolean = true,
     val blockThirdPartyCookies: Boolean = true,
+    val antiFingerprintingEnabled: Boolean = true,
     val incognitoBlockScreenshots: Boolean = true,
     val privateTabLockEnabled: Boolean = false,
     val privateLockOnBackground: Boolean = true,

@@ -50,6 +50,7 @@ import com.example.diagnostics.DiagnosticSeverity
 import com.example.diagnostics.NovaDiagnostics
 import com.example.media.WebMediaSnapshot
 import com.example.security.AdBlockerEngine
+import com.example.security.AntiFingerprintingEngine
 import com.example.security.BlockCategory
 import com.example.security.SafeBrowsingChecker
 import com.example.security.SecurityRiskLevel
@@ -305,7 +306,8 @@ class WebViewPoolManager(
         val safeBrowsingEnabled: Boolean,
         val textZoomPercent: Int,
         val forceDarkWebContent: Boolean,
-        val blockThirdPartyCookies: Boolean
+        val blockThirdPartyCookies: Boolean,
+        val antiFingerprintingEnabled: Boolean
     )
 
     private val defaultUserAgent: String by lazy {
@@ -322,14 +324,15 @@ class WebViewPoolManager(
             safeBrowsingEnabled = settings.safeBrowsingEnabled,
             textZoomPercent = settings.textZoomPercent.coerceIn(75, 180),
             forceDarkWebContent = settings.forceDarkWebContent,
-            blockThirdPartyCookies = settings.blockThirdPartyCookies
+            blockThirdPartyCookies = settings.blockThirdPartyCookies,
+            antiFingerprintingEnabled = settings.antiFingerprintingEnabled
         )
         if (lastAppliedWebSettings == nextConfig) return
         lastAppliedWebSettings = nextConfig
 
         normalPool.forEach { (tabId, webView) ->
             if (!webView.isTerminatedOrDestroyed) {
-                runCatching { applySettingsToWebView(webView, settings, isIncognito = false) }
+                runCatching { applySettingsToWebView(webView, settings, isIncognito = false, tabId = tabId) }
                     .onFailure { err ->
                         NovaDiagnostics.log(
                             category = DiagnosticCategory.WEBVIEW_INIT,
@@ -343,7 +346,7 @@ class WebViewPoolManager(
         }
         privatePool.forEach { (tabId, webView) ->
             if (!webView.isTerminatedOrDestroyed) {
-                runCatching { applySettingsToWebView(webView, settings, isIncognito = true) }
+                runCatching { applySettingsToWebView(webView, settings, isIncognito = true, tabId = tabId) }
                     .onFailure { err ->
                         NovaDiagnostics.log(
                             category = DiagnosticCategory.WEBVIEW_INIT,
@@ -701,7 +704,7 @@ class WebViewPoolManager(
             domStorageEnabled = true
             databaseEnabled = !isIncognito
             @Suppress("DEPRECATION")
-            saveFormData = !isIncognito
+            saveFormData = !isIncognito && !currentSettings.antiFingerprintingEnabled
             allowFileAccess = false
             allowContentAccess = true
             setSupportMultipleWindows(true)
@@ -721,7 +724,7 @@ class WebViewPoolManager(
         } else {
             applyDesktopMode(webView, isDesktopMode)
         }
-        applySettingsToWebView(webView, currentSettings, isIncognito)
+        applySettingsToWebView(webView, currentSettings, isIncognito, tabId)
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_CLIENT_BASIC_USAGE)) {
             runCatching {
@@ -1215,7 +1218,8 @@ class WebViewPoolManager(
     private fun applySettingsToWebView(
         webView: WebView,
         settings: BrowserSettings,
-        isIncognito: Boolean = false
+        isIncognito: Boolean = false,
+        tabId: String? = null
     ) {
         if ((webView as? NovaWebView)?.isTerminatedOrDestroyed == true) return
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
@@ -1224,6 +1228,19 @@ class WebViewPoolManager(
             }
         }
         webView.settings.textZoom = settings.textZoomPercent.coerceIn(75, 180)
+        @Suppress("DEPRECATION")
+        webView.settings.saveFormData = !isIncognito && !settings.antiFingerprintingEnabled
+        if (tabId != null) {
+            val compat = compatByTab[tabId]
+            if (compat != null) {
+                webView.settings.userAgentString = compat.resolveUserAgent(
+                    defaultUserAgent = defaultUserAgent,
+                    desktopUserAgent = DESKTOP_USER_AGENT,
+                    legacyAndroidUserAgent = WebCompatibilityResolver.LEGACY_ANDROID_USER_AGENT,
+                    antiFingerprintingEnabled = settings.antiFingerprintingEnabled
+                )
+            }
+        }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             runCatching {
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, settings.forceDarkWebContent)
@@ -1247,10 +1264,55 @@ class WebViewPoolManager(
         return CookieManager.getInstance()
     }
 
+    /**
+     * Resolves the CookieManager and WebStorage belonging strictly to [profileId] and [isIncognito].
+     * Never falls back to the default profile store when an isolated incognito/custom profile
+     * has not been instantiated yet.
+     */
+    fun resolveCookieStore(
+        profileId: String,
+        isIncognito: Boolean
+    ): Triple<CookieManager?, WebStorage?, Boolean> {
+        val cleanId = profileId.trim().ifBlank { "default" }
+        if (isMultiProfileIsolationSupported()) {
+            return runCatching {
+                val store = ProfileStore.getInstance()
+                if (isIncognito) {
+                    val profile = store.getProfile(INCOGNITO_PROFILE_NAME)
+                    Triple(profile?.cookieManager, profile?.webStorage, true)
+                } else if (cleanId == "default") {
+                    Triple(CookieManager.getInstance(), WebStorage.getInstance(), true)
+                } else {
+                    val profile = store.getProfile(resolveWebViewProfileName(cleanId))
+                    Triple(profile?.cookieManager, profile?.webStorage, true)
+                }
+            }.getOrElse {
+                Triple(null, null, true)
+            }
+        }
+        if (isIncognito) {
+            return if (privatePool.isNotEmpty()) {
+                Triple(CookieManager.getInstance(), WebStorage.getInstance(), false)
+            } else {
+                Triple(null, null, false)
+            }
+        }
+        return Triple(CookieManager.getInstance(), WebStorage.getInstance(), cleanId == "default")
+    }
+
     fun applyDesktopMode(webView: WebView, isDesktop: Boolean) {
         if ((webView as? NovaWebView)?.isTerminatedOrDestroyed == true) return
+        val effectiveUa = if (currentSettings.antiFingerprintingEnabled) {
+            if (isDesktop) {
+                AntiFingerprintingEngine.buildReducedDesktopUserAgent(defaultUserAgent)
+            } else {
+                AntiFingerprintingEngine.buildReducedMobileUserAgent(defaultUserAgent)
+            }
+        } else {
+            if (isDesktop) DESKTOP_USER_AGENT else defaultUserAgent
+        }
         webView.settings.apply {
-            userAgentString = if (isDesktop) DESKTOP_USER_AGENT else defaultUserAgent
+            userAgentString = effectiveUa
             useWideViewPort = isDesktop
             loadWithOverviewMode = isDesktop
         }
@@ -1267,7 +1329,8 @@ class WebViewPoolManager(
             userAgentString = compatibility.resolveUserAgent(
                 defaultUserAgent = defaultUserAgent,
                 desktopUserAgent = DESKTOP_USER_AGENT,
-                legacyAndroidUserAgent = WebCompatibilityResolver.LEGACY_ANDROID_USER_AGENT
+                legacyAndroidUserAgent = WebCompatibilityResolver.LEGACY_ANDROID_USER_AGENT,
+                antiFingerprintingEnabled = currentSettings.antiFingerprintingEnabled
             )
             useWideViewPort = compatibility.useWideViewPort
             loadWithOverviewMode = compatibility.loadWithOverviewMode
@@ -1458,7 +1521,7 @@ class WebViewPoolManager(
                 domStorageEnabled = true
                 databaseEnabled = !isIncognito
                 @Suppress("DEPRECATION")
-                saveFormData = !isIncognito
+                saveFormData = !isIncognito && !currentSettings.antiFingerprintingEnabled
                 allowFileAccess = false
                 allowContentAccess = true
                 setSupportMultipleWindows(false)
@@ -1467,7 +1530,11 @@ class WebViewPoolManager(
                 displayZoomControls = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 cacheMode = if (isIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
-                userAgentString = defaultUserAgent
+                userAgentString = if (currentSettings.antiFingerprintingEnabled) {
+                    AntiFingerprintingEngine.buildReducedMobileUserAgent(defaultUserAgent)
+                } else {
+                    defaultUserAgent
+                }
             }
             applySettingsToWebView(webView, currentSettings, isIncognito)
 
@@ -1791,8 +1858,18 @@ class WebViewPoolManager(
         markIncognitoDirty(false)
     }
 
-    fun clearAllBrowsingCookiesAndStorage(profileId: String = "default") {
+    fun clearAllBrowsingCookiesAndStorage(
+        profileId: String = "default",
+        isIncognito: Boolean = false
+    ) {
         runCatching {
+            if (isIncognito) {
+                wipeIncognitoSessionData()
+                privatePool.values.forEach { wv ->
+                    if (!wv.isTerminatedOrDestroyed) wv.clearCache(true)
+                }
+                return@runCatching
+            }
             val cleanProfileId = profileId.trim().ifBlank { "default" }
             if (cleanProfileId != "default" && isMultiProfileIsolationSupported()) {
                 val webProfileName = resolveWebViewProfileName(cleanProfileId)
@@ -1800,16 +1877,23 @@ class WebViewPoolManager(
                 profile?.cookieManager?.removeAllCookies(null)
                 profile?.cookieManager?.flush()
                 profile?.webStorage?.deleteAllData()
+                normalPool.forEach { (tabId, wv) ->
+                    if (!wv.isTerminatedOrDestroyed && tabProfileMap[tabId] == cleanProfileId) {
+                        wv.clearCache(true)
+                    }
+                }
             } else {
                 CookieManager.getInstance().removeAllCookies(null)
                 CookieManager.getInstance().flush()
                 WebStorage.getInstance().deleteAllData()
-            }
-            normalPool.values.forEach { wv ->
-                if (!wv.isTerminatedOrDestroyed) wv.clearCache(true)
-            }
-            privatePool.values.forEach { wv ->
-                if (!wv.isTerminatedOrDestroyed) wv.clearCache(true)
+                normalPool.values.forEach { wv ->
+                    if (!wv.isTerminatedOrDestroyed) wv.clearCache(true)
+                }
+                if (!isMultiProfileIsolationSupported()) {
+                    privatePool.values.forEach { wv ->
+                        if (!wv.isTerminatedOrDestroyed) wv.clearCache(true)
+                    }
+                }
             }
         }
     }

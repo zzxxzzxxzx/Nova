@@ -785,6 +785,7 @@ fun SiteDesktopRulesDialog(
         onSetRule(domain, profile == WebCompatibilityProfile.DESKTOP)
     },
     onResetRule: (urlOrDomain: String) -> Unit = { domain -> onSetRule(domain, null) },
+    onToggleAntiFingerprintException: ((urlOrDomain: String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val glass = LocalNovaGlass.current
@@ -930,6 +931,34 @@ fun SiteDesktopRulesDialog(
                                 modifier = Modifier.testTag("site_compat_viewport_shim_switch")
                             )
                         }
+                        if (onToggleAntiFingerprintException != null) {
+                            val normalizedTarget = SmartDesktopResolver.normalizeDomain(domainInput)
+                            HorizontalDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Anti-Fingerprinting Exception", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = "Use standard device WebView User-Agent on this domain.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = matchingRule?.antiFingerprintException ?: false,
+                                    enabled = normalizedTarget.isNotBlank(),
+                                    onCheckedChange = {
+                                        if (normalizedTarget.isNotBlank()) {
+                                            onToggleAntiFingerprintException(normalizedTarget)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("site_compat_antifingerprint_exception_switch")
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1037,6 +1066,7 @@ fun SiteDesktopRulesDialog(
                                                 append(ruleProfile.label)
                                                 if (rule.forceZoom) append(" • Force Zoom")
                                                 if (rule.applyViewportShim) append(" • Viewport Fix")
+                                                if (rule.antiFingerprintException) append(" • Anti-FP Exempt")
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = glass.accent

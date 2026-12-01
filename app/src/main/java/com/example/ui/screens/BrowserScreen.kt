@@ -229,7 +229,11 @@ fun BrowserWebViewScreen(
     onOpenQrShare: () -> Unit = {},
     onOpenSiteCompatibility: () -> Unit = {},
     onSaveSiteCompatibility: (domain: String, profile: WebCompatibilityProfile, forceZoom: Boolean, applyViewportShim: Boolean) -> Unit = { _, _, _, _ -> },
-    onResetSiteCompatibility: (domain: String) -> Unit = {}
+    onResetSiteCompatibility: (domain: String) -> Unit = {},
+    siteCookieInspection: com.example.security.SiteCookieInspection? = null,
+    onRefreshSiteCookieInspection: () -> Unit = {},
+    onClearSiteCookies: () -> Unit = {},
+    onToggleSiteAntiFingerprintException: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val glass = LocalNovaGlass.current
@@ -364,7 +368,10 @@ fun BrowserWebViewScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
-                                onClick = { showSecurityInfoDialog = true },
+                                onClick = {
+                                    onRefreshSiteCookieInspection()
+                                    showSecurityInfoDialog = true
+                                },
                                 modifier = Modifier
                                     .size(width = 42.dp, height = 44.dp)
                                     .testTag("address_security_button")
@@ -1158,12 +1165,20 @@ fun BrowserWebViewScreen(
                             }
                         }
                     }
-                    if (tab.tlsIssuedBy != null || tab.tlsValidUntil != null) {
+                    if (tab.tlsIssuedTo != null || tab.tlsIssuedBy != null || tab.tlsValidUntil != null) {
                         HorizontalDivider()
                         Text("TLS Certificate", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         tab.tlsIssuedTo?.let { Text("Issued To: $it", style = MaterialTheme.typography.bodySmall) }
                         tab.tlsIssuedBy?.let { Text("Issued By: $it", style = MaterialTheme.typography.bodySmall) }
                         tab.tlsValidUntil?.let { Text("Expires: $it", style = MaterialTheme.typography.bodySmall) }
+                    } else if (tab.isSecureHttps) {
+                        HorizontalDivider()
+                        Text("TLS Certificate", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Certificate metadata becomes available once the HTTPS handshake completes.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     HorizontalDivider()
                     Text(
@@ -1188,6 +1203,58 @@ fun BrowserWebViewScreen(
                     val normalizedDomain = remember(tab.url) { SmartDesktopResolver.normalizeDomain(tab.url) }
                     val siteRule = remember(siteDesktopPreferences, normalizedDomain) {
                         siteDesktopPreferences.firstOrNull { it.domain == normalizedDomain }
+                    }
+                    if (normalizedDomain.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Anti-Fingerprinting")
+                                Text(
+                                    text = when {
+                                        !settings.antiFingerprintingEnabled -> "Disabled globally in Settings"
+                                        siteRule?.antiFingerprintException == true -> "Site exception active"
+                                        else -> "Reduced WebView User-Agent active"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = settings.antiFingerprintingEnabled && !(siteRule?.antiFingerprintException ?: false),
+                                enabled = settings.antiFingerprintingEnabled,
+                                onCheckedChange = { onToggleSiteAntiFingerprintException(normalizedDomain) }
+                            )
+                        }
+                        if (siteCookieInspection != null && siteCookieInspection.isSupportedSiteUrl) {
+                            HorizontalDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Site Cookies (${siteCookieInspection.cookieCount} visible)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = "${siteCookieInspection.profileLabel} • Non-HttpOnly cookies",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(
+                                    onClick = onClearSiteCookies,
+                                    enabled = siteCookieInspection.cookieCount > 0
+                                ) {
+                                    Text("Clear")
+                                }
+                            }
+                        }
                     }
                     if (normalizedDomain.isNotBlank()) {
                         HorizontalDivider()

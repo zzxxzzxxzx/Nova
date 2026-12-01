@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
         TabSessionEntity::class,
         TabSessionMetadataEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -119,6 +119,14 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runLoggedMigration(9, 10) {
+                    ensurePhase3AntiFingerprintColumn(db)
+                }
+            }
+        }
+
         internal const val SQL_CREATE_BROWSER_PROFILES = """
             CREATE TABLE IF NOT EXISTS browser_profiles (
                 id TEXT NOT NULL PRIMARY KEY,
@@ -139,7 +147,8 @@ abstract class NovaDatabase : RoomDatabase() {
                 updatedAt INTEGER NOT NULL,
                 compatProfile TEXT NOT NULL DEFAULT 'DEFAULT',
                 forceZoom INTEGER NOT NULL DEFAULT 0,
-                applyViewportShim INTEGER NOT NULL DEFAULT 0
+                applyViewportShim INTEGER NOT NULL DEFAULT 0,
+                antiFingerprintException INTEGER NOT NULL DEFAULT 0
             )
         """
 
@@ -529,6 +538,14 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        private fun ensurePhase3AntiFingerprintColumn(db: SupportSQLiteDatabase) {
+            if (readTableColumns(db, "site_desktop_prefs").isEmpty()) {
+                db.execSQL(SQL_CREATE_SITE_DESKTOP_PREFS)
+            } else {
+                ensureColumn(db, "site_desktop_prefs", "antiFingerprintException", "INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         private fun seedDefaultProfileRow(db: SupportSQLiteDatabase) {
             val now = System.currentTimeMillis()
             db.execSQL(
@@ -644,7 +661,8 @@ abstract class NovaDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
-                    MIGRATION_8_9
+                    MIGRATION_8_9,
+                    MIGRATION_9_10
                 )
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

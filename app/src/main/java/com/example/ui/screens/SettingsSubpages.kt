@@ -144,6 +144,8 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("safe_browsing", "Safe Browsing", "Check URLs for phishing and malware threats", "phishing malware security", SettingsCategory.PRIVACY_SECURITY),
     SettingsSearchEntry("https_warning", "HTTPS Protection Warning", "Warn before visiting unencrypted HTTP sites", "ssl tls https http", SettingsCategory.PRIVACY_SECURITY),
     SettingsSearchEntry("third_party_cookies", "Block Third-Party Cookies", "Prevent cross-site cookie tracking", "cookies privacy tracking", SettingsCategory.PRIVACY_SECURITY),
+    SettingsSearchEntry("anti_fingerprinting", "Anti-Fingerprinting Protection", "Reduce User-Agent entropy and form persistence safely", "fingerprint anti-fingerprinting user agent privacy tracking", SettingsCategory.PRIVACY_SECURITY),
+    SettingsSearchEntry("cookie_management", "Smart Cookie Management", "Inspect and clear site cookies or manage active profile cookies", "cookie manager site cookies clear inspect profile", SettingsCategory.PRIVACY_SECURITY),
     SettingsSearchEntry("incognito_screenshots", "Incognito Screenshot Lock", "Protect private tabs from screen capture", "private mode incognito secure", SettingsCategory.PRIVACY_SECURITY),
     SettingsSearchEntry("app_lock", "App Lock (Biometric & PIN)", "Require biometric or PIN on app launch", "biometric pin lock security", SettingsCategory.PRIVACY_SECURITY),
     SettingsSearchEntry("private_tab_lock", "Private Tab Lock", "Authenticate every time you enter or return to private tabs", "private incognito lock biometric fingerprint pin screen lock every time", SettingsCategory.PRIVACY_SECURITY),
@@ -709,6 +711,23 @@ fun SettingsCategorySubpage(
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "third_party_cookies") {
                     SettingsSwitchRow("Block Third-Party Cookies", "Prevent cross-site cookie tracking", settings.blockThirdPartyCookies, viewModel::updateBlockThirdPartyCookies)
+                }
+                SettingsRowDivider()
+                HighlightableSettingItem(highlightedSettingKey == "anti_fingerprinting") {
+                    SettingsSwitchRow(
+                        "Anti-Fingerprinting Protection",
+                        "Reduce WebView User-Agent entropy and form persistence",
+                        settings.antiFingerprintingEnabled,
+                        viewModel::updateAntiFingerprinting
+                    )
+                }
+                SettingsRowDivider()
+                HighlightableSettingItem(highlightedSettingKey == "cookie_management") {
+                    SettingsNavRow(
+                        "Smart Cookie Management",
+                        "Inspect and clear site cookies or manage profile cookies",
+                        onClick = onOpenSecurityDashboard
+                    )
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "security_dashboard") {

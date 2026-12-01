@@ -45,6 +45,10 @@ enum class SettingsCategory(
         title = "Privacy & Security",
         description = "Safe Browsing, HTTPS, cookies, App Lock, Private Tab Lock, and cleanup"
     ),
+    COOKIE_MANAGEMENT(
+        title = "Cookie Management",
+        description = "Global policies, third-party cookies, and per-site cookie controls"
+    ),
     AD_BLOCKER(
         title = "Ad Blocker & Tracking",
         description = "EasyList ad blocking, EasyPrivacy trackers, and domain exceptions"

@@ -107,12 +107,14 @@ import com.example.media.WebMediaSnapshot
 import com.example.security.AdBlockerEngine
 import com.example.security.AppLockManager
 import com.example.security.BlockCategory
+import com.example.security.CookiePrivacyManager
 import com.example.security.DomainPrivacyReport
 import com.example.security.IdnSecurityEngine
 import com.example.security.SafeBrowsingChecker
 import com.example.security.SecurityCheckStatus
 import com.example.security.SecurityEventItem
 import com.example.security.SecurityRiskLevel
+import com.example.security.SiteCookieInspection
 import com.example.ui.theme.AccentPalette
 import com.example.ui.wallpaper.CustomWallpaperStorage
 import com.example.voice.NovaTtsController
@@ -215,6 +217,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _securityEvents = MutableStateFlow<List<SecurityEventItem>>(emptyList())
     val securityEvents: StateFlow<List<SecurityEventItem>> = _securityEvents.asStateFlow()
+
+    private val _siteCookieInspection = MutableStateFlow<SiteCookieInspection?>(null)
+    val siteCookieInspection: StateFlow<SiteCookieInspection?> = _siteCookieInspection.asStateFlow()
 
     val diagnosticsEntries: StateFlow<List<DiagnosticEntry>> = NovaDiagnostics.entries
 
@@ -474,6 +479,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 applySavedHighlightsIfNeeded(tabId, url)
             }
             scheduledRefreshController.onPageLoadFinished(tabId)
+            if (tabId == _activeTabId.value) {
+                refreshActiveSiteCookieInspection()
+            }
         }
 
         override fun onProgressChanged(tabId: String, progress: Int) {
@@ -1258,6 +1266,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (screen == NovaScreen.DOWNLOADS || screen == NovaScreen.SETTINGS) {
             refreshStorageTelemetry()
+        }
+        if (screen == NovaScreen.SECURITY_DASHBOARD) {
+            refreshActiveSiteCookieInspection()
         }
         if (screen == NovaScreen.BROWSER) {
             navigationHistory.resetToBrowser()
@@ -2920,7 +2931,73 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             }
             if (clearDownloadsList) dataRepository.clearDownloads()
             refreshStorageTelemetry()
+            refreshActiveSiteCookieInspection()
             showMessage("Selected browsing data cleared")
+        }
+    }
+
+    fun refreshActiveSiteCookieInspection() {
+        val tab = getActiveTab()
+        val profileLabel = if (tab.isIncognito) {
+            "Private Session"
+        } else {
+            activeProfile.value?.name ?: "Personal"
+        }
+        val (cookieMgr, _, _) = webViewPool.resolveCookieStore(tab.profileId, tab.isIncognito)
+        _siteCookieInspection.value = CookiePrivacyManager.inspectSiteCookies(
+            cookieManager = cookieMgr,
+            url = tab.url,
+            profileId = tab.profileId,
+            profileLabel = profileLabel,
+            isIncognito = tab.isIncognito,
+            isMultiProfileSupported = isMultiProfileIsolationSupported
+        )
+    }
+
+    fun clearActiveSiteCookies() {
+        val tab = getActiveTab()
+        val (cookieMgr, _, _) = webViewPool.resolveCookieStore(tab.profileId, tab.isIncognito)
+        CookiePrivacyManager.clearSiteCookies(cookieMgr, tab.url) { result ->
+            refreshActiveSiteCookieInspection()
+            val message = when {
+                result.host.isBlank() -> "Open an HTTP or HTTPS website to clear site cookies"
+                !result.hadVisibleCookies -> "No removable visible cookies found for ${result.host}"
+                result.remainingVisibleCount == 0 -> "Cleared ${result.attemptedCount} cookie(s) for ${result.host}"
+                else -> "Expired ${result.attemptedCount - result.remainingVisibleCount} cookie(s); ${result.remainingVisibleCount} scoped cookie(s) remain"
+            }
+            showMessage(message)
+        }
+    }
+
+    fun clearCurrentProfileCookies(
+        sessionOnly: Boolean = false,
+        includeSiteStorage: Boolean = false
+    ) {
+        val tab = getActiveTab()
+        if (tab.isIncognito && !sessionOnly) {
+            webViewPool.wipeIncognitoSessionData()
+            refreshActiveSiteCookieInspection()
+            showMessage(
+                if (includeSiteStorage) "Cleared Private session cookies & storage"
+                else "Cleared Private session cookies"
+            )
+            return
+        }
+        val (cookieMgr, webStorage, _) = webViewPool.resolveCookieStore(tab.profileId, tab.isIncognito)
+        val profileLabel = if (tab.isIncognito) {
+            "Private session"
+        } else {
+            activeProfile.value?.name ?: "Personal"
+        }
+        CookiePrivacyManager.clearProfileCookies(
+            cookieManager = cookieMgr,
+            webStorage = webStorage,
+            sessionOnly = sessionOnly,
+            includeSiteStorage = includeSiteStorage
+        ) {
+            refreshActiveSiteCookieInspection()
+            val scopeLabel = if (sessionOnly) "session cookies" else if (includeSiteStorage) "cookies & site storage" else "cookies"
+            showMessage("Cleared $scopeLabel for $profileLabel")
         }
     }
 
@@ -3855,18 +3932,22 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         urlOrDomain: String,
         profile: WebCompatibilityProfile,
         forceZoom: Boolean,
-        applyViewportShim: Boolean
+        applyViewportShim: Boolean,
+        antiFingerprintException: Boolean? = null
     ) {
         val domain = SmartDesktopResolver.normalizeDomain(urlOrDomain)
         if (domain.isBlank()) return
         val desktopEnabled = profile == WebCompatibilityProfile.DESKTOP
+        val existingRule = siteDesktopPreferences.value.firstOrNull { it.domain == domain }
+        val resolvedExempt = antiFingerprintException ?: (existingRule?.antiFingerprintException ?: false)
         viewModelScope.launch {
             dataRepository.setSiteCompatibilityPreference(
                 domain = domain,
                 compatProfile = profile.name,
                 desktopEnabled = desktopEnabled,
                 forceZoom = forceZoom,
-                applyViewportShim = applyViewportShim
+                applyViewportShim = applyViewportShim,
+                antiFingerprintException = resolvedExempt
             )
             val updatedSiteMap = siteDesktopPreferences.value
                 .associateBy { it.domain }
@@ -3877,11 +3958,49 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 updatedAt = System.currentTimeMillis(),
                 compatProfile = profile.name,
                 forceZoom = forceZoom,
-                applyViewportShim = applyViewportShim
+                applyViewportShim = applyViewportShim,
+                antiFingerprintException = resolvedExempt
             )
             val defaultMode = activeProfile.value?.desktopModeDefault ?: settings.value.desktopModeDefault
             reapplyCompatibilityForTabs(updatedSiteMap, defaultMode, targetDomain = domain, forceReloadMatchingActive = true)
             showMessage("Applied ${profile.shortLabel} compatibility for $domain")
+        }
+    }
+
+    fun toggleSiteAntiFingerprintException(urlOrDomain: String) {
+        val domain = SmartDesktopResolver.normalizeDomain(urlOrDomain)
+        if (domain.isBlank()) return
+        val existing = siteDesktopPreferences.value.firstOrNull { it.domain == domain }
+        val nextExempt = !(existing?.antiFingerprintException ?: false)
+        viewModelScope.launch {
+            dataRepository.setSiteAntiFingerprintException(domain, nextExempt)
+            val updatedSiteMap = siteDesktopPreferences.value
+                .associateBy { it.domain }
+                .toMutableMap()
+            if (!nextExempt && existing != null &&
+                existing.compatProfile == "DEFAULT" &&
+                !existing.desktopEnabled &&
+                !existing.forceZoom &&
+                !existing.applyViewportShim
+            ) {
+                updatedSiteMap.remove(domain)
+            } else {
+                updatedSiteMap[domain] = SiteDesktopPreferenceEntity(
+                    domain = domain,
+                    desktopEnabled = existing?.desktopEnabled ?: false,
+                    updatedAt = System.currentTimeMillis(),
+                    compatProfile = existing?.compatProfile ?: "DEFAULT",
+                    forceZoom = existing?.forceZoom ?: false,
+                    applyViewportShim = existing?.applyViewportShim ?: false,
+                    antiFingerprintException = nextExempt
+                )
+            }
+            val defaultMode = activeProfile.value?.desktopModeDefault ?: settings.value.desktopModeDefault
+            reapplyCompatibilityForTabs(updatedSiteMap, defaultMode, targetDomain = domain, forceReloadMatchingActive = true)
+            showMessage(
+                if (nextExempt) "Anti-fingerprinting exception enabled for $domain"
+                else "Anti-fingerprinting protection restored for $domain"
+            )
         }
     }
 
@@ -4418,6 +4537,14 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun updateTrackerProtection(v: Boolean) = viewModelScope.launch { settingsRepository.updateTrackerProtection(v) }
     fun updateHttpsOnlyWarning(v: Boolean) = viewModelScope.launch { settingsRepository.updateHttpsOnlyWarning(v) }
     fun updateBlockThirdPartyCookies(v: Boolean) = viewModelScope.launch { settingsRepository.updateBlockThirdPartyCookies(v) }
+    fun updateAntiFingerprinting(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateAntiFingerprinting(enabled)
+            val siteMap = siteDesktopPreferences.value.associateBy { it.domain }
+            val defaultMode = activeProfile.value?.desktopModeDefault ?: settings.value.desktopModeDefault
+            reapplyCompatibilityForTabs(siteMap, defaultMode, forceReloadMatchingActive = false)
+        }
+    }
     fun updateIncognitoScreenshots(v: Boolean) = viewModelScope.launch { settingsRepository.updateIncognitoBlockScreenshots(v) }
     fun updateClearDataOnExit(v: Boolean) = viewModelScope.launch { settingsRepository.updateClearDataOnExit(v) }
     fun updateAskBeforeDownloading(v: Boolean) = viewModelScope.launch { settingsRepository.updateAskBeforeDownloading(v) }

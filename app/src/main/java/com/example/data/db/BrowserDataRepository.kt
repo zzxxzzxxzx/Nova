@@ -120,7 +120,8 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
                     updatedAt = System.currentTimeMillis(),
                     compatProfile = if (enabled) "DESKTOP" else "MOBILE",
                     forceZoom = existing?.forceZoom ?: false,
-                    applyViewportShim = existing?.applyViewportShim ?: false
+                    applyViewportShim = existing?.applyViewportShim ?: false,
+                    antiFingerprintException = existing?.antiFingerprintException ?: false
                 )
             )
         }
@@ -131,10 +132,14 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
         compatProfile: String,
         desktopEnabled: Boolean,
         forceZoom: Boolean,
-        applyViewportShim: Boolean
+        applyViewportShim: Boolean,
+        antiFingerprintException: Boolean? = null
     ) {
         val clean = domain.trim().lowercase().removePrefix("www.")
         if (clean.isBlank()) return
+        val existing = if (antiFingerprintException == null) {
+            db.siteDesktopPreferenceDao().getByDomain(clean)
+        } else null
         db.siteDesktopPreferenceDao().upsert(
             SiteDesktopPreferenceEntity(
                 domain = clean,
@@ -142,7 +147,35 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
                 updatedAt = System.currentTimeMillis(),
                 compatProfile = compatProfile,
                 forceZoom = forceZoom,
-                applyViewportShim = applyViewportShim
+                applyViewportShim = applyViewportShim,
+                antiFingerprintException = antiFingerprintException ?: (existing?.antiFingerprintException ?: false)
+            )
+        )
+    }
+
+    suspend fun setSiteAntiFingerprintException(domain: String, exempt: Boolean) {
+        val clean = domain.trim().lowercase().removePrefix("www.")
+        if (clean.isBlank()) return
+        val existing = db.siteDesktopPreferenceDao().getByDomain(clean)
+        if (!exempt && existing == null) return
+        if (!exempt && existing != null &&
+            existing.compatProfile == "DEFAULT" &&
+            !existing.desktopEnabled &&
+            !existing.forceZoom &&
+            !existing.applyViewportShim
+        ) {
+            db.siteDesktopPreferenceDao().deleteByDomain(clean)
+            return
+        }
+        db.siteDesktopPreferenceDao().upsert(
+            SiteDesktopPreferenceEntity(
+                domain = clean,
+                desktopEnabled = existing?.desktopEnabled ?: false,
+                updatedAt = System.currentTimeMillis(),
+                compatProfile = existing?.compatProfile ?: "DEFAULT",
+                forceZoom = existing?.forceZoom ?: false,
+                applyViewportShim = existing?.applyViewportShim ?: false,
+                antiFingerprintException = exempt
             )
         )
     }

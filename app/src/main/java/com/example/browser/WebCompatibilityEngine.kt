@@ -2,6 +2,8 @@ package com.example.browser
 
 import com.example.data.db.SiteDesktopPreferenceEntity
 
+import com.example.security.AntiFingerprintingEngine
+
 enum class WebCompatibilityProfile(
     val label: String,
     val shortLabel: String,
@@ -53,19 +55,31 @@ data class ResolvedSiteCompatibility(
     val forceZoom: Boolean,
     val applyViewportShim: Boolean,
     val hasSavedSiteRule: Boolean,
-    val isTabOverrideActive: Boolean
+    val isTabOverrideActive: Boolean,
+    val antiFingerprintException: Boolean = false
 ) {
     fun resolveUserAgent(
         defaultUserAgent: String,
         desktopUserAgent: String,
-        legacyAndroidUserAgent: String
+        legacyAndroidUserAgent: String,
+        antiFingerprintingEnabled: Boolean = false
     ): String {
+        val effectiveMobileUa = if (antiFingerprintingEnabled && !antiFingerprintException) {
+            AntiFingerprintingEngine.buildReducedMobileUserAgent(defaultUserAgent)
+        } else {
+            defaultUserAgent
+        }
+        val effectiveDesktopUa = if (antiFingerprintingEnabled && !antiFingerprintException) {
+            AntiFingerprintingEngine.buildReducedDesktopUserAgent(defaultUserAgent)
+        } else {
+            desktopUserAgent
+        }
         return when (profile) {
-            WebCompatibilityProfile.DESKTOP -> desktopUserAgent
+            WebCompatibilityProfile.DESKTOP -> effectiveDesktopUa
             WebCompatibilityProfile.ANDROID_LEGACY_COMPAT -> legacyAndroidUserAgent
             WebCompatibilityProfile.MOBILE,
-            WebCompatibilityProfile.MOBILE_WIDE_VIEWPORT -> defaultUserAgent
-            WebCompatibilityProfile.DEFAULT -> if (isDesktopLayout) desktopUserAgent else defaultUserAgent
+            WebCompatibilityProfile.MOBILE_WIDE_VIEWPORT -> effectiveMobileUa
+            WebCompatibilityProfile.DEFAULT -> if (isDesktopLayout) effectiveDesktopUa else effectiveMobileUa
         }
     }
 }
@@ -151,7 +165,8 @@ object WebCompatibilityResolver {
                 forceZoom = siteRule?.forceZoom ?: false,
                 applyViewportShim = siteRule?.applyViewportShim ?: false,
                 hasSavedSiteRule = siteRule != null,
-                isTabOverrideActive = true
+                isTabOverrideActive = true,
+                antiFingerprintException = siteRule?.antiFingerprintException ?: false
             )
         }
 
@@ -171,7 +186,8 @@ object WebCompatibilityResolver {
                 forceZoom = siteRule.forceZoom,
                 applyViewportShim = siteRule.applyViewportShim,
                 hasSavedSiteRule = true,
-                isTabOverrideActive = false
+                isTabOverrideActive = false,
+                antiFingerprintException = siteRule.antiFingerprintException
             )
         }
 
@@ -189,7 +205,8 @@ object WebCompatibilityResolver {
             forceZoom = false,
             applyViewportShim = false,
             hasSavedSiteRule = false,
-            isTabOverrideActive = false
+            isTabOverrideActive = false,
+            antiFingerprintException = false
         )
     }
 }

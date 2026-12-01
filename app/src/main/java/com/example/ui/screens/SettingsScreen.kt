@@ -597,7 +597,7 @@ private fun categoryLiveSummary(
     SettingsCategory.HOMEPAGE_SEARCH ->
         "${settings.searchEngine.label} • ${if (settings.searchSuggestions) "Suggestions On" else "Suggestions Off"}"
     SettingsCategory.PRIVACY_SECURITY ->
-        "Safe Browsing ${if (settings.safeBrowsingEnabled) "On" else "Off"} • HTTPS ${if (settings.httpsOnlyWarning) "On" else "Off"}"
+        "Safe Browsing ${if (settings.safeBrowsingEnabled) "On" else "Off"} • Anti-Fingerprint ${if (settings.antiFingerprintingEnabled) "On" else "Off"} • 3P Cookies ${if (settings.blockThirdPartyCookies) "Blocked" else "Allowed"}"
     SettingsCategory.AD_BLOCKER ->
         "Ads ${if (settings.adBlockerEnabled) "On" else "Off"} • Trackers ${if (settings.trackerProtectionEnabled) "On" else "Off"}"
     SettingsCategory.DOWNLOADS ->

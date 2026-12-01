@@ -24,7 +24,8 @@ data class SiteDesktopPreferenceEntity(
     val updatedAt: Long = System.currentTimeMillis(),
     @ColumnInfo(defaultValue = "'DEFAULT'") val compatProfile: String = "DEFAULT",
     @ColumnInfo(defaultValue = "0") val forceZoom: Boolean = false,
-    @ColumnInfo(defaultValue = "0") val applyViewportShim: Boolean = false
+    @ColumnInfo(defaultValue = "0") val applyViewportShim: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val antiFingerprintException: Boolean = false
 )
 
 @Entity(

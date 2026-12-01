@@ -81,6 +81,7 @@ class SettingsRepository(private val context: Context) {
         val TRACKER_PROTECTION = booleanPreferencesKey("tracker_protection")
         val HTTPS_ONLY_WARNING = booleanPreferencesKey("https_only_warning")
         val BLOCK_THIRD_PARTY_COOKIES = booleanPreferencesKey("block_third_party_cookies")
+        val ANTI_FINGERPRINTING_ENABLED = booleanPreferencesKey("anti_fingerprinting_enabled")
         val INCOGNITO_BLOCK_SCREENSHOTS = booleanPreferencesKey("incognito_block_screenshots")
         val PRIVATE_TAB_LOCK_ENABLED = booleanPreferencesKey("private_tab_lock_enabled")
         val PRIVATE_LOCK_ON_BACKGROUND = booleanPreferencesKey("private_lock_on_background")
@@ -202,6 +203,7 @@ class SettingsRepository(private val context: Context) {
             trackerProtectionEnabled = prefs[Keys.TRACKER_PROTECTION] ?: true,
             httpsOnlyWarning = prefs[Keys.HTTPS_ONLY_WARNING] ?: true,
             blockThirdPartyCookies = prefs[Keys.BLOCK_THIRD_PARTY_COOKIES] ?: true,
+            antiFingerprintingEnabled = prefs[Keys.ANTI_FINGERPRINTING_ENABLED] ?: true,
             incognitoBlockScreenshots = prefs[Keys.INCOGNITO_BLOCK_SCREENSHOTS] ?: true,
             privateTabLockEnabled = prefs[Keys.PRIVATE_TAB_LOCK_ENABLED] ?: false,
             privateLockOnBackground = prefs[Keys.PRIVATE_LOCK_ON_BACKGROUND] ?: true,
@@ -428,6 +430,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateTrackerProtection(enabled: Boolean) = edit { it[Keys.TRACKER_PROTECTION] = enabled }
     suspend fun updateHttpsOnlyWarning(enabled: Boolean) = edit { it[Keys.HTTPS_ONLY_WARNING] = enabled }
     suspend fun updateBlockThirdPartyCookies(enabled: Boolean) = edit { it[Keys.BLOCK_THIRD_PARTY_COOKIES] = enabled }
+    suspend fun updateAntiFingerprinting(enabled: Boolean) = edit { it[Keys.ANTI_FINGERPRINTING_ENABLED] = enabled }
     suspend fun updateIncognitoBlockScreenshots(enabled: Boolean) = edit { it[Keys.INCOGNITO_BLOCK_SCREENSHOTS] = enabled }
     suspend fun updatePrivateTabLockEnabled(enabled: Boolean) = edit { it[Keys.PRIVATE_TAB_LOCK_ENABLED] = enabled }
     suspend fun updatePrivateLockOnBackground(enabled: Boolean) = edit { it[Keys.PRIVATE_LOCK_ON_BACKGROUND] = enabled }

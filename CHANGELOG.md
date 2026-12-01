@@ -2,6 +2,11 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v2.8.0 (Build 20) — Phase 3: Privacy & Security Enhancement
+- **Smart Cookie Management**: Added profile-aware `CookiePrivacyManager` and `WebViewPoolManager.resolveCookieStore` respecting Normal, custom browser profiles, and Private browsing isolation. Users can inspect non-HttpOnly cookie names for the active website, clear cookies for the selected website without wiping unrelated domains, or clear session-only / all cookies (with optional site storage cleanup) for the current profile while seeing clear disclosures of Android WebView `CookieManager` `HttpOnly`/path-scoped limitations.
+- **Anti-Fingerprinting Protection**: Added `AntiFingerprintingEngine` providing a conservative WebView-compatible layer that reduces User-Agent entropy (stripping device model, OS build ID, and `; wv` marker while preserving Chrome major version), disables form-data persistence in `WebSettings`, integrates with third-party cookie blocking and tracking parameter stripping, supports global toggle in Settings/Dashboard plus per-site compatibility exceptions (`NovaDatabase` v10), and avoids unsafe JS API spoofing.
+- **Security Dashboard & Settings Integration**: Extended the existing `SecurityDashboardScreen`, Site Security inspector dialog, Website Compatibility dialog, and `Privacy & Security` settings subpage with unified protection posture status, graceful TLS certificate fallbacks, dedicated Smart Cookie Management and Anti-Fingerprinting cards, and non-duplicated shield toggles.
+
 ## v2.7.1 (Build 19)
 - **Faster Preview Builds & Incremental Dexing**: Disabled R8 full-app shrinking on `debug` builds (`isMinifyEnabled = false` while preserving `proguard-rules.pro` for release shrinking) and commented out unused Retrofit/Moshi-converter/logging-interceptor dependencies to accelerate debug preview rebuilds.
 - **Non-Blocking Cold Launch**: Deferred optional `POST_NOTIFICATIONS` prompt and `FrameMetrics` thread startup until after the first frame renders in `MainActivity`, and moved previous-crash `SharedPreferences` inspection off the main thread in `NovaDiagnostics`.
