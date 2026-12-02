@@ -77,6 +77,7 @@ import com.example.ui.components.NovaSettingsSection
 import com.example.ui.components.NovaTextField
 import com.example.ui.components.NovaTopAppBar
 import com.example.ui.theme.NovaSpacing
+import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.novaOutlinedTextFieldColors
 
 @Composable
@@ -188,7 +189,7 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 700.dp)
+                    .widthIn(max = NovaContentMaxWidth)
                     .align(Alignment.TopCenter)
                     .verticalScroll(scrollState)
                     .padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.sm)

@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -437,13 +438,10 @@ fun TabOverviewScreen(
                     }
                 } else {
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val columns = when {
-                            maxWidth > 720.dp -> 4
-                            maxWidth > 500.dp -> 3
-                            else -> 2
-                        }
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(columns),
+                            columns = GridCells.Adaptive(
+                                minSize = if (LocalConfiguration.current.screenHeightDp < 520) 176.dp else 164.dp
+                            ),
                             contentPadding = PaddingValues(bottom = 96.dp),
                             horizontalArrangement = Arrangement.spacedBy(NovaSpacing.md),
                             verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)
@@ -785,6 +783,7 @@ private fun TabPreviewCard(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalNovaGlass.current
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 520
     val dismissThresholdPx = with(LocalDensity.current) { 92.dp.toPx() }
     val border = if (isActive) {
         BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
@@ -819,7 +818,7 @@ private fun TabPreviewCard(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(220.dp)
+                .height(if (compactHeight) 168.dp else 220.dp)
                 .clip(MaterialTheme.shapes.large)
                 .clickable(onClick = onSelect)
                 .testTag("tab_card_${tab.id}"),
@@ -976,6 +975,23 @@ private fun TabPreviewCard(
                         }
                     }
 
+                    if (tab.isIncognito) {
+                        Surface(
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                        ) {
+                            Text(
+                                text = "Private",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
                     if (tab.isRendererCrashed) {
                         Surface(
                             shape = MaterialTheme.shapes.small,
@@ -1003,21 +1019,6 @@ private fun TabPreviewCard(
                                 text = if (tab.isSuspended) "Sleeping" else "Inactive",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = glass.warningColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    } else if (tab.isIncognito && !tab.isHomePage) {
-                        Surface(
-                            shape = MaterialTheme.shapes.extraSmall,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(6.dp)
-                        ) {
-                            Text(
-                                text = "Private",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }

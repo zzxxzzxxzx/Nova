@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -108,6 +109,7 @@ import com.example.ui.components.NovaSegmentedControl
 import com.example.ui.components.NovaTextField
 import com.example.ui.components.NovaTonalIconButton
 import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.NovaElevation
 import com.example.ui.theme.NovaOrbLogo
 import com.example.ui.theme.NovaSpacing
@@ -206,6 +208,7 @@ fun HomeScreen(
     bookmarks: List<BookmarkEntity> = emptyList()
 ) {
     val glass = LocalNovaGlass.current
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 520
     var showMoreMenu by remember { mutableStateOf(false) }
     var showEngineMenu by remember { mutableStateOf(false) }
     var showAddFavoriteDialog by remember { mutableStateOf(false) }
@@ -336,7 +339,7 @@ fun HomeScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 620.dp)
+                        .widthIn(max = NovaContentMaxWidth)
                         .align(Alignment.TopCenter),
                     contentPadding = PaddingValues(
                         start = NovaSpacing.xl,
@@ -559,27 +562,53 @@ fun HomeScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Spacer(modifier = Modifier.height(if (glass.compactMode) 16.dp else 22.dp))
-                            NovaOrbLogo(size = if (glass.compactMode) 56.dp else 64.dp)
-                            Spacer(modifier = Modifier.height(NovaSpacing.md))
-                            Text(
-                                text = "NOVA",
-                                style = MaterialTheme.typography.displayMedium.copy(
-                                    letterSpacing = 5.sp,
-                                    shadow = wallpaperTextShadow
-                                ),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                textAlign = TextAlign.Center
-                            )
-
-                            if (settings.showGreeting) {
-                                Spacer(modifier = Modifier.height(NovaSpacing.xs))
+                            Spacer(modifier = Modifier.height(if (compactHeight) NovaSpacing.sm else if (glass.compactMode) 16.dp else 22.dp))
+                            if (compactHeight) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    NovaOrbLogo(size = 40.dp)
+                                    Column {
+                                        Text(
+                                            text = "NOVA",
+                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                letterSpacing = 3.sp,
+                                                shadow = wallpaperTextShadow
+                                            ),
+                                            color = MaterialTheme.colorScheme.onBackground
+                                        )
+                                        if (settings.showGreeting) {
+                                            Text(
+                                                text = greeting,
+                                                style = MaterialTheme.typography.labelMedium.copy(shadow = wallpaperTextShadow),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                NovaOrbLogo(size = if (glass.compactMode) 56.dp else 64.dp)
+                                Spacer(modifier = Modifier.height(NovaSpacing.md))
                                 Text(
-                                    text = greeting,
-                                    style = MaterialTheme.typography.titleLarge.copy(shadow = wallpaperTextShadow),
+                                    text = "NOVA",
+                                    style = MaterialTheme.typography.displayMedium.copy(
+                                        letterSpacing = 5.sp,
+                                        shadow = wallpaperTextShadow
+                                    ),
                                     color = MaterialTheme.colorScheme.onBackground,
                                     textAlign = TextAlign.Center
                                 )
+
+                                if (settings.showGreeting) {
+                                    Spacer(modifier = Modifier.height(NovaSpacing.xs))
+                                    Text(
+                                        text = greeting,
+                                        style = MaterialTheme.typography.titleLarge.copy(shadow = wallpaperTextShadow),
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
                             }
 
                             if (settings.showDateAndProtection) {
@@ -597,7 +626,7 @@ fun HomeScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(NovaSpacing.xl))
+                            Spacer(modifier = Modifier.height(if (compactHeight) NovaSpacing.md else NovaSpacing.xl))
                         }
                     }
 
@@ -606,7 +635,10 @@ fun HomeScreen(
                         NovaSearchBarPill(
                             placeholder = if (isIncognito) "Search privately or type URL" else "Search or type URL",
                             onClick = onOpenSearchFocus,
-                            modifier = Modifier.testTag("home_search_bar"),
+                            modifier = Modifier
+                                .widthIn(max = 720.dp)
+                                .fillMaxWidth()
+                                .testTag("home_search_bar"),
                             leadingContent = {
                                 Box {
                                     Surface(
@@ -813,11 +845,13 @@ fun HomeScreen(
                                                 Text("Hide")
                                             }
                                         }
-                                        Text(
-                                            text = "Keep spaces separate with profiles, review built-in protections, or browse privately.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        if (!compactHeight) {
+                                            Text(
+                                                text = "Keep spaces separate with profiles, review built-in protections, or browse privately.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
@@ -882,11 +916,17 @@ fun HomeScreen(
 
                                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                                     val columns = when {
+                                        maxWidth >= 760.dp -> 6
                                         maxWidth >= 560.dp -> 5
                                         maxWidth >= 300.dp -> 4
                                         else -> 3
                                     }
-                                    val tileHeight = if (isEditingFavorites) 108.dp else 94.dp
+                                    val tileHeight = when {
+                                        compactHeight && isEditingFavorites -> 96.dp
+                                        compactHeight -> 82.dp
+                                        isEditingFavorites -> 108.dp
+                                        else -> 94.dp
+                                    }
                                     val rows = remember(favorites, columns) {
                                         val slots = buildList {
                                             favorites.forEachIndexed { idx, fav -> add(FavoriteGridSlot.Site(idx, fav)) }
@@ -1275,6 +1315,7 @@ private fun PrimaryHomeActionPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 520
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = if (selected) {
@@ -1297,7 +1338,7 @@ private fun PrimaryHomeActionPill(
         ),
         tonalElevation = if (selected) NovaElevation.level2 else NovaElevation.level1,
         onClick = onClick,
-        modifier = modifier.height(ACTION_PILL_HEIGHT)
+        modifier = modifier.height(if (compactHeight) 44.dp else ACTION_PILL_HEIGHT)
     ) {
         Row(
             modifier = Modifier
@@ -1330,6 +1371,7 @@ private fun QuickLinkTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 520
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1337,7 +1379,7 @@ private fun QuickLinkTile(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         tonalElevation = NovaElevation.level1,
         onClick = onClick,
-        modifier = modifier.height(QUICK_TILE_HEIGHT)
+        modifier = modifier.height(if (compactHeight) 64.dp else QUICK_TILE_HEIGHT)
     ) {
         Column(
             modifier = Modifier

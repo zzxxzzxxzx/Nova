@@ -103,6 +103,7 @@ import com.example.data.db.WebNoteEntity
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassIconButton
 import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.contrastOn
 import com.example.ui.theme.novaOutlinedTextFieldColors
 
@@ -148,7 +149,7 @@ fun ReadingListScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 720.dp)
+                    .widthIn(max = NovaContentMaxWidth)
                     .padding(horizontal = com.example.ui.theme.NovaSpacing.lg)
             ) {
                 if (filtered.isEmpty()) {
@@ -309,7 +310,7 @@ fun WebNotesScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 720.dp)
+                    .widthIn(max = NovaContentMaxWidth)
                     .padding(horizontal = com.example.ui.theme.NovaSpacing.lg)
             ) {
                 if (notes.isNotEmpty()) {

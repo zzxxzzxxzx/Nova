@@ -41,6 +41,8 @@ object NovaSpacing {
     val xxxl = 32.dp
 }
 
+val NovaContentMaxWidth = 840.dp
+
 object NovaElevation {
     val level0 = 0.dp
     val level1 = 1.dp

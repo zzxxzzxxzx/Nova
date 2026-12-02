@@ -121,6 +121,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -254,6 +255,7 @@ fun BrowserWebViewScreen(
     val context = LocalContext.current
     val glass = LocalNovaGlass.current
     val density = LocalDensity.current
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 480
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showSecurityInfoDialog by remember { mutableStateOf(false) }
     var longPressedImageUrl by remember { mutableStateOf<String?>(null) }
@@ -450,7 +452,7 @@ fun BrowserWebViewScreen(
             val orderedEnabledActions = remember(settings.toolbarActionOrder, settings.toolbarActions) {
                 settings.toolbarActionOrder.filter { it in settings.toolbarActions }
             }
-            val isSplitBar = settings.toolbarLayoutStyle == ToolbarLayoutStyle.SPLIT_BAR
+            val isSplitBar = settings.toolbarLayoutStyle == ToolbarLayoutStyle.SPLIT_BAR && !compactHeight
             val splitBarActions = remember(orderedEnabledActions, isSplitBar) {
                 if (isSplitBar) orderedEnabledActions.take(settings.toolbarLayoutStyle.maxQuickActions) else emptyList()
             }
@@ -470,7 +472,7 @@ fun BrowserWebViewScreen(
                         val showInlineBack = !isSplitBar && maxWidth >= 340.dp
                         val maxQuickActions = when {
                             isSplitBar -> 0
-                            maxWidth < 360.dp -> minOf(1, settings.toolbarLayoutStyle.maxQuickActions)
+                            compactHeight || maxWidth < 360.dp -> minOf(1, settings.toolbarLayoutStyle.maxQuickActions)
                             else -> settings.toolbarLayoutStyle.maxQuickActions
                         }
                         val inlineActions = orderedEnabledActions.take(maxQuickActions)

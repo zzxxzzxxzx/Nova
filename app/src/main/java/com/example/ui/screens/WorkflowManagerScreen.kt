@@ -92,6 +92,7 @@ import com.example.automation.AutomationStep
 import com.example.automation.AutomationStepCodec
 import com.example.data.db.AutomationWorkflowEntity
 import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.novaOutlinedTextFieldColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -184,7 +185,7 @@ fun WorkflowManagerScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 720.dp),
+                    .widthIn(max = NovaContentMaxWidth),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {

@@ -1,6 +1,6 @@
 {
   "name": "NOVA Browser",
-  "description": "Premium glassmorphic native Android web browser with isolated WebView tabs, ad & tracker blocking, biometric private tab lock, wallpaper studio, display refresh control, and 7-domain diagnostics.",
+  "description": "Minimal Material 3 Android browser with responsive layouts, isolated WebView tabs, private browsing, ad and tracker protection, and customizable Oceanic Blue styling.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

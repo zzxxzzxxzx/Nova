@@ -2,6 +2,13 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v2.14.0 (Build 27) — Responsive UI Refinement
+- **Landscape Home Layout**: Reflowed the NOVA identity into a compact horizontal header, tightened quick actions and Favorites in short windows, prioritized the search field, and adapted the favorite grid for wider screens.
+- **Browser Chrome**: Compact-height windows use a single toolbar row with a focused quick action; other actions remain accessible through the organized menu, while taller windows retain the selected split-bar layout.
+- **Adaptive Tab Overview**: Tab cards use adaptive columns and shorter landscape previews; Private tabs are labeled consistently, including sleeping tabs and the private home page.
+- **Consistent Secondary Screens**: Standardized the centered content width across bookmarks, history, downloads, reading list, notes, security, diagnostics, workflows, wallpaper studio, and settings for phones, landscape, and tablets.
+- **Rotation and Release Metadata**: Kept the existing no-recreation orientation handling so WebView sessions and scroll state survive rotation; updated app metadata and version to 2.14.0 (Build 27).
+
 ## v2.13.1 (Build 26) — Navigation & Menu Cleanup
 - **Clearer Homepage Actions**: Grouped the Home overflow menu into Library, Page tools, and Support sections, and removed its duplicate Bookmarks shortcut because Bookmarks already has a dedicated bottom-navigation destination.
 - **Organized Browser Menu**: Added clear Page tools, Share & copy, Tabs & library, and Security & settings groups while preserving all browser actions and destinations.
