@@ -739,38 +739,31 @@ abstract class NovaDatabase : RoomDatabase() {
                 dao.insertAll(
                     listOf(
                         FavoriteEntity(
-                            title = "Wikipedia",
-                            url = "https://en.m.wikipedia.org",
-                            colorHex = 0xFF0284C7,
+                            title = "Google",
+                            url = "https://www.google.com",
+                            colorHex = 0xFF4285F4,
                             sortOrder = 0,
                             profileId = profileId
                         ),
                         FavoriteEntity(
-                            title = "GitHub",
-                            url = "https://github.com",
-                            colorHex = 0xFF1E293B,
+                            title = "YouTube",
+                            url = "https://www.youtube.com",
+                            colorHex = 0xFFFF0033,
                             sortOrder = 1,
                             profileId = profileId
                         ),
                         FavoriteEntity(
-                            title = "Hacker News",
-                            url = "https://news.ycombinator.com",
-                            colorHex = 0xFFEA580C,
+                            title = "Facebook",
+                            url = "https://www.facebook.com",
+                            colorHex = 0xFF1877F2,
                             sortOrder = 2,
                             profileId = profileId
                         ),
                         FavoriteEntity(
-                            title = "MDN Docs",
-                            url = "https://developer.mozilla.org",
-                            colorHex = 0xFF4F46E5,
+                            title = "X",
+                            url = "https://x.com",
+                            colorHex = 0xFFF1F5F9,
                             sortOrder = 3,
-                            profileId = profileId
-                        ),
-                        FavoriteEntity(
-                            title = "DuckDuckGo",
-                            url = "https://duckduckgo.com",
-                            colorHex = 0xFF0D9488,
-                            sortOrder = 4,
                             profileId = profileId
                         )
                     )

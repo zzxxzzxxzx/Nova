@@ -2,6 +2,11 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v2.15.2 (Build 31) — NOVA Homepage Redesign
+- **Focused Homepage**: Rebuilt the home surface around the centered NOVA identity, a compact profile switcher, search with voice and QR actions, AI Mode, Incognito, and a customizable Quick Access grid for Google, YouTube, Facebook, and X.
+- **Navigation and Content**: Replaced the home bottom navigation with Home, dynamic Tabs, Downloads, and Menu while keeping bookmarks, history, reading list, profiles, settings, and other destinations available. Removed only Continue Browsing and Reading List homepage previews.
+- **Visual Refresh**: Applied a deep navy backdrop with subtle flowing blue gradients and a responsive, uncluttered layout; preserved wallpaper customization, profile data, and existing favorite management.
+
 ## v2.15.1 (Build 30) — Homepage Design Foundation
 - **Premium Homepage Refresh**: Replaced the oversized centered identity and crowded utility row with compact NOVA branding, profile and protection entry points, and a prominent reusable search/address field while retaining search engine selection, voice input, QR scanning, and suggestions.
 - **Personalized Shortcuts**: Refined the responsive favorites grid and customization entry point, with clearer empty-state guidance and preserved reorder, edit, color, and remove actions.
