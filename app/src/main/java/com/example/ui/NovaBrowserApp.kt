@@ -402,6 +402,14 @@ fun NovaBrowserApp(
                                         onOpenDiagnostics = { viewModel.navigateToScreen(NovaScreen.DIAGNOSTICS) },
                                         activeProfile = activeProfile,
                                         onOpenProfiles = viewModel::openProfilesDialog,
+                                        onOpenPrivacySettings = {
+                                            viewModel.selectSettingsCategory(
+                                                com.example.ui.SettingsCategory.PRIVACY_SECURITY
+                                            )
+                                        },
+                                        onDismissFeatureDiscovery = {
+                                            viewModel.updateShowFeatureDiscovery(false)
+                                        },
                                         onOpenClipboardManager = viewModel::openClipboardSheet,
                                         onOpenPageComparison = { viewModel.openPageComparison() },
                                         onOpenImageSearch = { viewModel.openImageSearchDialog(null) },

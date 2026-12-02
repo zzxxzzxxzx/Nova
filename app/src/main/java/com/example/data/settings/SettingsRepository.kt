@@ -64,6 +64,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_DATE_PROTECTION = booleanPreferencesKey("show_date_protection")
         val SHOW_QUICK_LINKS = booleanPreferencesKey("show_quick_links")
         val SHOW_FAVORITES = booleanPreferencesKey("show_favorites")
+        val SHOW_FEATURE_DISCOVERY = booleanPreferencesKey("show_feature_discovery")
         val ENABLED_QUICK_LINKS = stringSetPreferencesKey("enabled_quick_links")
 
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
@@ -184,6 +185,7 @@ class SettingsRepository(private val context: Context) {
             showDateAndProtection = prefs[Keys.SHOW_DATE_PROTECTION] ?: true,
             showQuickLinks = prefs[Keys.SHOW_QUICK_LINKS] ?: true,
             showFavorites = prefs[Keys.SHOW_FAVORITES] ?: true,
+            showFeatureDiscovery = prefs[Keys.SHOW_FEATURE_DISCOVERY] ?: true,
             enabledQuickLinks = prefs[Keys.ENABLED_QUICK_LINKS]?.mapNotNull {
                 runCatching { QuickLinkItem.valueOf(it) }.getOrNull()
             }?.toSet() ?: QuickLinkItem.entries.toSet(),
@@ -397,6 +399,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateShowDateProtection(show: Boolean) = edit { it[Keys.SHOW_DATE_PROTECTION] = show }
     suspend fun updateShowQuickLinks(show: Boolean) = edit { it[Keys.SHOW_QUICK_LINKS] = show }
     suspend fun updateShowFavorites(show: Boolean) = edit { it[Keys.SHOW_FAVORITES] = show }
+    suspend fun updateShowFeatureDiscovery(show: Boolean) = edit { it[Keys.SHOW_FEATURE_DISCOVERY] = show }
     suspend fun toggleQuickLink(item: QuickLinkItem) {
         edit { prefs ->
             val current = prefs[Keys.ENABLED_QUICK_LINKS]?.toMutableSet()

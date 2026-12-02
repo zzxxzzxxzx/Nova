@@ -334,6 +334,7 @@ data class BrowserSettings(
     val showDateAndProtection: Boolean = true,
     val showQuickLinks: Boolean = true,
     val showFavorites: Boolean = true,
+    val showFeatureDiscovery: Boolean = true,
     val enabledQuickLinks: Set<QuickLinkItem> = QuickLinkItem.entries.toSet(),
     // Browser & Performance
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,

@@ -2,6 +2,10 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v2.13.1 (Build 26) — Navigation & Menu Cleanup
+- **Clearer Homepage Actions**: Grouped the Home overflow menu into Library, Page tools, and Support sections, and removed its duplicate Bookmarks shortcut because Bookmarks already has a dedicated bottom-navigation destination.
+- **Organized Browser Menu**: Added clear Page tools, Share & copy, Tabs & library, and Security & settings groups while preserving all browser actions and destinations.
+
 ## v2.13.0 (Build 25) — Material 3 UI Transformation (Stage 4)
 - **Global UI Consistency & Material 3 Standardization**: Rebuilt and unified all remaining application screens (`BookmarksScreen`, `HistoryScreen`, `ReadingListScreen`, `WebNotesScreen`, `DiagnosticsScreen`, `QrScannerScreen`, `AppLockScreen`, `WallpaperStudioScreen`, `WorkflowManagerScreen`, and `PageComparisonOverlay`) using Material 3 `Scaffold(contentWindowInsets = WindowInsets.safeDrawing)`, `NovaTopAppBar`, `NovaCard`, semantic surface containers, and standard typography while preserving all feature capabilities and test tags.
 - **Dialogs & Bottom Sheets Modernization**: Standardized all modal dialogs (`NovaAlertDialog`, `NoteEditorDialog`, `WorkflowEditorDialog`, `AutomationStepEditorDialog`, `pendingDeleteWorkflow`, `showSecurityInfoDialog`, `ImageSearchDialog`, `TranslateDialog`, `SmartLinkPreviewDialog`, `QrShareDialog`, Phase 1/2 tools sheets) to `surfaceContainerHigh` and bottom sheets (`PageIntelligenceSheet`, `ClipboardManagerSheet`) to `surfaceContainerLow` with explicit `BottomSheetDefaults.DragHandle()`.

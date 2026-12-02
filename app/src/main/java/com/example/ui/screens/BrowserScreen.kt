@@ -720,6 +720,13 @@ fun BrowserWebViewScreen(
                                             onClick = { showOverflowMenu = false; onToggleReaderMode() }
                                         )
                                     }
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                    Text(
+                                        text = "Page tools",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Page Tools (Outline & Tables)") },
                                         leadingIcon = { Icon(Icons.Outlined.Insights, null) },
@@ -812,6 +819,13 @@ fun BrowserWebViewScreen(
                                             onClick = { showOverflowMenu = false; onOpenTranslate() }
                                         )
                                     }
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                    Text(
+                                        text = "Share & copy",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Copy URL") },
                                         leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
@@ -836,7 +850,13 @@ fun BrowserWebViewScreen(
                                         onClick = { showOverflowMenu = false; onOpenQrShare() },
                                         modifier = Modifier.testTag("menu_share_qr_code")
                                     )
-                                    HorizontalDivider()
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                    Text(
+                                        text = "Tabs & library",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                    )
                                     if (ToolbarAction.NEW_TAB !in visibleActions || tab.isIncognito) {
                                         DropdownMenuItem(
                                             text = { Text("New Tab") },
@@ -876,6 +896,13 @@ fun BrowserWebViewScreen(
                                             onClick = { showOverflowMenu = false; onOpenDownloads() }
                                         )
                                     }
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                    Text(
+                                        text = "Security & settings",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Security Dashboard") },
                                         leadingIcon = { Icon(Icons.Outlined.Shield, null) },

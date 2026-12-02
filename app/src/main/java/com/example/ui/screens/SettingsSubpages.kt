@@ -144,6 +144,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("home_date", "Date & Protection Status", "Show date and active shield summary on homepage", "homepage date shield status", SettingsCategory.HOMEPAGE_SEARCH),
     SettingsSearchEntry("home_quick_links", "Homepage Quick Links", "Toggle and pick quick tiles on homepage", "bookmarks history adblock settings shortcuts", SettingsCategory.HOMEPAGE_SEARCH),
     SettingsSearchEntry("home_favorites", "Favorites Grid & Customize", "Show or edit homepage speed-dial shortcuts", "favorites customize shortcuts", SettingsCategory.HOMEPAGE_SEARCH),
+    SettingsSearchEntry("home_feature_discovery", "Feature Discovery", "Show the homepage guide to profiles, privacy controls, and private browsing", "onboarding discover privacy incognito", SettingsCategory.HOMEPAGE_SEARCH),
     // Privacy & Security
     SettingsSearchEntry("safe_browsing", "Safe Browsing", "Check URLs for phishing and malware threats", "phishing malware security", SettingsCategory.PRIVACY_SECURITY),
     SettingsSearchEntry("https_warning", "HTTPS Protection Warning", "Warn before visiting unencrypted HTTP sites", "ssl tls https http", SettingsCategory.PRIVACY_SECURITY),
@@ -734,6 +735,15 @@ fun SettingsCategorySubpage(
                         SettingsRowDivider()
                         SettingsNavRow("Customize Favorites", "Edit names, reorder, or add speed-dial sites", onClick = onCustomizeFavorites)
                     }
+                }
+                SettingsRowDivider()
+                HighlightableSettingItem(highlightedSettingKey == "home_feature_discovery") {
+                    SettingsSwitchRow(
+                        "Feature Discovery",
+                        "Show the homepage guide to profiles, privacy controls, and private browsing",
+                        settings.showFeatureDiscovery,
+                        viewModel::updateShowFeatureDiscovery
+                    )
                 }
             }
         }

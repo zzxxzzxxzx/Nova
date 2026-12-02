@@ -132,6 +132,40 @@ private enum class HomeRecentsTab(val label: String) {
 }
 
 @Composable
+private fun FeatureDiscoveryAction(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = NovaSpacing.sm, horizontal = NovaSpacing.xs),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 fun HomeScreen(
     settings: BrowserSettings,
     favorites: List<FavoriteEntity>,
@@ -162,6 +196,8 @@ fun HomeScreen(
     onOpenDiagnostics: () -> Unit = {},
     activeProfile: BrowserProfileEntity? = null,
     onOpenProfiles: () -> Unit = {},
+    onOpenPrivacySettings: () -> Unit = {},
+    onDismissFeatureDiscovery: () -> Unit = {},
     onOpenClipboardManager: () -> Unit = {},
     onOpenPageComparison: () -> Unit = {},
     onOpenImageSearch: () -> Unit = {},
@@ -349,20 +385,18 @@ fun HomeScreen(
                                         onDismissRequest = { showMoreMenu = false },
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                     ) {
+                                        Text(
+                                            text = "Library",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                        )
                                         DropdownMenuItem(
                                             text = { Text("Downloads") },
                                             leadingIcon = { Icon(Icons.Outlined.Download, null) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 onOpenDownloads()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Bookmarks") },
-                                            leadingIcon = { Icon(Icons.Outlined.Bookmarks, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onOpenBookmarks()
                                             }
                                         )
                                         DropdownMenuItem(
@@ -380,6 +414,13 @@ fun HomeScreen(
                                                 showMoreMenu = false
                                                 onOpenNotes()
                                             }
+                                        )
+                                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                        Text(
+                                            text = "Page tools",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                         )
                                         DropdownMenuItem(
                                             text = { Text("Compare Pages") },
@@ -413,6 +454,13 @@ fun HomeScreen(
                                                 onOpenAutomation()
                                             },
                                             modifier = Modifier.testTag("home_menu_web_automation")
+                                        )
+                                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                        Text(
+                                            text = "Support",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                         )
                                         DropdownMenuItem(
                                             text = { Text("NOVA Diagnostics") },
@@ -721,6 +769,84 @@ fun HomeScreen(
                                                 .weight(1f)
                                                 .testTag("quick_link_${item.name.lowercase()}")
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isIncognito && settings.showFeatureDiscovery) {
+                        item(key = "home_feature_discovery") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Spacer(modifier = Modifier.height(NovaSpacing.md))
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                    ),
+                                    tonalElevation = 2.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("home_feature_discovery_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(NovaSpacing.md),
+                                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Explore your privacy tools",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            TextButton(
+                                                onClick = onDismissFeatureDiscovery,
+                                                modifier = Modifier.testTag("home_feature_discovery_dismiss")
+                                            ) {
+                                                Text("Hide")
+                                            }
+                                        }
+                                        Text(
+                                            text = "Keep spaces separate with profiles, review built-in protections, or browse privately.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
+                                        ) {
+                                            FeatureDiscoveryAction(
+                                                label = "Profiles",
+                                                icon = Icons.Filled.Layers,
+                                                onClick = onOpenProfiles,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("home_discover_profiles")
+                                            )
+                                            FeatureDiscoveryAction(
+                                                label = "Protection",
+                                                icon = Icons.Outlined.Shield,
+                                                onClick = onOpenPrivacySettings,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("home_discover_privacy")
+                                            )
+                                            FeatureDiscoveryAction(
+                                                label = "Private",
+                                                icon = Icons.Outlined.VisibilityOff,
+                                                onClick = onOpenIncognitoTab,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("home_discover_private")
+                                            )
+                                        }
                                     }
                                 }
                             }

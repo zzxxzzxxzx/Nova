@@ -4584,6 +4584,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun updateShowDateProtection(v: Boolean) = viewModelScope.launch { settingsRepository.updateShowDateProtection(v) }
     fun updateShowQuickLinks(v: Boolean) = viewModelScope.launch { settingsRepository.updateShowQuickLinks(v) }
     fun updateShowFavorites(v: Boolean) = viewModelScope.launch { settingsRepository.updateShowFavorites(v) }
+    fun updateShowFeatureDiscovery(v: Boolean) = viewModelScope.launch { settingsRepository.updateShowFeatureDiscovery(v) }
     fun toggleQuickLink(q: QuickLinkItem) = viewModelScope.launch { settingsRepository.toggleQuickLink(q) }
     fun updateSearchEngine(e: SearchEngine) = viewModelScope.launch { settingsRepository.updateSearchEngine(e) }
     fun updateSearchSuggestions(v: Boolean) = viewModelScope.launch { settingsRepository.updateSearchSuggestions(v) }
