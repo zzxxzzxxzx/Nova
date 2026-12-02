@@ -2,6 +2,12 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v2.15.1 (Build 30) — Homepage Design Foundation
+- **Premium Homepage Refresh**: Replaced the oversized centered identity and crowded utility row with compact NOVA branding, profile and protection entry points, and a prominent reusable search/address field while retaining search engine selection, voice input, QR scanning, and suggestions.
+- **Personalized Shortcuts**: Refined the responsive favorites grid and customization entry point, with clearer empty-state guidance and preserved reorder, edit, color, and remove actions.
+- **Continue Browsing & Saved Content**: Separated recent visits from bookmarks, grouped bookmark previews by folder, and added a profile-aware Reading List preview with clear empty states and direct navigation.
+- **Material 3 Foundation**: Tightened shared shape and elevation tokens, refined search, card, menu, dialog, and bottom-navigation surfaces, and retained system light/dark, custom accent, density, wallpaper, accessibility, and reduced-motion behavior.
+
 ## v2.14.1 (Build 28) — APK Compatibility Fix
 - **32-bit ARM Device Support**: Included the `armeabi-v7a` ABI in APK builds, alongside `arm64-v8a` and `x86_64`, so supported 32-bit ARM devices can install the app.
 

@@ -366,6 +366,7 @@ fun NovaBrowserApp(
                                     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
                                     val recentHistory by viewModel.history.collectAsStateWithLifecycle()
                                     val homeBookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+                                    val homeReadingList by viewModel.readingList.collectAsStateWithLifecycle()
                                     HomeScreen(
                                         settings = settings,
                                         favorites = favorites,
@@ -415,7 +416,8 @@ fun NovaBrowserApp(
                                         onOpenImageSearch = { viewModel.openImageSearchDialog(null) },
                                         onOpenAutomation = { viewModel.navigateToScreen(NovaScreen.AUTOMATION) },
                                         recentHistory = if (activeTab.isIncognito) emptyList() else recentHistory,
-                                        bookmarks = if (activeTab.isIncognito) emptyList() else homeBookmarks
+                                        bookmarks = if (activeTab.isIncognito) emptyList() else homeBookmarks,
+                                        readingItems = if (activeTab.isIncognito) emptyList() else homeReadingList
                                     )
                                 } else {
                                     val isCurrentBookmarked by remember(activeTab.url) {

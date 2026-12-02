@@ -185,7 +185,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("reading_list", "Reading List", "View saved offline articles", "articles reading list", SettingsCategory.ADVANCED),
     SettingsSearchEntry("notes_clips", "Notes & Web Clips", "View integrated webpage notes and excerpts", "notes web clipper", SettingsCategory.ADVANCED),
     // About NOVA
-    SettingsSearchEntry("version", "NOVA Browser Version", "Version ${BuildConfig.VERSION_NAME} release details", "about version", SettingsCategory.ABOUT),
+    SettingsSearchEntry("version", "NOVA Browser Version", "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) release details", "about version", SettingsCategory.ABOUT),
     SettingsSearchEntry("diagnostics", "NOVA Diagnostics", "7-domain system health, memory, GPU, network & privacy audit", "diagnostics logs crash gpu webview health export", SettingsCategory.ABOUT),
     SettingsSearchEntry("privacy_policy", "Privacy Policy", "How NOVA handles local storage, zero-telemetry, and private tabs", "privacy policy terms privacy", SettingsCategory.ABOUT),
     SettingsSearchEntry("licenses", "Open-Source Licenses", "Jetpack Compose, AndroidX WebKit, Room, Material 3", "open source notices licenses", SettingsCategory.ABOUT)
@@ -1326,7 +1326,7 @@ fun SettingsCategorySubpage(
         SettingsCategory.ABOUT -> {
             SettingsGroupSurface("Application") {
                 HighlightableSettingItem(highlightedSettingKey == "version") {
-                    SettingsNavRow("NOVA Browser", "Version ${BuildConfig.VERSION_NAME} • Performance, Privacy & Diagnostics", showChevron = false) {}
+                    SettingsNavRow("NOVA Browser", "Version ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE} · Performance, Privacy & Diagnostics", showChevron = false) {}
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "diagnostics") {

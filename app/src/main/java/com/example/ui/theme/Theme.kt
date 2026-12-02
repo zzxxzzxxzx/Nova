@@ -46,8 +46,8 @@ val NovaContentMaxWidth = 840.dp
 object NovaElevation {
     val level0 = 0.dp
     val level1 = 1.dp
-    val level2 = 3.dp
-    val level3 = 6.dp
+    val level2 = 2.dp
+    val level3 = 4.dp
 }
 
 data class NovaGlassTokens(
@@ -111,11 +111,11 @@ val LocalNovaGlass = staticCompositionLocalOf {
 }
 
 val NovaShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp)
 )
 
 @Composable

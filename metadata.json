@@ -1,6 +1,6 @@
 {
   "name": "NOVA Browser",
-  "description": "Minimal Material 3 Android browser with responsive layouts, isolated WebView tabs, private browsing, ad and tracker protection, and customizable Oceanic Blue styling.",
+  "description": "Premium minimal Material 3 Android browser with a focused homepage, customizable shortcuts, isolated WebView tabs, private browsing, ad and tracker protection, and Oceanic Blue styling.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
