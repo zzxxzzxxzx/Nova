@@ -369,31 +369,31 @@ fun BrowserWebViewScreen(
                             if (automationExecutionState.status == AutomationRunStatus.RUNNING) {
                                 IconButton(
                                     onClick = onPauseAutomation,
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Icon(Icons.Outlined.Pause, contentDescription = "Pause workflow", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.Pause, contentDescription = "Pause workflow", modifier = Modifier.size(20.dp))
                                 }
                             } else if (automationExecutionState.status == AutomationRunStatus.PAUSED) {
                                 IconButton(
                                     onClick = onResumeAutomation,
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Icon(Icons.Outlined.PlayArrow, contentDescription = "Resume workflow", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.PlayArrow, contentDescription = "Resume workflow", modifier = Modifier.size(20.dp))
                                 }
                             }
                             if (automationExecutionState.isActive) {
                                 IconButton(
                                     onClick = onCancelAutomation,
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Icon(Icons.Outlined.Stop, contentDescription = "Stop workflow", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.Stop, contentDescription = "Stop workflow", modifier = Modifier.size(20.dp))
                                 }
                             } else {
                                 IconButton(
                                     onClick = onDismissAutomationStatus,
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Dismiss workflow status", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.Close, contentDescription = "Dismiss workflow status", modifier = Modifier.size(20.dp))
                                 }
                             }
                         }
@@ -661,21 +661,21 @@ fun BrowserWebViewScreen(
                                             IconButton(
                                                 onClick = { showOverflowMenu = false; onGoBack() },
                                                 enabled = tab.canGoBack,
-                                                modifier = Modifier.size(44.dp)
+                                                modifier = Modifier.minimumInteractiveComponentSize()
                                             ) {
                                                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
                                             }
                                             IconButton(
                                                 onClick = { showOverflowMenu = false; onGoForward() },
                                                 enabled = tab.canGoForward,
-                                                modifier = Modifier.size(44.dp)
+                                                modifier = Modifier.minimumInteractiveComponentSize()
                                             ) {
                                                 Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(20.dp))
                                             }
                                             if (ToolbarAction.RELOAD !in visibleActions) {
                                                 IconButton(
                                                     onClick = { showOverflowMenu = false; onReloadOrStop() },
-                                                    modifier = Modifier.size(44.dp)
+                                                    modifier = Modifier.minimumInteractiveComponentSize()
                                                 ) {
                                                     Icon(
                                                         imageVector = if (tab.isLoading) Icons.Outlined.Close else Icons.Outlined.Refresh,
@@ -686,7 +686,7 @@ fun BrowserWebViewScreen(
                                             }
                                             IconButton(
                                                 onClick = { showOverflowMenu = false; onGoHome() },
-                                                modifier = Modifier.size(44.dp)
+                                                modifier = Modifier.minimumInteractiveComponentSize()
                                             ) {
                                                 Icon(Icons.Outlined.Home, contentDescription = "Home", modifier = Modifier.size(20.dp))
                                             }
@@ -1285,7 +1285,17 @@ fun BrowserWebViewScreen(
         val host = BrowserUrlUtils.extractDisplayHost(tab.url)
         AlertDialog(
             onDismissRequest = { showSecurityInfoDialog = false },
-            title = { Text(host.ifBlank { "Site Security" }) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            icon = {
+                Icon(
+                    imageVector = if (tab.isSecureHttps && tab.sslErrorMessage == null) Icons.Outlined.Lock else Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    tint = if (tab.isSecureHttps) MaterialTheme.colorScheme.primary else glass.warningColor
+                )
+            },
+            title = { Text(host.ifBlank { "Site Security" }, style = MaterialTheme.typography.headlineSmall) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1296,20 +1306,20 @@ fun BrowserWebViewScreen(
                         color = if (tab.isSecureHttps) glass.successColor else glass.warningColor,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Text("Safety Check: ${tab.securityCheckStatus.label}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Source: ${tab.detectionSource.label}", style = MaterialTheme.typography.bodySmall, color = glass.accent)
+                    Text("Safety Check: ${tab.securityCheckStatus.label}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Source: ${tab.detectionSource.label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     tab.securityReason?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (tab.isIdn && !tab.decodedUnicodeHost.isNullOrBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = glass.accentSoft,
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Internationalized Domain (IDN)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = glass.accent)
-                                Text("Decoded: ${tab.decodedUnicodeHost}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                Text("Internationalized Domain (IDN)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text("Decoded: ${tab.decodedUnicodeHost}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                                 Text("Punycode: $host", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -1423,7 +1433,7 @@ fun BrowserWebViewScreen(
                             text = "Website Compatibility: ${resolvedCompat.profile.label}" +
                                 if (resolvedCompat.isTabOverrideActive) " (Tab override)" else "",
                             style = MaterialTheme.typography.bodySmall,
-                            color = glass.accent,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                         @OptIn(ExperimentalLayoutApi::class)
@@ -1498,7 +1508,9 @@ fun BrowserWebViewScreen(
                             if (siteRule != null) {
                                 TextButton(
                                     onClick = { onResetSiteCompatibility(normalizedDomain) },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
                                 ) {
                                     Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -1510,7 +1522,9 @@ fun BrowserWebViewScreen(
                                     showSecurityInfoDialog = false
                                     onOpenSiteCompatibility()
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
                             ) {
                                 Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -1520,7 +1534,9 @@ fun BrowserWebViewScreen(
                         if (tab.desktopOverride != null) {
                             TextButton(
                                 onClick = onClearTabDesktopOverride,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
                             ) {
                                 Text("Reset Tab Override to Site/Profile Rule")
                             }
@@ -1538,7 +1554,9 @@ fun BrowserWebViewScreen(
                                     onRecordCopiedText(tab.url)
                                     onShowToast("URL copied")
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
                             ) { Text("Copy URL") }
                             TextButton(
                                 onClick = {
@@ -1549,7 +1567,9 @@ fun BrowserWebViewScreen(
                                     }
                                     context.startActivity(Intent.createChooser(send, "Share link"))
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
                             ) { Text("Share") }
                             if (BrowserUrlUtils.isAllowedWebUrl(tab.url)) {
                                 TextButton(
@@ -1557,7 +1577,9 @@ fun BrowserWebViewScreen(
                                         showSecurityInfoDialog = false
                                         onOpenQrShare()
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
                                 ) { Text("QR Code") }
                             }
                         }
@@ -1565,7 +1587,10 @@ fun BrowserWebViewScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSecurityInfoDialog = false }) { Text("Close") }
+                TextButton(
+                    onClick = { showSecurityInfoDialog = false },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) { Text("Close") }
             }
         )
     }
@@ -1573,22 +1598,43 @@ fun BrowserWebViewScreen(
     longPressedImageUrl?.let { imageUrl ->
         AlertDialog(
             onDismissRequest = { longPressedImageUrl = null },
-            title = { Text(BrowserUrlUtils.extractDisplayHost(imageUrl).ifBlank { "Image Options" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.Image,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = BrowserUrlUtils.extractDisplayHost(imageUrl).ifBlank { "Image Options" },
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     TextButton(
                         onClick = {
                             longPressedImageUrl = null
                             onOpenImageSearch(imageUrl)
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                     ) { Text("Reverse Image Search") }
                     TextButton(
                         onClick = {
                             longPressedImageUrl = null
                             onOpenLinkInNewTab(imageUrl, tab.isIncognito)
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                     ) { Text("Open image in new tab") }
                     TextButton(
                         onClick = {
@@ -1598,7 +1644,9 @@ fun BrowserWebViewScreen(
                             onRecordCopiedText(imageUrl)
                             onShowToast("Image URL copied")
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                     ) { Text("Copy image address") }
                     TextButton(
                         onClick = {
@@ -1609,12 +1657,17 @@ fun BrowserWebViewScreen(
                             }
                             context.startActivity(Intent.createChooser(send, "Share image link"))
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                     ) { Text("Share image link") }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { longPressedImageUrl = null }) { Text("Cancel") }
+                TextButton(
+                    onClick = { longPressedImageUrl = null },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) { Text("Cancel") }
             }
         )
     }

@@ -413,7 +413,8 @@ fun TabOverviewScreen(
                                     isActive = tab.id == sessionActiveTabId,
                                     nowMillis = nowMillis,
                                     onSelect = { onSelectTab(tab.id) },
-                                    onClose = { onCloseTab(tab.id) }
+                                    onClose = { onCloseTab(tab.id) },
+                                    modifier = Modifier.animateItem()
                                 )
                             }
                         }
@@ -429,7 +430,8 @@ fun TabOverviewScreen(
                                 isActive = tab.id == sessionActiveTabId,
                                 nowMillis = nowMillis,
                                 onSelect = { onSelectTab(tab.id) },
-                                onClose = { onCloseTab(tab.id) }
+                                onClose = { onCloseTab(tab.id) },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -452,7 +454,8 @@ fun TabOverviewScreen(
                                     isActive = tab.id == sessionActiveTabId,
                                     nowMillis = nowMillis,
                                     onSelect = { onSelectTab(tab.id) },
-                                    onClose = { onCloseTab(tab.id) }
+                                    onClose = { onCloseTab(tab.id) },
+                                    modifier = Modifier.animateItem()
                                 )
                             }
                         }
@@ -630,7 +633,8 @@ private fun CompactTabRow(
     isActive: Boolean,
     nowMillis: Long,
     onSelect: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val glass = LocalNovaGlass.current
     val dismissThresholdPx = with(LocalDensity.current) { 96.dp.toPx() }
@@ -639,7 +643,7 @@ private fun CompactTabRow(
     val swipeAlpha = (1f - (abs(swipeOffset) / (dismissThresholdPx * 2.4f))).coerceIn(0.25f, 1f)
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .offset { IntOffset(swipeOffset.roundToInt(), 0) }
             .alpha(swipeAlpha)
@@ -777,7 +781,8 @@ private fun TabPreviewCard(
     isActive: Boolean,
     nowMillis: Long,
     onSelect: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val glass = LocalNovaGlass.current
     val dismissThresholdPx = with(LocalDensity.current) { 92.dp.toPx() }
@@ -791,7 +796,7 @@ private fun TabPreviewCard(
     val swipeAlpha = (1f - (abs(swipeOffset) / (dismissThresholdPx * 2.4f))).coerceIn(0.25f, 1f)
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .offset { IntOffset(swipeOffset.roundToInt(), 0) }
             .alpha(swipeAlpha)
@@ -864,13 +869,13 @@ private fun TabPreviewCard(
                     IconButton(
                         onClick = onClose,
                         modifier = Modifier
-                            .size(34.dp)
+                            .minimumInteractiveComponentSize()
                             .testTag("close_tab_${tab.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
                             contentDescription = "Close tab",
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,7 +70,7 @@ import com.example.browser.WebViewPoolManager
 import com.example.data.db.BookmarkEntity
 import com.example.data.settings.SearchEngine
 import com.example.data.settings.SearchShortcut
-import com.example.ui.theme.GlassCard
+import com.example.ui.components.NovaCard
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.novaOutlinedTextFieldColors
 
@@ -104,7 +105,7 @@ fun PageComparisonOverlay(
                 .navigationBarsPadding()
         ) {
             Surface(
-                color = glass.glassSurfaceElevated,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -124,26 +125,30 @@ fun PageComparisonOverlay(
                         Text(
                             text = "Independent scrolling per pane",
                             style = MaterialTheme.typography.labelSmall,
-                            color = glass.accent
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = onSwapPanes,
-                            modifier = Modifier.testTag("comparison_swap_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("comparison_swap_button")
                         ) {
                             Icon(Icons.Outlined.SwapHoriz, contentDescription = "Swap panes")
                         }
                         IconButton(
                             onClick = onClose,
-                            modifier = Modifier.testTag("comparison_close_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("comparison_close_button")
                         ) {
                             Icon(Icons.Outlined.Close, contentDescription = "Close comparison")
                         }
                     }
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = glass.glassBorder)
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val sideBySide = maxWidth >= 600.dp
@@ -165,7 +170,7 @@ fun PageComparisonOverlay(
                                 .weight(1f)
                                 .fillMaxHeight()
                         )
-                        VerticalDivider(thickness = 1.dp, color = glass.glassBorder)
+                        VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                         ComparisonPane(
                             paneTag = "right",
                             targetUrl = rightUrl,
@@ -201,7 +206,7 @@ fun PageComparisonOverlay(
                                 .weight(1f)
                                 .fillMaxWidth()
                         )
-                        HorizontalDivider(thickness = 1.5.dp, color = glass.glassBorder)
+                        HorizontalDivider(thickness = 1.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                         ComparisonPane(
                             paneTag = "right",
                             targetUrl = rightUrl,
@@ -306,21 +311,21 @@ private fun ComparisonPane(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(glass.glassSurface)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
                 onClick = { paneWebView?.takeIf { it.canGoBack() }?.goBack() },
                 enabled = canGoBack,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(18.dp))
             }
             IconButton(
                 onClick = { paneWebView?.takeIf { it.canGoForward() }?.goForward() },
                 enabled = canGoForward,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(18.dp))
             }
@@ -330,7 +335,7 @@ private fun ComparisonPane(
                     paneWebView?.reload()
                 },
                 enabled = currentLoadedUrl.isNotBlank(),
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "Reload", modifier = Modifier.size(18.dp))
             }
@@ -352,19 +357,20 @@ private fun ComparisonPane(
                 IconButton(
                     onClick = { showSourcePicker = true },
                     modifier = Modifier
-                        .size(42.dp)
+                        .minimumInteractiveComponentSize()
                         .testTag("comparison_${paneTag}_picker_button")
                 ) {
                     Icon(Icons.Outlined.Tab, contentDescription = "Choose tab or bookmark", modifier = Modifier.size(18.dp))
                 }
                 DropdownMenu(
                     expanded = showSourcePicker,
-                    onDismissRequest = { showSourcePicker = false }
+                    onDismissRequest = { showSourcePicker = false },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     val webTabs = openTabs.filter { !it.isHomePage && BrowserUrlUtils.isAllowedWebUrl(it.url) }
                     if (webTabs.isNotEmpty()) {
                         DropdownMenuItem(
-                            text = { Text("Open Tabs", fontWeight = FontWeight.Bold, color = glass.accent) },
+                            text = { Text("Open Tabs", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
                             onClick = {},
                             enabled = false
                         )
@@ -385,7 +391,7 @@ private fun ComparisonPane(
                     if (webBookmarks.isNotEmpty()) {
                         if (webTabs.isNotEmpty()) HorizontalDivider()
                         DropdownMenuItem(
-                            text = { Text("Bookmarks", fontWeight = FontWeight.Bold, color = glass.accent) },
+                            text = { Text("Bookmarks", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
                             onClick = {},
                             enabled = false
                         )
@@ -414,7 +420,7 @@ private fun ComparisonPane(
             if (BrowserUrlUtils.isAllowedWebUrl(currentLoadedUrl)) {
                 IconButton(
                     onClick = { onOpenInTab(currentLoadedUrl) },
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in full tab", modifier = Modifier.size(18.dp))
                 }
@@ -424,7 +430,7 @@ private fun ComparisonPane(
         if (progress in 1..99) {
             LinearProgressIndicator(
                 progress = { (progress / 100f).coerceIn(0.05f, 1f) },
-                color = glass.accent,
+                color = MaterialTheme.colorScheme.primary,
                 trackColor = Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -443,7 +449,7 @@ private fun ComparisonPane(
 
                 activeErr != null -> {
                     Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                        GlassCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        NovaCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -451,12 +457,15 @@ private fun ComparisonPane(
                             ) {
                                 Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = glass.warningColor)
                                 Text(activeErr, style = MaterialTheme.typography.bodySmall)
-                                OutlinedButton(onClick = {
-                                    errorMessage = null
-                                    if (BrowserUrlUtils.isAllowedWebUrl(currentLoadedUrl)) {
-                                        paneWebView.loadUrl(currentLoadedUrl)
-                                    }
-                                }) {
+                                OutlinedButton(
+                                    onClick = {
+                                        errorMessage = null
+                                        if (BrowserUrlUtils.isAllowedWebUrl(currentLoadedUrl)) {
+                                            paneWebView.loadUrl(currentLoadedUrl)
+                                        }
+                                    },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
                                     Text("Retry")
                                 }
                             }
@@ -477,7 +486,10 @@ private fun ComparisonPane(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            TextButton(onClick = { showSourcePicker = true }) {
+                            TextButton(
+                                onClick = { showSourcePicker = true },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
                                 Text("Select Tab or Bookmark")
                             }
                         }

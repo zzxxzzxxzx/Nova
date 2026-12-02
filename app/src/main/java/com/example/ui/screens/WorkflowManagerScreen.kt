@@ -59,11 +59,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.components.NovaTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -135,57 +139,14 @@ fun WorkflowManagerScreen(
     val borderColor = MaterialTheme.colorScheme.outlineVariant
 
     Scaffold(
-        containerColor = surfaceColor,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            Surface(
-                color = cardBg,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, borderColor)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("automation_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Back"
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Column {
-                            Text(
-                                text = "Web Automation",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (isIncognito) {
-                                    "Private Mode • Manual run only"
-                                } else {
-                                    "Profile: $activeProfileName"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
+            NovaTopAppBar(
+                title = "Web Automation",
+                subtitle = if (isIncognito) "Private Mode • Manual run only" else "Profile: $activeProfileName",
+                onNavigateBack = onBack,
+                navigationIconModifier = Modifier.testTag("automation_back_button"),
+                actions = {
                     Button(
                         onClick = {
                             if (isIncognito) {
@@ -211,14 +172,13 @@ fun WorkflowManagerScreen(
                         Text("New")
                     }
                 }
-            }
+            )
         }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .navigationBarsPadding(),
+                .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
@@ -391,7 +351,9 @@ fun WorkflowManagerScreen(
     pendingDeleteWorkflow?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDeleteWorkflow = null },
-            containerColor = glass.solidDialogBg,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Delete Workflow?") },
             text = {
                 Text("Delete \"${target.name}\"? This removes all configured steps for this profile.")
@@ -402,13 +364,18 @@ fun WorkflowManagerScreen(
                         onDeleteWorkflow(target.id)
                         pendingDeleteWorkflow = null
                     },
-                    modifier = Modifier.testTag("confirm_delete_workflow_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("confirm_delete_workflow_button")
                 ) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteWorkflow = null }) {
+                TextButton(
+                    onClick = { pendingDeleteWorkflow = null },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
                     Text("Cancel")
                 }
             }
@@ -850,7 +817,9 @@ private fun WorkflowEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = {
             Text(
                 text = if (initialWorkflow == null) "Create Workflow" else "Edit Workflow",
@@ -951,7 +920,7 @@ private fun WorkflowEditorDialog(
                             showStepEditor = true
                         },
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .minimumInteractiveComponentSize()
                             .testTag("workflow_add_step_button")
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -999,7 +968,7 @@ private fun WorkflowEditorDialog(
                                             val item = steps.removeAt(index)
                                             steps.add(index - 1, item)
                                         },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move step up", modifier = Modifier.size(18.dp))
                                     }
@@ -1010,7 +979,7 @@ private fun WorkflowEditorDialog(
                                             val item = steps.removeAt(index)
                                             steps.add(index + 1, item)
                                         },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move step down", modifier = Modifier.size(18.dp))
                                     }
@@ -1020,13 +989,13 @@ private fun WorkflowEditorDialog(
                                         editingStepIndex = index
                                         showStepEditor = true
                                     },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(Icons.Outlined.Edit, contentDescription = "Edit step", modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     onClick = { steps.removeAt(index) },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove step", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
                                 }
@@ -1053,7 +1022,7 @@ private fun WorkflowEditorDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = glass.accent, contentColor = glass.onAccent),
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .minimumInteractiveComponentSize()
                     .testTag("workflow_save_button")
             ) {
                 Text("Save")
@@ -1062,7 +1031,7 @@ private fun WorkflowEditorDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Text("Cancel")
             }
@@ -1114,7 +1083,9 @@ private fun AutomationStepEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = {
             Text(
                 text = if (initialStep == null) "Add Action Step" else "Edit Action Step",
@@ -1324,7 +1295,7 @@ private fun AutomationStepEditorDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = glass.accent, contentColor = glass.onAccent),
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .minimumInteractiveComponentSize()
                     .testTag("step_confirm_button")
             ) {
                 Text("Save Step")
@@ -1333,7 +1304,7 @@ private fun AutomationStepEditorDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Text("Cancel")
             }

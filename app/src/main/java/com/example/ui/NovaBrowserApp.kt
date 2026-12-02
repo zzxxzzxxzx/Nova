@@ -3,27 +3,43 @@ package com.example.ui
 import android.app.Activity
 import android.content.Intent
 import android.provider.DocumentsContract
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -31,6 +47,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -65,6 +82,8 @@ import com.example.ui.screens.ClipboardManagerSheet
 import com.example.ui.screens.DiagnosticsScreen
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.components.MediaMiniPlayer
+import com.example.ui.components.NovaAlertDialog
+import com.example.ui.components.NovaTextField
 import com.example.ui.screens.HighlightComposerDialog
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
@@ -287,13 +306,20 @@ fun NovaBrowserApp(
         viewModel.navigateBackInApp()
     }
 
+    val osAnimatorScale = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        }.getOrDefault(1f)
+    }
+    val effectiveSmoothAnimations = settings.smoothAnimations && osAnimatorScale > 0f
+
     NovaBrowserTheme(
         themeMode = settings.themeMode,
         dynamicColor = settings.dynamicColor,
         accentPalette = settings.accentPalette,
         customAccentHex = settings.customAccentHex,
         uiDensity = settings.uiDensity,
-        smoothAnimations = settings.smoothAnimations,
+        smoothAnimations = effectiveSmoothAnimations,
         uiOpacityLight = settings.uiOpacityLight,
         uiOpacityDark = settings.uiOpacityDark,
         wallpaperOption = settings.wallpaperOption,
@@ -311,10 +337,21 @@ fun NovaBrowserApp(
                         onUnlocked = viewModel::unlockApp
                     )
                 } else {
-                    val animDuration = if (settings.smoothAnimations) 220 else 0
-                    Crossfade(
+                    AnimatedContent(
                         targetState = uiState.currentScreen,
-                        animationSpec = tween(animDuration),
+                        transitionSpec = {
+                            if (!effectiveSmoothAnimations) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else if (targetState == NovaScreen.BROWSER) {
+                                (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                                    slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { -it / 12 }) togetherWith
+                                    (fadeOut(tween(140)) + slideOutHorizontally(tween(140)) { it / 12 })
+                            } else {
+                                (fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                                    slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 12 }) togetherWith
+                                    (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { -it / 16 })
+                            }
+                        },
                         label = "nova_screen_transition"
                     ) { screen ->
                         when (screen) {
@@ -1043,61 +1080,62 @@ fun NovaBrowserApp(
                                 mimeType = req.mimeType
                             )
                         }
-                        AlertDialog(
+                        NovaAlertDialog(
+                            title = "Download File?",
+                            icon = Icons.Outlined.Download,
                             onDismissRequest = viewModel::dismissPendingDownload,
-                            title = { Text("Download File?") },
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        text = previewMeta.fileName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "Type: ${previewMeta.category.label} (${previewMeta.mimeType})",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = req.url,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 3
-                                    )
-                                }
-                            },
-                            confirmButton = { TextButton(onClick = viewModel::confirmPendingDownload) { Text("Download") } },
-                            dismissButton = { TextButton(onClick = viewModel::dismissPendingDownload) { Text("Cancel") } }
-                        )
+                            confirmText = "Download",
+                            onConfirm = viewModel::confirmPendingDownload,
+                            dismissText = "Cancel"
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = previewMeta.fileName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Type: ${previewMeta.category.label} (${previewMeta.mimeType})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = req.url,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3
+                                )
+                            }
+                        }
                     }
 
                     if (showVoiceFallbackDialog) {
                         var query by remember { mutableStateOf("") }
-                        AlertDialog(
+                        NovaAlertDialog(
+                            title = "Voice Command / Search",
+                            icon = Icons.Outlined.Mic,
                             onDismissRequest = { showVoiceFallbackDialog = false },
-                            title = { Text("Voice Command / Search") },
-                            text = {
-                                Column {
-                                    Text("No system speech recognizer is installed. Enter a search or command (e.g. 'New tab', 'Read page', 'Open bookmarks'):")
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    OutlinedTextField(
-                                        value = query,
-                                        onValueChange = { query = it },
-                                        label = { Text("Command or search query") },
-                                        singleLine = true,
-                                        colors = novaOutlinedTextFieldColors(),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
+                            confirmText = "Run",
+                            onConfirm = {
+                                showVoiceFallbackDialog = false
+                                if (query.isNotBlank()) viewModel.executeVoiceInput(query)
                             },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    showVoiceFallbackDialog = false
-                                    if (query.isNotBlank()) viewModel.executeVoiceInput(query)
-                                }) { Text("Run") }
-                            },
-                            dismissButton = { TextButton(onClick = { showVoiceFallbackDialog = false }) { Text("Cancel") } }
-                        )
+                            dismissText = "Cancel"
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "No system speech recognizer is installed. Enter a search or command (e.g. 'New tab', 'Read page', 'Open bookmarks'):",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                NovaTextField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    label = "Command or search query",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
 
                     // Fullscreen Video CustomView Host with gesture controls & orientation toggles
@@ -1125,17 +1163,19 @@ fun NovaBrowserApp(
                     if (globalAutomationState.status == com.example.automation.AutomationRunStatus.AWAITING_CONFIRMATION &&
                         globalAutomationState.pendingConfirmationPrompt != null
                     ) {
-                        val glass = LocalNovaGlass.current
                         AlertDialog(
                             onDismissRequest = { viewModel.confirmAutomationSensitiveAction(false) },
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            title = { Text("Confirm Automation Action") },
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            title = { Text("Confirm Automation Action", style = MaterialTheme.typography.headlineSmall) },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         text = globalAutomationState.workflowName,
                                         style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = globalAutomationState.pendingConfirmationPrompt.orEmpty(),
@@ -1146,15 +1186,19 @@ fun NovaBrowserApp(
                             confirmButton = {
                                 TextButton(
                                     onClick = { viewModel.confirmAutomationSensitiveAction(true) },
-                                    modifier = Modifier.testTag("automation_confirm_sensitive_yes")
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("automation_confirm_sensitive_yes")
                                 ) {
-                                    Text("Allow Once", color = glass.accent)
+                                    Text("Allow Once", color = MaterialTheme.colorScheme.primary)
                                 }
                             },
                             dismissButton = {
                                 TextButton(
                                     onClick = { viewModel.confirmAutomationSensitiveAction(false) },
-                                    modifier = Modifier.testTag("automation_confirm_sensitive_no")
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("automation_confirm_sensitive_no")
                                 ) {
                                     Text("Stop Workflow", color = MaterialTheme.colorScheme.error)
                                 }
@@ -1175,7 +1219,6 @@ fun WebsitePermissionPromptDialog(
     onDismiss: () -> Unit
 ) {
     var rememberDecision by remember { mutableStateOf(false) }
-    val glass = LocalNovaGlass.current
     val permissionTitle = when (prompt.type) {
         com.example.data.db.SitePermissionType.CAMERA -> "Camera Access"
         com.example.data.db.SitePermissionType.MICROPHONE -> "Microphone Access"
@@ -1187,8 +1230,15 @@ fun WebsitePermissionPromptDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurface,
-        title = { Text("$permissionTitle Requested") },
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.Security,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = { Text("$permissionTitle Requested", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column {
                 Text(
@@ -1197,7 +1247,10 @@ fun WebsitePermissionPromptDialog(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable { rememberDecision = !rememberDecision },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     androidx.compose.material3.Checkbox(
@@ -1207,24 +1260,33 @@ fun WebsitePermissionPromptDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (prompt.isIncognito) "Remember for this private session" else "Remember this decision",
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
         },
         confirmButton = {
-            Row {
-                TextButton(onClick = { onBlock(rememberDecision) }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = { onBlock(rememberDecision) },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
                     Text("Block", color = MaterialTheme.colorScheme.error)
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                TextButton(onClick = { onAllow(rememberDecision) }) {
-                    Text("Allow", color = glass.accent)
+                TextButton(
+                    onClick = { onAllow(rememberDecision) },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("Allow", color = MaterialTheme.colorScheme.primary)
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text("Not Now")
             }
         }

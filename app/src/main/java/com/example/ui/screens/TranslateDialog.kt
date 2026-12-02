@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +67,6 @@ fun TranslatePageDialog(
     onSelectLanguage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val glass = LocalNovaGlass.current
     val languages = listOf(
         "en" to "English",
         "es" to "Spanish",
@@ -84,16 +84,16 @@ fun TranslatePageDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurface,
-        icon = { Icon(Icons.Outlined.Translate, contentDescription = null, tint = glass.accent) },
-        title = { Text("Translate Webpage") },
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        icon = { Icon(Icons.Outlined.Translate, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text("Translate Webpage", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column {
                 Text(
                     text = "Source language is auto-detected. Select a target language to open this page via Google Translate:",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -102,16 +102,19 @@ fun TranslatePageDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(MaterialTheme.shapes.small)
                                 .clickable { onSelectLanguage(code) }
-                                .padding(vertical = 10.dp, horizontal = 8.dp),
+                                .padding(vertical = 12.dp, horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(name, style = MaterialTheme.typography.bodyLarge)
+                            Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 text = code.uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = glass.accent
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -119,7 +122,10 @@ fun TranslatePageDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) { Text("Cancel") }
         }
     )
 }
@@ -146,13 +152,14 @@ fun QuickTranslationDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurface,
-        icon = { Icon(Icons.Outlined.Translate, contentDescription = null, tint = glass.accent) },
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        icon = { Icon(Icons.Outlined.Translate, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = {
             Text(
                 text = "Quick Translate",
+                style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.testTag("quick_translate_title")
             )
         },
@@ -166,13 +173,13 @@ fun QuickTranslationDialog(
                 // Privacy disclosure notice
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = glass.accentSoft,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = QuickTranslationEngine.EXTERNAL_DISCLOSURE,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
@@ -185,8 +192,8 @@ fun QuickTranslationDialog(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = glass.glassSurface,
-                        border = BorderStroke(1.dp, glass.glassBorder),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
@@ -211,7 +218,7 @@ fun QuickTranslationDialog(
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
                         contentDescription = null,
-                        tint = glass.accent,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
 
@@ -237,7 +244,8 @@ fun QuickTranslationDialog(
                         }
                         DropdownMenu(
                             expanded = showTargetMenu,
-                            onDismissRequest = { showTargetMenu = false }
+                            onDismissRequest = { showTargetMenu = false },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             QuickTranslationEngine.TARGET_LANGUAGES.forEach { option ->
                                 DropdownMenuItem(
@@ -246,7 +254,7 @@ fun QuickTranslationDialog(
                                         Text(
                                             text = option.code.uppercase(),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = glass.accent
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     },
                                     onClick = {
@@ -262,8 +270,8 @@ fun QuickTranslationDialog(
                 // Original snippet
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = glass.glassSurface,
-                    border = BorderStroke(1.dp, glass.glassBorder),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -294,8 +302,8 @@ fun QuickTranslationDialog(
                 // Translated output
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = glass.glassSurfaceElevated,
-                    border = BorderStroke(1.dp, glass.glassBorder),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 84.dp)
@@ -310,7 +318,7 @@ fun QuickTranslationDialog(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
                                         strokeWidth = 2.dp,
-                                        color = glass.accent
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
                                         text = "Translating selection…",
@@ -354,13 +362,14 @@ fun QuickTranslationDialog(
                                     Text(
                                         text = "Translation ($targetLanguageLabel)",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = glass.accent,
+                                        color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     SelectionContainer {
                                         Text(
                                             text = state.translatedText,
                                             style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.testTag("quick_translate_output")
                                         )
                                     }
@@ -378,8 +387,8 @@ fun QuickTranslationDialog(
                             onCopyTranslation(state.translatedText)
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = glass.accent,
-                            contentColor = contrastOn(glass.accent)
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -406,7 +415,10 @@ fun QuickTranslationDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) { Text("Close") }
         }
     )
 }

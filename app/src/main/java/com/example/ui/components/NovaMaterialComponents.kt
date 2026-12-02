@@ -839,6 +839,7 @@ fun NovaAlertDialog(
     icon: ImageVector? = null,
     confirmEnabled: Boolean = true,
     confirmModifier: Modifier = Modifier,
+    dismissModifier: Modifier = Modifier,
     body: @Composable () -> Unit
 ) {
     AlertDialog(
@@ -861,13 +862,20 @@ fun NovaAlertDialog(
         },
         text = body,
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = confirmEnabled, modifier = confirmModifier) {
+            TextButton(
+                onClick = onConfirm,
+                enabled = confirmEnabled,
+                modifier = confirmModifier.minimumInteractiveComponentSize()
+            ) {
                 Text(confirmText)
             }
         },
         dismissButton = dismissText?.let { label ->
             {
-                TextButton(onClick = onDismissRequest) {
+                TextButton(
+                    onClick = onDismissRequest,
+                    modifier = dismissModifier.minimumInteractiveComponentSize()
+                ) {
                     Text(label)
                 }
             }

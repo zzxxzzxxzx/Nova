@@ -16,21 +16,21 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Check
@@ -45,10 +45,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,8 +77,8 @@ import com.example.data.settings.BrowserSettings
 import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.WallpaperAlignment
 import com.example.data.settings.WallpaperScaleMode
-import com.example.ui.theme.GlassCard
-import com.example.ui.theme.GlassIconButton
+import com.example.ui.components.NovaCard
+import com.example.ui.components.NovaTopAppBar
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaOrbLogo
 import com.example.ui.wallpaper.CustomWallpaperStorage
@@ -203,82 +205,61 @@ fun WallpaperStudioScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> handleImportedUri(uri) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .widthIn(max = 720.dp)
-                .align(Alignment.TopCenter)
-        ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    GlassIconButton(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        modifier = Modifier.testTag("wallpaper_studio_back_button")
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Wallpaper Studio",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${WallpaperCatalog.presets.size} wallpapers • ${WallpaperCategory.entries.size - 1} categories",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            NovaTopAppBar(
+                title = "Wallpaper Studio",
+                subtitle = "${WallpaperCatalog.presets.size} wallpapers • ${WallpaperCategory.entries.size - 1} categories",
+                onNavigateBack = onBack,
+                navigationIconModifier = Modifier.testTag("wallpaper_studio_back_button"),
+                actions = {
+                    TextButton(
+                        onClick = {
+                            onResetWallpaperDefaults()
+                            onApplyTransparencyPreset(TransparencyPreset.DEFAULT)
+                            draftSettings = settings.copy(
+                                wallpaperPresetId = "AURORA_LAVENDER",
+                                wallpaperScale = 1.0f,
+                                wallpaperScaleMode = WallpaperScaleMode.COVER,
+                                wallpaperAlignment = WallpaperAlignment.CENTER,
+                                wallpaperOffsetX = 0.0f,
+                                wallpaperOffsetY = 0.0f,
+                                wallpaperBrightness = 1.0f,
+                                wallpaperDimAlpha = 0.14f,
+                                wallpaperBlurDp = 0.0f,
+                                wallpaperOverlayOpacity = 0.18f
+                            )
+                            onShowToast("Default homepage wallpaper restored")
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("wallpaper_reset_button")
+                    ) {
+                        Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Default")
                     }
                 }
-                TextButton(
-                    onClick = {
-                        onResetWallpaperDefaults()
-                        onApplyTransparencyPreset(TransparencyPreset.DEFAULT)
-                        draftSettings = settings.copy(
-                            wallpaperPresetId = "AURORA_LAVENDER",
-                            wallpaperScale = 1.0f,
-                            wallpaperScaleMode = WallpaperScaleMode.COVER,
-                            wallpaperAlignment = WallpaperAlignment.CENTER,
-                            wallpaperOffsetX = 0.0f,
-                            wallpaperOffsetY = 0.0f,
-                            wallpaperBrightness = 1.0f,
-                            wallpaperDimAlpha = 0.14f,
-                            wallpaperBlurDp = 0.0f,
-                            wallpaperOverlayOpacity = 0.18f
-                        )
-                        onShowToast("Default homepage wallpaper restored")
-                    },
-                    modifier = Modifier.testTag("wallpaper_reset_button")
-                ) {
-                    Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Default")
-                }
-            }
-
+            )
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .widthIn(max = 720.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Interactive Live Homepage Preview (supports drag pan directly)
-                GlassCard(shape = RoundedCornerShape(24.dp), elevated = true) {
+                NovaCard(shape = RoundedCornerShape(24.dp)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -305,7 +286,7 @@ fun WallpaperStudioScreen(
                             Text(
                                 text = "Drag to reposition",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = glass.accent
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
 
@@ -326,7 +307,7 @@ fun WallpaperStudioScreen(
                                     }
                                 },
                             shape = RoundedCornerShape(18.dp),
-                            border = BorderStroke(1.dp, glass.glassBorder)
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
                                 HomepageWallpaperCanvas(
@@ -359,9 +340,9 @@ fun WallpaperStudioScreen(
                                         )
                                     }
 
-                                    GlassCard(
+                                    Surface(
                                         shape = RoundedCornerShape(20.dp),
-                                        elevated = true,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                                         modifier = Modifier.fillMaxWidth(0.9f)
                                     ) {
                                         Row(
@@ -371,7 +352,7 @@ fun WallpaperStudioScreen(
                                             Icon(
                                                 Icons.Outlined.Search,
                                                 contentDescription = null,
-                                                tint = glass.accent,
+                                                tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
@@ -387,8 +368,9 @@ fun WallpaperStudioScreen(
                                         modifier = Modifier.fillMaxWidth(0.9f),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        GlassCard(
+                                        Surface(
                                             shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.80f),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text(
@@ -398,8 +380,9 @@ fun WallpaperStudioScreen(
                                                 maxLines = 1
                                             )
                                         }
-                                        GlassCard(
+                                        Surface(
                                             shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.80f),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text(
@@ -417,8 +400,8 @@ fun WallpaperStudioScreen(
                         if (hasPendingChanges) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = glass.accentSoft,
-                                border = BorderStroke(1.dp, glass.accent.copy(alpha = 0.45f)),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("wallpaper_pending_banner")
@@ -433,14 +416,16 @@ fun WallpaperStudioScreen(
                                     Text(
                                         text = "Previewing unapplied changes",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = glass.onAccentSoft,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
                                             onClick = { draftSettings = settings },
-                                            modifier = Modifier.testTag("wallpaper_discard_button")
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("wallpaper_discard_button")
                                         ) {
                                             Text("Discard")
                                         }
@@ -464,7 +449,9 @@ fun WallpaperStudioScreen(
                                                 )
                                                 onShowToast("Homepage wallpaper applied")
                                             },
-                                            modifier = Modifier.testTag("wallpaper_apply_button")
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("wallpaper_apply_button")
                                         ) {
                                             Text("Apply Wallpaper")
                                         }
@@ -476,7 +463,7 @@ fun WallpaperStudioScreen(
                 }
 
                 // Section 1: Imported Custom Wallpaper (Clearly Distinguished)
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
+                NovaCard(shape = RoundedCornerShape(22.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -484,7 +471,7 @@ fun WallpaperStudioScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Image, contentDescription = null, tint = glass.accent)
+                                Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
@@ -505,8 +492,12 @@ fun WallpaperStudioScreen(
                             val isCustomActive = draftSettings.wallpaperPresetId == "CUSTOM_PHOTO"
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                border = if (isCustomActive) BorderStroke(2.dp, glass.accent) else BorderStroke(1.dp, glass.glassBorder),
-                                color = glass.glassSurfaceElevated,
+                                border = if (isCustomActive) {
+                                    BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                                } else {
+                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                },
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -536,7 +527,7 @@ fun WallpaperStudioScreen(
                                         Text(
                                             text = if (isCustomActive) "Selected in preview" else "Tap to preview imported photo",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (isCustomActive) glass.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (isCustomActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     TextButton(
@@ -550,7 +541,9 @@ fun WallpaperStudioScreen(
                                             )
                                             onShowToast("Removed custom wallpaper")
                                         },
-                                        modifier = Modifier.testTag("wallpaper_remove_custom_button")
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("wallpaper_remove_custom_button")
                                     ) {
                                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove", modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -599,7 +592,7 @@ fun WallpaperStudioScreen(
                 }
 
                 // Section 2: Built-In Categorized Wallpaper Library
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
+                NovaCard(shape = RoundedCornerShape(22.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -607,7 +600,7 @@ fun WallpaperStudioScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Wallpaper, contentDescription = null, tint = glass.accent)
+                                Icon(Icons.Outlined.Wallpaper, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
@@ -660,9 +653,9 @@ fun WallpaperStudioScreen(
                                                 .testTag("wallpaper_preset_${preset.id.lowercase()}"),
                                             shape = RoundedCornerShape(16.dp),
                                             border = if (isSelected) {
-                                                BorderStroke(2.5.dp, glass.accent)
+                                                BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
                                             } else {
-                                                BorderStroke(1.dp, glass.glassBorder)
+                                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                             }
                                         ) {
                                             Box(modifier = Modifier.fillMaxSize()) {
@@ -722,7 +715,7 @@ fun WallpaperStudioScreen(
                 }
 
                 // Crop, Framing, Scaling, Alignment & Readability Adjustments
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
+                NovaCard(shape = RoundedCornerShape(22.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -743,7 +736,8 @@ fun WallpaperStudioScreen(
                                         wallpaperOffsetX = 0.0f,
                                         wallpaperOffsetY = 0.0f
                                     )
-                                }
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(Icons.Outlined.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -812,7 +806,7 @@ fun WallpaperStudioScreen(
                 }
 
                 // Global UI Transparency Controls
-                GlassCard(shape = RoundedCornerShape(22.dp)) {
+                NovaCard(shape = RoundedCornerShape(22.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Global UI Surface Transparency",
@@ -856,7 +850,9 @@ fun WallpaperStudioScreen(
 
                         OutlinedButton(
                             onClick = { onApplyTransparencyPreset(TransparencyPreset.DEFAULT) },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
                         ) {
                             Text("Reset UI Transparency to Default")
                         }
@@ -887,7 +883,7 @@ private fun StudioSliderRow(
             Text(
                 text = valueLabel,
                 style = MaterialTheme.typography.labelLarge,
-                color = LocalNovaGlass.current.accent,
+                color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold
             )
         }

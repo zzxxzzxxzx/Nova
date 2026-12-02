@@ -49,6 +49,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +93,9 @@ fun SmartLinkPreviewDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         icon = {
             Icon(
                 imageVector = when {
@@ -102,16 +105,17 @@ fun SmartLinkPreviewDialog(
                 },
                 contentDescription = null,
                 tint = when {
-                    state.isBlockedScheme || state.riskLevel == SecurityRiskLevel.DANGEROUS -> glass.errorColor
+                    state.isBlockedScheme || state.riskLevel == SecurityRiskLevel.DANGEROUS -> MaterialTheme.colorScheme.error
                     state.riskLevel == SecurityRiskLevel.SUSPICIOUS -> glass.warningColor
                     isHttps -> glass.successColor
-                    else -> glass.accent
+                    else -> MaterialTheme.colorScheme.primary
                 }
             )
         },
         title = {
             Text(
                 text = displayHost,
+                style = MaterialTheme.typography.headlineSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("link_preview_host")
@@ -126,9 +130,9 @@ fun SmartLinkPreviewDialog(
             ) {
                 // Metadata card
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = glass.glassSurface,
-                    border = BorderStroke(1.dp, glass.glassBorder),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -364,7 +368,10 @@ fun SmartLinkPreviewDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) { Text("Close") }
         }
     )
 }
@@ -389,9 +396,11 @@ fun QrShareDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
-        icon = { Icon(Icons.Outlined.QrCode2, contentDescription = null, tint = glass.accent) },
-        title = { Text("Share QR Code") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        icon = { Icon(Icons.Outlined.QrCode2, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text("Share QR Code", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(
                 modifier = Modifier
@@ -533,7 +542,10 @@ fun QrShareDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) { Text("Done") }
         }
     )
 }

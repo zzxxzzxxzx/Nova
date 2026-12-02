@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,13 +41,16 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,8 +76,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.security.AppLockManager
-import com.example.ui.theme.GlassCard
-import com.example.ui.theme.GlassIconButton
+import com.example.ui.components.NovaCard
+import com.example.ui.components.NovaOutlinedButton
+import com.example.ui.components.NovaPrimaryButton
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.novaOutlinedTextFieldColors
 import com.google.mlkit.common.sdkinternal.MlKitContext
@@ -353,9 +358,8 @@ fun QrScannerScreen(
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    GlassCard(
+                    NovaCard(
                         shape = RoundedCornerShape(24.dp),
-                        elevated = true,
                         modifier = Modifier.widthIn(max = 460.dp)
                     ) {
                         Column(
@@ -365,7 +369,7 @@ fun QrScannerScreen(
                             Icon(
                                 Icons.Outlined.QrCodeScanner,
                                 contentDescription = null,
-                                tint = glass.accent,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(48.dp)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
@@ -395,7 +399,9 @@ fun QrScannerScreen(
                                         )
                                         runCatching { context.startActivity(intent) }
                                     },
-                                    modifier = Modifier.testTag("qr_open_settings_button")
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("qr_open_settings_button")
                                 ) {
                                     Text("Open App Settings")
                                 }
@@ -403,7 +409,9 @@ fun QrScannerScreen(
                             }
                             OutlinedButton(
                                 onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                                modifier = Modifier.testTag("qr_allow_camera_button")
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("qr_allow_camera_button")
                             ) {
                                 Text("Allow Camera")
                             }
@@ -419,9 +427,8 @@ fun QrScannerScreen(
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    GlassCard(
+                    NovaCard(
                         shape = RoundedCornerShape(24.dp),
-                        elevated = true,
                         modifier = Modifier
                             .widthIn(max = 460.dp)
                             .testTag("qr_scanner_error_card")
@@ -451,7 +458,10 @@ fun QrScannerScreen(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                TextButton(onClick = onBack) {
+                                TextButton(
+                                    onClick = onBack,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
                                     Text("Go Back")
                                 }
                                 Button(
@@ -460,7 +470,9 @@ fun QrScannerScreen(
                                         scannerError = null
                                         retryToken++
                                     },
-                                    modifier = Modifier.testTag("qr_retry_button")
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("qr_retry_button")
                                 ) {
                                     Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -492,17 +504,28 @@ fun QrScannerScreen(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlassIconButton(
-                icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = "Back",
+            FilledTonalIconButton(
                 onClick = onBack,
-                modifier = Modifier.testTag("qr_back_button")
-            )
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("qr_back_button"),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+            }
             Spacer(modifier = Modifier.width(12.dp))
-            GlassCard(shape = RoundedCornerShape(50), elevated = true) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                tonalElevation = 3.dp
+            ) {
                 Text(
                     text = if (scannerError != null) "Scanner Error" else "Point camera at a QR code",
                     style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }
@@ -548,18 +571,28 @@ fun AppLockScreen(
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
-        GlassCard(shape = RoundedCornerShape(28.dp), elevated = true, modifier = Modifier.fillMaxWidth()) {
+        NovaCard(
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 440.dp)
+        ) {
             Column(
                 modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = glass.accentSoft,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.size(64.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = glass.accent, modifier = Modifier.size(32.dp))
+                        Icon(
+                            Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(32.dp)
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
@@ -568,7 +601,8 @@ fun AppLockScreen(
                 Text(
                     "Authenticate with biometrics or your PIN to continue.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(18.dp))
 
@@ -606,6 +640,7 @@ fun AppLockScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("applock_unlock_button")
                 ) {
                     Text("Unlock with PIN")
@@ -615,7 +650,9 @@ fun AppLockScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = triggerBiometric,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
                         Icon(Icons.Outlined.Fingerprint, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))

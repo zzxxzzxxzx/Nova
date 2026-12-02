@@ -65,6 +65,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -124,13 +125,13 @@ fun ScheduledRefreshDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Outlined.Timer, contentDescription = null, tint = glass.accent)
-                Text("Scheduled Page Refresh")
+                Icon(Icons.Outlined.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Scheduled Page Refresh", style = MaterialTheme.typography.headlineSmall)
             }
         },
         text = {
@@ -147,9 +148,9 @@ fun ScheduledRefreshDialog(
                 )
 
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = glass.glassSurface,
-                    border = BorderStroke(1.dp, glass.glassBorder),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -182,8 +183,8 @@ fun ScheduledRefreshDialog(
                         currentState.pauseReason.label
                     }
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = glass.accentSoft,
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -192,14 +193,14 @@ fun ScheduledRefreshDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = null, tint = glass.accent, modifier = Modifier.size(16.dp))
-                                Text(statusText, style = MaterialTheme.typography.labelMedium, color = glass.accent, fontWeight = FontWeight.SemiBold)
+                                Icon(Icons.Outlined.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                Text(statusText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                             }
                             if (currentState.refreshCount > 0) {
                                 Text(
                                     text = "${currentState.refreshCount}x",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = glass.onAccentSoft
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -284,10 +285,10 @@ fun HighlightComposerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurface,
-        title = { Text("Highlight & Note") },
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text("Highlight & Note", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -401,20 +402,18 @@ fun ScreenshotCaptureOverlay(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        containerColor = glass.solidDialogBg,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurface,
-        title = { Text("Capturing Full Page") },
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text("Capturing Full Page", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = progress.statusLabel,
                     style = MaterialTheme.typography.bodyMedium
                 )
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    color = glass.accent,
-                    trackColor = glass.glassSurface,
+                com.example.ui.components.NovaLinearProgress(
+                    progress = fraction,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (progress.totalSteps > 1) {
@@ -429,7 +428,9 @@ fun ScreenshotCaptureOverlay(
         confirmButton = {
             TextButton(
                 onClick = onCancel,
-                modifier = Modifier.testTag("screenshot_capture_cancel_button")
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("screenshot_capture_cancel_button")
             ) {
                 Text("Cancel", color = MaterialTheme.colorScheme.error)
             }
@@ -456,16 +457,16 @@ fun ScreenshotPreviewDialog(
 
     AlertDialog(
         onDismissRequest = onDiscard,
-        containerColor = glass.solidDialogBg,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = {
             Column {
-                Text("Screenshot Preview")
+                Text("Screenshot Preview", style = MaterialTheme.typography.headlineSmall)
                 Text(
                     text = "${result.widthPx} × ${result.heightPx} px",
                     style = MaterialTheme.typography.labelSmall,
-                    color = glass.accent
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         },
@@ -617,7 +618,8 @@ fun ClipboardManagerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = glass.solidDialogBg,
+        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle() },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
@@ -800,18 +802,27 @@ fun ClipboardManagerSheet(
                                         }
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(onClick = { onTogglePin(entry) }) {
+                                        IconButton(
+                                            onClick = { onTogglePin(entry) },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.PushPin,
                                                 contentDescription = if (entry.isPinned) "Unpin item" else "Pin item",
-                                                tint = if (entry.isPinned) glass.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                tint = if (entry.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
-                                        IconButton(onClick = { onCopyEntry(entry) }) {
+                                        IconButton(
+                                            onClick = { onCopyEntry(entry) },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
                                             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy item", modifier = Modifier.size(18.dp))
                                         }
-                                        IconButton(onClick = { onDeleteEntry(entry) }) {
+                                        IconButton(
+                                            onClick = { onDeleteEntry(entry) },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
                                             Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete item", modifier = Modifier.size(18.dp))
                                         }
                                     }

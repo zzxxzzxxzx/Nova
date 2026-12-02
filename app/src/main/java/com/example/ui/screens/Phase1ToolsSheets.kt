@@ -53,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -152,16 +153,18 @@ fun BrowserProfilesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
-        title = { Text("Browser Profiles") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text("Browser Profiles", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isMultiProfileIsolationSupported) glass.accentSoft else glass.warningContainer.copy(alpha = 0.6f),
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (isMultiProfileIsolationSupported) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -186,15 +189,15 @@ fun BrowserProfilesDialog(
                         val isActive = profile.id == activeProfileId
                         val accent = Color((profile.accentHex or 0xFF000000L).toInt())
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isActive) glass.accentSoft.copy(alpha = 0.72f) else glass.glassSurface,
+                            shape = MaterialTheme.shapes.large,
+                            color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceContainerLow,
                             border = BorderStroke(
                                 width = if (isActive) 1.5.dp else 1.dp,
-                                color = if (isActive) accent else glass.glassBorder
+                                color = if (isActive) accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(MaterialTheme.shapes.large)
                                 .clickable { onSwitchProfile(profile.id) }
                                 .testTag("profile_item_${profile.id}")
                         ) {
@@ -222,7 +225,7 @@ fun BrowserProfilesDialog(
                                             Text(
                                                 text = "Active",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = glass.accent,
+                                                color = MaterialTheme.colorScheme.primary,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
@@ -238,19 +241,19 @@ fun BrowserProfilesDialog(
                                 }
                                 IconButton(
                                     onClick = { editingProfile = profile },
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(Icons.Outlined.Edit, contentDescription = "Edit ${profile.name}", modifier = Modifier.size(18.dp))
                                 }
                                 if (!profile.isDefault) {
                                     IconButton(
                                         onClick = { onDeleteProfile(profile.id) },
-                                        modifier = Modifier.size(40.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             Icons.Outlined.DeleteOutline,
                                             contentDescription = "Delete ${profile.name}",
-                                            tint = glass.errorColor,
+                                            tint = MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -274,7 +277,10 @@ fun BrowserProfilesDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) { Text("Done") }
         }
     )
 
@@ -334,8 +340,10 @@ private fun ProfileEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
-        title = { Text(title) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -364,26 +372,30 @@ private fun ProfileEditorDialog(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Badge Color", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         PROFILE_ACCENT_HEXES.forEach { hex ->
                             val swatch = Color((hex or 0xFF000000L).toInt())
                             val selected = accentHex == hex
-                            Surface(
-                                shape = CircleShape,
-                                color = swatch,
-                                border = if (selected) {
-                                    BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface)
-                                } else {
-                                    BorderStroke(1.dp, glass.glassBorder)
-                                },
+                            Box(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .clickable { accentHex = hex }
+                                    .size(48.dp)
+                                    .clickable { accentHex = hex },
+                                contentAlignment = Alignment.Center
                             ) {
-                                if (selected) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Outlined.Check, null, tint = contrastOn(swatch), modifier = Modifier.size(16.dp))
+                                Surface(
+                                    shape = CircleShape,
+                                    color = swatch,
+                                    border = if (selected) {
+                                        BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface)
+                                    } else {
+                                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    if (selected) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Outlined.Check, null, tint = contrastOn(swatch), modifier = Modifier.size(16.dp))
+                                        }
                                     }
                                 }
                             }
@@ -408,11 +420,15 @@ private fun ProfileEditorDialog(
         confirmButton = {
             TextButton(
                 enabled = name.isNotBlank(),
-                onClick = { onSave(name.trim(), iconKey, accentHex, desktopDefault) }
+                onClick = { onSave(name.trim(), iconKey, accentHex, desktopDefault) },
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) { Text(confirmLabel) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) { Text("Cancel") }
         }
     )
 }
@@ -429,8 +445,10 @@ fun TabTimelineDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = glass.solidDialogBg,
-        title = { Text("Tab History Timeline") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text("Tab History Timeline", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -438,14 +456,14 @@ fun TabTimelineDialog(
             ) {
                 if (tab.isIncognito) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = glass.accentSoft,
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = "Private timeline is memory-only and discarded when this tab closes.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = glass.accent,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
@@ -484,15 +502,15 @@ fun TabTimelineDialog(
                                 BrowserUrlUtils.extractDisplayHost(entry.url).ifBlank { entry.url }
                             }
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isCurrent) glass.accentSoft.copy(alpha = 0.72f) else glass.glassSurface,
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow,
                                 border = BorderStroke(
                                     width = if (isCurrent) 1.5.dp else 1.dp,
-                                    color = if (isCurrent) glass.accent else glass.glassBorder
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(MaterialTheme.shapes.medium)
                                     .clickable { onJumpToEntry(entry.id) }
                                     .testTag("timeline_entry_$index")
                             ) {
@@ -504,7 +522,7 @@ fun TabTimelineDialog(
                                 ) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = if (isCurrent) glass.accent else glass.glassSurfaceElevated,
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                                         modifier = Modifier.size(26.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -512,7 +530,7 @@ fun TabTimelineDialog(
                                                 text = "${index + 1}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (isCurrent) glass.onAccent else MaterialTheme.colorScheme.onSurface
+                                                color = if (isCurrent) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                     }
@@ -534,7 +552,7 @@ fun TabTimelineDialog(
                                                 Text(
                                                     text = "Current",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = glass.accent,
+                                                    color = MaterialTheme.colorScheme.primary,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                             }
@@ -555,15 +573,20 @@ fun TabTimelineDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) { Text("Close") }
         },
         dismissButton = {
             if (tab.timeline.isNotEmpty()) {
                 TextButton(
                     onClick = onClearTimeline,
-                    modifier = Modifier.testTag("clear_tab_timeline_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("clear_tab_timeline_button")
                 ) {
-                    Text("Clear Timeline", color = glass.errorColor)
+                    Text("Clear Timeline", color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -606,9 +629,9 @@ fun SearchShortcutsDialog(
                 ) {
                     items(shortcuts, key = { it.id }) { shortcut ->
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = glass.glassSurface,
-                            border = BorderStroke(1.dp, glass.glassBorder),
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -619,13 +642,13 @@ fun SearchShortcutsDialog(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = glass.accentSoft
+                                    color = MaterialTheme.colorScheme.primaryContainer
                                 ) {
                                     Text(
                                         text = "${shortcut.keyword}:",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = glass.accent,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
@@ -655,19 +678,19 @@ fun SearchShortcutsDialog(
                                         editingShortcut = shortcut
                                         showEditor = true
                                     },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(Icons.Outlined.Edit, contentDescription = "Edit ${shortcut.label}", modifier = Modifier.size(18.dp))
                                 }
                                 if (!shortcut.isBuiltIn) {
                                     IconButton(
                                         onClick = { onDeleteShortcut(shortcut.id) },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             Icons.Outlined.DeleteOutline,
                                             contentDescription = "Delete ${shortcut.label}",
-                                            tint = glass.errorColor,
+                                            tint = MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -1074,12 +1097,12 @@ fun SiteDesktopRulesDialog(
                                     }
                                     IconButton(
                                         onClick = { onResetRule(rule.domain) },
-                                        modifier = Modifier.size(40.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             Icons.Outlined.DeleteOutline,
                                             contentDescription = "Reset ${rule.domain} to default",
-                                            tint = glass.errorColor,
+                                            tint = MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }

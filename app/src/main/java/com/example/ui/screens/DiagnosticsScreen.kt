@@ -12,14 +12,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,11 +44,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,8 +74,8 @@ import com.example.diagnostics.DiagnosticEntry
 import com.example.diagnostics.DiagnosticSeverity
 import com.example.diagnostics.DiagnosticsRunner
 import com.example.diagnostics.FullDiagnosticReport
-import com.example.ui.theme.GlassCard
-import com.example.ui.theme.GlassIconButton
+import com.example.ui.components.NovaCard
+import com.example.ui.components.NovaTopAppBar
 import com.example.ui.theme.LocalNovaGlass
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -88,7 +92,6 @@ fun DiagnosticsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val glass = LocalNovaGlass.current
     var selectedDomain by remember { mutableStateOf<DiagnosticDomain?>(null) }
     var selectedCategory by remember { mutableStateOf<DiagnosticCategory?>(null) }
     var showExportConfirmDialog by remember { mutableStateOf(false) }
@@ -111,68 +114,52 @@ fun DiagnosticsScreen(
         if (selectedCategory == null) entries else entries.filter { it.category == selectedCategory }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            NovaTopAppBar(
+                title = "NOVA Diagnostics",
+                onNavigateBack = onBack,
+                navigationIconModifier = Modifier.testTag("diagnostics_back_button"),
+                actions = {
+                    IconButton(
+                        onClick = onRunDiagnostics,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("diagnostics_refresh_button")
+                    ) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh diagnostics")
+                    }
+                    IconButton(
+                        onClick = { showExportConfirmDialog = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("diagnostics_export_button")
+                    ) {
+                        Icon(Icons.Outlined.Share, contentDescription = "Export diagnostic report")
+                    }
+                    IconButton(
+                        onClick = onClearLogs,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("diagnostics_clear_button")
+                    ) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Clear logs")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .widthIn(max = 720.dp)
-                .align(Alignment.TopCenter)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp)
-                ) {
-                    GlassIconButton(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        modifier = Modifier.testTag("diagnostics_back_button")
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "NOVA Diagnostics",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassIconButton(
-                        icon = Icons.Outlined.Refresh,
-                        contentDescription = "Refresh diagnostics",
-                        onClick = onRunDiagnostics,
-                        modifier = Modifier.testTag("diagnostics_refresh_button")
-                    )
-                    GlassIconButton(
-                        icon = Icons.Outlined.Share,
-                        contentDescription = "Export diagnostic report",
-                        onClick = { showExportConfirmDialog = true },
-                        modifier = Modifier.testTag("diagnostics_export_button")
-                    )
-                    GlassIconButton(
-                        icon = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Clear logs",
-                        onClick = onClearLogs,
-                        modifier = Modifier.testTag("diagnostics_clear_button")
-                    )
-                }
-            }
-
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .widthIn(max = 720.dp)
                     .padding(horizontal = 16.dp)
                     .testTag("diagnostics_list"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -184,9 +171,8 @@ fun DiagnosticsScreen(
                     val healthyCount = report?.checks?.count { it.status == CheckHealthStatus.HEALTHY } ?: 0
                     val totalCount = report?.checks?.size ?: 0
 
-                    GlassCard(
+                    NovaCard(
                         shape = RoundedCornerShape(22.dp),
-                        elevated = true,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -276,9 +262,8 @@ fun DiagnosticsScreen(
                 if (!report?.snapshot?.lastFatalCrashSummary.isNullOrBlank()) {
                     val snap = report!!.snapshot
                     item {
-                        GlassCard(
+                        NovaCard(
                             shape = RoundedCornerShape(20.dp),
-                            elevated = true,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             val glass = LocalNovaGlass.current
@@ -372,7 +357,8 @@ fun DiagnosticsScreen(
 
                 if (filteredEntries.isEmpty()) {
                     item {
-                        GlassCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                        NovaCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                            val glass = LocalNovaGlass.current
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -415,7 +401,7 @@ fun DiagnosticsScreen(
         }
         AlertDialog(
             onDismissRequest = { showExportConfirmDialog = false },
-            containerColor = glass.solidDialogBg,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Export Sanitized Diagnostic Report?") },
@@ -435,7 +421,9 @@ fun DiagnosticsScreen(
                         }
                         context.startActivity(Intent.createChooser(send, "Share Diagnostic Report"))
                     },
-                    modifier = Modifier.testTag("diagnostics_confirm_share")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("diagnostics_confirm_share")
                 ) { Text("Share") }
             },
             dismissButton = {
@@ -447,9 +435,14 @@ fun DiagnosticsScreen(
                             cm.setPrimaryClip(ClipData.newPlainText("NOVA Diagnostics", exportText))
                             onShowToast("Sanitized report copied")
                         },
-                        modifier = Modifier.testTag("diagnostics_confirm_copy")
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("diagnostics_confirm_copy")
                     ) { Text("Copy") }
-                    TextButton(onClick = { showExportConfirmDialog = false }) { Text("Cancel") }
+                    TextButton(
+                        onClick = { showExportConfirmDialog = false },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) { Text("Cancel") }
                 }
             }
         )
@@ -461,7 +454,7 @@ private fun DiagnosticCheckCard(check: DiagnosticCheckItem) {
     val tint = statusColor(check.status)
     var expanded by remember { mutableStateOf(check.status != CheckHealthStatus.HEALTHY) }
 
-    GlassCard(
+    NovaCard(
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -576,7 +569,7 @@ private fun DiagnosticEntryCard(entry: DiagnosticEntry, timeText: String) {
     }
     var expanded by remember { mutableStateOf(false) }
 
-    GlassCard(
+    NovaCard(
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -53,6 +55,7 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -62,11 +65,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.example.ui.components.NovaCard
+import com.example.ui.components.NovaLoadingIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -112,106 +119,110 @@ fun ReadingListScreen(
         if (showUnreadOnly) items.filter { !it.isRead } else items
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.safeDrawing,
+        topBar = {
+            com.example.ui.components.NovaTopAppBar(
+                title = "Reading List",
+                subtitle = if (items.isNotEmpty()) "${items.size} articles" else null,
+                onNavigateBack = onBack,
+                navigationIconModifier = Modifier.testTag("reading_list_back_button"),
+                actions = {
+                    FilterChip(
+                        selected = showUnreadOnly,
+                        onClick = { showUnreadOnly = !showUnreadOnly },
+                        label = { Text(if (showUnreadOnly) "Unread" else "All (${items.size})") }
+                    )
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .widthIn(max = 680.dp)
-                .align(Alignment.TopCenter)
-                .padding(horizontal = 16.dp)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .padding(horizontal = com.example.ui.theme.NovaSpacing.lg)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        modifier = Modifier.testTag("reading_list_back_button")
+                if (filtered.isEmpty()) {
+                    com.example.ui.components.NovaEmptyState(
+                        icon = Icons.AutoMirrored.Outlined.MenuBook,
+                        title = if (items.isEmpty()) "No saved articles" else "No unread articles",
+                        description = if (items.isEmpty()) {
+                            "Save any webpage from the browser menu to read later in a clean offline-friendly view."
+                        } else {
+                            "All articles have been read! Toggle the filter above to view all saved items."
+                        }
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text("Reading List", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                }
-                FilterChip(
-                    selected = showUnreadOnly,
-                    onClick = { showUnreadOnly = !showUnreadOnly },
-                    label = { Text(if (showUnreadOnly) "Unread" else "All (${items.size})") }
-                )
-            }
-
-            if (filtered.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.MenuBook,
-                            contentDescription = null,
-                            tint = LocalNovaGlass.current.accent,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text("No saved articles", style = MaterialTheme.typography.titleLarge)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            "Save any webpage from the browser menu to read later.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(filtered, key = { it.id }) { item ->
-                        GlassCard(
-                            shape = RoundedCornerShape(18.dp),
-                            onClick = { onOpenUrl(item.url) }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(com.example.ui.theme.NovaSpacing.sm),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = com.example.ui.theme.NovaSpacing.xxl)
+                    ) {
+                        items(filtered, key = { it.id }) { item ->
+                            com.example.ui.components.NovaCard(
+                                shape = MaterialTheme.shapes.large,
+                                onClick = { onOpenUrl(item.url) },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                    horizontal = com.example.ui.theme.NovaSpacing.lg,
+                                    vertical = com.example.ui.theme.NovaSpacing.md
+                                )
                             ) {
-                                IconButton(onClick = { onToggleRead(item.id, !item.isRead) }) {
-                                    Icon(
-                                        imageVector = if (item.isRead) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                                        contentDescription = if (item.isRead) "Mark unread" else "Mark read",
-                                        tint = if (item.isRead) LocalNovaGlass.current.successColor else LocalNovaGlass.current.accent
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        textDecoration = if (item.isRead) TextDecoration.LineThrough else TextDecoration.None,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = item.url,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (item.excerpt.isNotBlank()) {
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = item.excerpt,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = { onToggleRead(item.id, !item.isRead) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = if (item.isRead) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                            contentDescription = if (item.isRead) "Mark unread" else "Mark read",
+                                            tint = if (item.isRead) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                }
-                                IconButton(onClick = { onDelete(item.id) }) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove")
+                                    Spacer(modifier = Modifier.width(com.example.ui.theme.NovaSpacing.xs))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            textDecoration = if (item.isRead) TextDecoration.LineThrough else TextDecoration.None,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = item.url,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (item.excerpt.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = item.excerpt,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onDelete(item.id) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove")
+                                    }
                                 }
                             }
                         }
@@ -268,117 +279,114 @@ fun WebNotesScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.safeDrawing,
+        topBar = {
+            com.example.ui.components.NovaTopAppBar(
+                title = "Notes & Highlights",
+                subtitle = if (notes.isNotEmpty()) "${notes.size} entries" else null,
+                onNavigateBack = onBack,
+                navigationIconModifier = Modifier.testTag("notes_back_button"),
+                actions = {
+                    com.example.ui.components.NovaTonalIconButton(
+                        icon = Icons.Outlined.Add,
+                        contentDescription = "Create note",
+                        onClick = { showCreateDialog = true },
+                        modifier = Modifier.testTag("notes_add_button")
+                    )
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .widthIn(max = 680.dp)
-                .align(Alignment.TopCenter)
-                .padding(horizontal = 16.dp)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .padding(horizontal = com.example.ui.theme.NovaSpacing.lg)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        modifier = Modifier.testTag("notes_back_button")
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text("Notes & Highlights", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                }
-                GlassIconButton(
-                    icon = Icons.Outlined.Add,
-                    contentDescription = "Create note",
-                    onClick = { showCreateDialog = true },
-                    modifier = Modifier.testTag("notes_add_button")
-                )
-            }
-
-            if (notes.isNotEmpty()) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search notes, highlights, or tags") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                if (notes.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search notes, highlights, or tags") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                }
                             }
+                        },
+                        singleLine = true,
+                        shape = CircleShape,
+                        colors = novaOutlinedTextFieldColors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("notes_search_field")
+                    )
+                    Spacer(modifier = Modifier.height(com.example.ui.theme.NovaSpacing.sm))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(com.example.ui.theme.NovaSpacing.sm)
+                    ) {
+                        NotesFilter.entries.forEach { f ->
+                            FilterChip(
+                                selected = selectedFilter == f,
+                                onClick = { selectedFilter = f },
+                                label = { Text(f.label) },
+                                modifier = Modifier.testTag("notes_filter_${f.name.lowercase()}")
+                            )
                         }
-                    },
-                    singleLine = true,
-                    colors = novaOutlinedTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("notes_search_field")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    NotesFilter.entries.forEach { f ->
-                        FilterChip(
-                            selected = selectedFilter == f,
-                            onClick = { selectedFilter = f },
-                            label = { Text(f.label) },
-                            modifier = Modifier.testTag("notes_filter_${f.name.lowercase()}")
-                        )
                     }
+                    Spacer(modifier = Modifier.height(com.example.ui.theme.NovaSpacing.sm))
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
 
-            if (filteredNotes.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                        Icon(
-                            Icons.Outlined.EditNote,
-                            contentDescription = null,
-                            tint = glass.accent,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = if (notes.isEmpty()) "No notes or highlights yet" else "No matching notes",
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = if (notes.isEmpty()) {
-                                "Select text on any webpage to highlight or clip it, create research notes, or tap + above."
-                            } else {
-                                "Try clearing your search query or switching filter tabs."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(filteredNotes, key = { it.id }) { note ->
-                        val highlightSwatchColor = remember(note.isHighlight, note.highlightColor) {
-                            if (note.isHighlight) Color(WebHighlightEngine.resolveHighlightColor(note.highlightColor).swatchHex)
-                            else glass.accent
+                if (filteredNotes.isEmpty()) {
+                    com.example.ui.components.NovaEmptyState(
+                        icon = Icons.Outlined.EditNote,
+                        title = if (notes.isEmpty()) "No notes or highlights yet" else "No matching notes",
+                        description = if (notes.isEmpty()) {
+                            "Select text on any webpage to highlight or clip it, create research notes, or tap + above."
+                        } else {
+                            "Try clearing your search query or switching filter tabs."
                         }
-                        GlassCard(
-                            shape = RoundedCornerShape(18.dp),
-                            onClick = { editingNote = note }
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(com.example.ui.theme.NovaSpacing.sm),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = com.example.ui.theme.NovaSpacing.xxl)
+                    ) {
+                        items(filteredNotes, key = { it.id }) { note ->
+                            val highlightSwatchColor = remember(note.isHighlight, note.highlightColor) {
+                                if (note.isHighlight) Color(WebHighlightEngine.resolveHighlightColor(note.highlightColor).swatchHex)
+                                else Color.Unspecified
+                            }
+                            com.example.ui.components.NovaCard(
+                                shape = MaterialTheme.shapes.large,
+                                onClick = { editingNote = note },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                    horizontal = com.example.ui.theme.NovaSpacing.lg,
+                                    vertical = com.example.ui.theme.NovaSpacing.md
+                                )
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
@@ -386,14 +394,17 @@ fun WebNotesScreen(
                                     if (note.isHighlight) {
                                         Box(
                                             modifier = Modifier
-                                                .size(10.dp)
+                                                .size(12.dp)
                                                 .clip(CircleShape)
                                                 .background(highlightSwatchColor)
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Spacer(modifier = Modifier.width(com.example.ui.theme.NovaSpacing.md))
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             Text(
                                                 text = note.title,
                                                 style = MaterialTheme.typography.titleMedium,
@@ -418,26 +429,31 @@ fun WebNotesScreen(
                                             } else if (note.isClip) {
                                                 Surface(
                                                     shape = RoundedCornerShape(6.dp),
-                                                    color = glass.accentSoft
+                                                    color = MaterialTheme.colorScheme.primaryContainer
                                                 ) {
                                                     Text(
                                                         text = "CLIP",
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = glass.accent,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        fontWeight = FontWeight.Bold,
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                     )
                                                 }
                                             }
                                         }
                                     }
-                                    IconButton(onClick = { onDeleteNote(note.id) }) {
+                                    IconButton(
+                                        onClick = { onDeleteNote(note.id) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
                                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete note")
                                     }
                                 }
 
                                 if (note.isHighlight) {
+                                    Spacer(modifier = Modifier.height(com.example.ui.theme.NovaSpacing.xs))
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = MaterialTheme.shapes.small,
                                         color = highlightSwatchColor.copy(alpha = 0.14f),
                                         border = BorderStroke(1.dp, highlightSwatchColor.copy(alpha = 0.35f)),
                                         modifier = Modifier.fillMaxWidth()
@@ -452,12 +468,15 @@ fun WebNotesScreen(
                                         )
                                     }
                                     if (note.annotation.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(com.example.ui.theme.NovaSpacing.xs))
                                         Text(
                                             text = note.annotation,
-                                            style = MaterialTheme.typography.bodyMedium
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                     if (note.contextSnippet.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = note.contextSnippet,
                                             style = MaterialTheme.typography.labelSmall,
@@ -467,9 +486,11 @@ fun WebNotesScreen(
                                         )
                                     }
                                 } else {
+                                    Spacer(modifier = Modifier.height(com.example.ui.theme.NovaSpacing.xs))
                                     Text(
                                         text = note.content,
                                         style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 4,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -479,6 +500,7 @@ fun WebNotesScreen(
                                     note.tags.split(",").map { it.trim() }.filter { it.isNotBlank() }
                                 }
                                 if (parsedTags.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(com.example.ui.theme.NovaSpacing.xs))
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -486,13 +508,13 @@ fun WebNotesScreen(
                                         parsedTags.forEach { tag ->
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
-                                                color = glass.glassSurface,
-                                                border = BorderStroke(1.dp, glass.glassBorder)
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                                             ) {
                                                 Text(
                                                     text = "#$tag",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = glass.accent,
+                                                    color = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                                 )
                                             }
@@ -501,6 +523,7 @@ fun WebNotesScreen(
                                 }
 
                                 if (note.linkedUrl.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(com.example.ui.theme.NovaSpacing.xs))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -521,7 +544,9 @@ fun WebNotesScreen(
                                         if (note.isHighlight && BrowserUrlUtils.isAllowedWebUrl(note.linkedUrl)) {
                                             TextButton(
                                                 onClick = { onLocateHighlight(note) },
-                                                modifier = Modifier.testTag("locate_highlight_${note.id}")
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("locate_highlight_${note.id}")
                                             ) {
                                                 Icon(Icons.Outlined.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
@@ -533,7 +558,6 @@ fun WebNotesScreen(
                             }
                         }
                     }
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
             }
         }
@@ -608,6 +632,9 @@ private fun NoteEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = {
             Text(
                 when {
@@ -650,14 +677,15 @@ private fun NoteEditorDialog(
                             val swatch = Color(color.swatchHex)
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(48.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .clickable { selectedColor = color },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(30.dp)
+                                        .size(32.dp)
                                         .clip(CircleShape)
                                         .background(swatch)
                                         .then(
@@ -708,11 +736,15 @@ private fun NoteEditorDialog(
         confirmButton = {
             TextButton(
                 enabled = content.isNotBlank(),
-                onClick = { onSave(title.ifBlank { "Note" }, content, attachPage, selectedColor, annotation, tags) }
+                onClick = { onSave(title.ifBlank { "Note" }, content, attachPage, selectedColor, annotation, tags) },
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) { Text("Save") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) { Text("Cancel") }
         }
     )
 }
@@ -776,7 +808,7 @@ fun ReaderModeOverlay(
                     .widthIn(max = 680.dp)
                     .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
-                GlassCard(shape = RoundedCornerShape(20.dp), elevated = true) {
+                NovaCard(shape = RoundedCornerShape(20.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -790,7 +822,10 @@ fun ReaderModeOverlay(
                             Text("Reader Mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = if (isSpeaking) onStopReading else onReadAloud) {
+                            IconButton(
+                                onClick = if (isSpeaking) onStopReading else onReadAloud,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
                                 Icon(
                                     imageVector = if (isSpeaking) Icons.Outlined.Stop else Icons.Outlined.RecordVoiceOver,
                                     contentDescription = if (isSpeaking) "Stop reading aloud" else "Read aloud",
@@ -805,7 +840,9 @@ fun ReaderModeOverlay(
                                         onCopyLink(pageUrl)
                                         onShowToast("Link copied to clipboard")
                                     },
-                                    modifier = Modifier.testTag("reader_copy_link_button")
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("reader_copy_link_button")
                                 ) {
                                     Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy article link")
                                 }
@@ -818,15 +855,25 @@ fun ReaderModeOverlay(
                                         }
                                         context.startActivity(Intent.createChooser(sendIntent, "Share article"))
                                     },
-                                    modifier = Modifier.testTag("reader_share_link_button")
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("reader_share_link_button")
                                 ) {
                                     Icon(Icons.Outlined.Share, contentDescription = "Share article")
                                 }
                             }
-                            IconButton(onClick = onSaveToNotes) {
+                            IconButton(
+                                onClick = onSaveToNotes,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
                                 Icon(Icons.Outlined.EditNote, contentDescription = "Save article to Notes")
                             }
-                            IconButton(onClick = onClose, modifier = Modifier.testTag("reader_close_button")) {
+                            IconButton(
+                                onClick = onClose,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("reader_close_button")
+                            ) {
                                 Icon(Icons.Outlined.Close, contentDescription = "Exit Reader Mode")
                             }
                         }
@@ -940,7 +987,8 @@ fun PageIntelligenceSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = glass.solidDialogBg,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
@@ -956,7 +1004,10 @@ fun PageIntelligenceSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Page Intelligence Tools", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close tools")
                 }
             }
@@ -980,7 +1031,7 @@ fun PageIntelligenceSheet(
 
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    NovaLoadingIndicator()
                 }
             } else {
                 LazyColumn(
@@ -993,7 +1044,7 @@ fun PageIntelligenceSheet(
                                 item { Text("No section headings found on this page.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             } else {
                                 items(result.outline) { item ->
-                                    GlassCard(shape = RoundedCornerShape(14.dp)) {
+                                    NovaCard(shape = RoundedCornerShape(14.dp)) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -1014,7 +1065,7 @@ fun PageIntelligenceSheet(
                                 item { Text("No HTML data tables found on this page.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             } else {
                                 items(result.tables) { tbl ->
-                                    GlassCard(shape = RoundedCornerShape(16.dp)) {
+                                    NovaCard(shape = RoundedCornerShape(16.dp)) {
                                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -1026,13 +1077,16 @@ fun PageIntelligenceSheet(
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text(tbl.caption, fontWeight = FontWeight.SemiBold)
                                                 }
-                                                TextButton(onClick = {
-                                                    val csv = buildString {
-                                                        if (tbl.headers.isNotEmpty()) appendLine(tbl.headers.joinToString(" | "))
-                                                        tbl.rows.forEach { appendLine(it.joinToString(" | ")) }
-                                                    }
-                                                    onSaveTableNote(tbl.caption, csv)
-                                                }) { Text("Save Note") }
+                                                TextButton(
+                                                    onClick = {
+                                                        val csv = buildString {
+                                                            if (tbl.headers.isNotEmpty()) appendLine(tbl.headers.joinToString(" | "))
+                                                            tbl.rows.forEach { appendLine(it.joinToString(" | ")) }
+                                                        }
+                                                        onSaveTableNote(tbl.caption, csv)
+                                                    },
+                                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                                ) { Text("Save Note") }
                                             }
                                             if (tbl.headers.isNotEmpty()) {
                                                 Text(
@@ -1060,7 +1114,7 @@ fun PageIntelligenceSheet(
                                 }
                             } else {
                                 items(result.unitConversions) { conv ->
-                                    GlassCard(shape = RoundedCornerShape(14.dp)) {
+                                    NovaCard(shape = RoundedCornerShape(14.dp)) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -1080,7 +1134,7 @@ fun PageIntelligenceSheet(
 
                         3 -> {
                             item {
-                                GlassCard(shape = RoundedCornerShape(16.dp)) {
+                                NovaCard(shape = RoundedCornerShape(16.dp)) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text("Page Metrics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                         Text("Word count: ${result.metrics.wordCount}")

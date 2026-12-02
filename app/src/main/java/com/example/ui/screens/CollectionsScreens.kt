@@ -144,75 +144,128 @@ fun BookmarksScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            NovaTopAppBar(
+                title = "Bookmarks",
+                subtitle = if (bookmarks.isNotEmpty()) "${bookmarks.size} saved" else null,
+                onNavigateBack = onBack,
+                navigationIconModifier = Modifier.testTag("bookmarks_back_button"),
+                actions = {
+                    NovaTonalIconButton(
+                        icon = Icons.Outlined.Add,
+                        contentDescription = "Add bookmark",
+                        onClick = { showAddDialog = true },
+                        modifier = Modifier.testTag("bookmarks_add_button")
+                    )
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .widthIn(max = 680.dp)
-                .align(Alignment.TopCenter)
-                .padding(horizontal = 16.dp)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .padding(horizontal = NovaSpacing.lg)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        modifier = Modifier.testTag("bookmarks_back_button")
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text("Bookmarks", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                }
-                GlassIconButton(
-                    icon = Icons.Outlined.Add,
-                    contentDescription = "Add bookmark",
-                    onClick = { showAddDialog = true },
-                    modifier = Modifier.testTag("bookmarks_add_button")
-                )
-            }
-
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search bookmarks") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                singleLine = true,
-                shape = RoundedCornerShape(22.dp),
-                colors = novaOutlinedTextFieldColors(),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (filtered.isEmpty()) {
-                EmptyCollectionState(
-                    icon = Icons.Outlined.Bookmarks,
-                    title = "No bookmarks yet",
-                    subtitle = "Save your favorite websites from the browser menu or tap + above."
-                )
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(filtered, key = { it.id }) { bm ->
-                        GlassCard(shape = RoundedCornerShape(18.dp), onClick = { onOpenUrl(bm.url) }) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search bookmarks") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = { query = "" },
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(bm.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(bm.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                IconButton(onClick = { onDeleteBookmark(bm.id) }) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete bookmark")
+                                Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = CircleShape,
+                    colors = novaOutlinedTextFieldColors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(NovaSpacing.md))
+
+                if (filtered.isEmpty()) {
+                    NovaEmptyState(
+                        icon = Icons.Outlined.Bookmarks,
+                        title = if (bookmarks.isEmpty()) "No bookmarks yet" else "No matching bookmarks",
+                        description = if (bookmarks.isEmpty()) {
+                            "Save your favorite websites from the browser menu or tap + above."
+                        } else {
+                            "Try a different title or web address."
+                        }
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                        contentPadding = PaddingValues(bottom = NovaSpacing.xxl)
+                    ) {
+                        items(filtered, key = { it.id }) { bm ->
+                            NovaCard(
+                                shape = MaterialTheme.shapes.large,
+                                onClick = { onOpenUrl(bm.url) },
+                                contentPadding = PaddingValues(horizontal = NovaSpacing.lg, vertical = NovaSpacing.md)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Bookmarks,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(NovaSpacing.md))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = bm.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = bm.url,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteBookmark(bm.id) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete bookmark")
+                                    }
                                 }
                             }
                         }
@@ -235,29 +288,33 @@ fun BookmarksScreen(
         }
         val isValidUrl = BrowserUrlUtils.isAllowedWebUrl(candidateUrl) &&
             BrowserUrlUtils.extractDisplayHost(candidateUrl).isNotBlank()
-        AlertDialog(
+        com.example.ui.components.NovaAlertDialog(
+            title = "New Bookmark",
+            icon = Icons.Outlined.Bookmarks,
             onDismissRequest = { showAddDialog = false },
-            title = { Text("New Bookmark") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, colors = novaOutlinedTextFieldColors())
-                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL") }, singleLine = true, colors = novaOutlinedTextFieldColors())
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = isValidUrl,
-                    onClick = {
-                        val resolvedTitle = title.trim().ifBlank { BrowserUrlUtils.extractDisplayHost(candidateUrl) }
-                        onAddBookmark(resolvedTitle, candidateUrl)
-                        showAddDialog = false
-                    }
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
+            confirmText = "Save",
+            confirmEnabled = isValidUrl,
+            onConfirm = {
+                val resolvedTitle = title.trim().ifBlank { BrowserUrlUtils.extractDisplayHost(candidateUrl) }
+                onAddBookmark(resolvedTitle, candidateUrl)
+                showAddDialog = false
             }
-        )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                com.example.ui.components.NovaTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = "Title",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                com.example.ui.components.NovaTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = "URL",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 }
 
@@ -270,6 +327,7 @@ fun HistoryScreen(
     onBack: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var showClearConfirm by remember { mutableStateOf(false) }
     val filtered = remember(history, query) {
         history.filter {
             query.isBlank() ||
@@ -279,84 +337,145 @@ fun HistoryScreen(
     }
     val formatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            NovaTopAppBar(
+                title = "History",
+                subtitle = if (history.isNotEmpty()) "${history.size} visits" else null,
+                onNavigateBack = onBack,
+                navigationIconModifier = Modifier.testTag("history_back_button"),
+                actions = {
+                    if (history.isNotEmpty()) {
+                        NovaTonalIconButton(
+                            icon = Icons.Outlined.DeleteSweep,
+                            contentDescription = "Clear all history",
+                            onClick = { showClearConfirm = true },
+                            modifier = Modifier.testTag("history_clear_button")
+                        )
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .widthIn(max = 680.dp)
-                .align(Alignment.TopCenter)
-                .padding(horizontal = 16.dp)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .padding(horizontal = NovaSpacing.lg)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        modifier = Modifier.testTag("history_back_button")
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text("History", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                }
-                if (history.isNotEmpty()) {
-                    GlassIconButton(
-                        icon = Icons.Outlined.DeleteSweep,
-                        contentDescription = "Clear all history",
-                        onClick = onClearAll,
-                        modifier = Modifier.testTag("history_clear_button")
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search history") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                singleLine = true,
-                shape = RoundedCornerShape(22.dp),
-                colors = novaOutlinedTextFieldColors(),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (filtered.isEmpty()) {
-                EmptyCollectionState(
-                    icon = Icons.Outlined.History,
-                    title = "No browsing history",
-                    subtitle = "Visited pages in normal tabs appear here. Incognito visits are never recorded."
-                )
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(filtered, key = { it.id }) { item ->
-                        GlassCard(shape = RoundedCornerShape(18.dp), onClick = { onOpenUrl(item.url) }) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search history") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = { query = "" },
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(item.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(formatter.format(Date(item.visitedAt)), style = MaterialTheme.typography.labelSmall, color = LocalNovaGlass.current.accent)
-                                }
-                                IconButton(onClick = { onDeleteItem(item.id) }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Remove entry")
+                                Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = CircleShape,
+                    colors = novaOutlinedTextFieldColors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(NovaSpacing.md))
+
+                if (filtered.isEmpty()) {
+                    NovaEmptyState(
+                        icon = Icons.Outlined.History,
+                        title = if (history.isEmpty()) "No browsing history" else "No matching history",
+                        description = if (history.isEmpty()) {
+                            "Visited pages in normal tabs appear here. Incognito visits are never recorded."
+                        } else {
+                            "Try another keyword or clear your search filter."
+                        }
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                        contentPadding = PaddingValues(bottom = NovaSpacing.xxl)
+                    ) {
+                        items(filtered, key = { it.id }) { item ->
+                            NovaCard(
+                                shape = MaterialTheme.shapes.large,
+                                onClick = { onOpenUrl(item.url) },
+                                contentPadding = PaddingValues(horizontal = NovaSpacing.lg, vertical = NovaSpacing.md)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = item.url,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = formatter.format(Date(item.visitedAt)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteItem(item.id) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Remove entry")
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+
+    if (showClearConfirm) {
+        com.example.ui.components.NovaAlertDialog(
+            title = "Clear Browsing History?",
+            icon = Icons.Outlined.DeleteSweep,
+            onDismissRequest = { showClearConfirm = false },
+            confirmText = "Clear All",
+            onConfirm = {
+                showClearConfirm = false
+                onClearAll()
+            }
+        ) {
+            Text(
+                text = "This removes all ${history.size} recorded visits from normal browsing history.",
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
     }
 }
