@@ -2,6 +2,9 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v2.14.1 (Build 28) — APK Compatibility Fix
+- **32-bit ARM Device Support**: Included the `armeabi-v7a` ABI in APK builds, alongside `arm64-v8a` and `x86_64`, so supported 32-bit ARM devices can install the app.
+
 ## v2.14.0 (Build 27) — Responsive UI Refinement
 - **Landscape Home Layout**: Reflowed the NOVA identity into a compact horizontal header, tightened quick actions and Favorites in short windows, prioritized the search field, and adapted the favorite grid for wider screens.
 - **Browser Chrome**: Compact-height windows use a single toolbar row with a focused quick action; other actions remain accessible through the organized menu, while taller windows retain the selected split-bar layout.
