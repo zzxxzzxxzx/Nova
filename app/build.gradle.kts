@@ -16,12 +16,12 @@ android {
     applicationId = "com.aistudio.novabrowser.qxmkzt"
     minSdk = 24
     targetSdk = 36
-    versionCode = 27
-    versionName = "2.14.0"
+    versionCode = 28
+    versionName = "2.14.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
-      abiFilters += listOf("arm64-v8a", "x86_64")
+      abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
     }
   }
 
