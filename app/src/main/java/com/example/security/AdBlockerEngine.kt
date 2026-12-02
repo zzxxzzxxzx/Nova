@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.ByteArrayInputStream
+import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 enum class BlockCategory {
@@ -36,6 +37,14 @@ data class DomainPrivacyReport(
 class AdBlockerEngine {
     private val exceptionDomains = ConcurrentHashMap.newKeySet<String>()
     private val customBlockedDomains = ConcurrentHashMap.newKeySet<String>()
+    private data class FilterSnapshot(val lists: Map<String, ParsedAdBlockFilterList>, val generation: Long)
+
+    @Volatile
+    private var filterSnapshot = FilterSnapshot(emptyMap(), 0L)
+    private val filterMatchCache = object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+            size > MAX_FILTER_MATCH_CACHE
+    }
 
     private val _domainReports = MutableStateFlow<Map<String, DomainPrivacyReport>>(emptyMap())
     val domainReports: StateFlow<Map<String, DomainPrivacyReport>> = _domainReports.asStateFlow()
@@ -60,9 +69,22 @@ class AdBlockerEngine {
         return matchesDomainSet(pageHost, exceptionDomains) != null
     }
 
-    fun builtInRuleCount(): Int = AD_DOMAINS.size + TRACKER_DOMAINS.size + PATH_AD_PATTERNS.size + PATH_TRACKER_PATTERNS.size
+    fun builtInRuleCount(): Int =
+        AD_DOMAINS.size + TRACKER_DOMAINS.size + PATH_AD_PATTERNS.size + PATH_TRACKER_PATTERNS.size +
+            filterSnapshot.lists.values.filter { it.id != CUSTOM_FILTER_ID }.sumOf { it.rules.size }
 
-    fun customRuleCount(): Int = customBlockedDomains.size + exceptionDomains.size
+    fun customRuleCount(): Int =
+        customBlockedDomains.size + exceptionDomains.size +
+            (filterSnapshot.lists[CUSTOM_FILTER_ID]?.rules?.size ?: 0)
+
+    fun unsupportedFilterRuleCount(): Int = filterSnapshot.lists.values.sumOf { it.unsupportedLineCount }
+
+    fun replaceFilterLists(lists: List<ParsedAdBlockFilterList>) {
+        synchronized(filterMatchCache) {
+            filterSnapshot = FilterSnapshot(lists.associateBy { it.id }, filterSnapshot.generation + 1L)
+            filterMatchCache.clear()
+        }
+    }
 
     /**
      * Evaluates whether a network sub-request should be blocked based on:
@@ -76,7 +98,9 @@ class AdBlockerEngine {
         requestUrl: String,
         pageUrl: String,
         adBlockerEnabled: Boolean,
-        trackerProtectionEnabled: Boolean
+        trackerProtectionEnabled: Boolean,
+        resourceType: AdBlockResourceType = AdBlockResourceType.OTHER,
+        isMainFrame: Boolean = false
     ): BlockDecision {
         if (!adBlockerEnabled && !trackerProtectionEnabled) {
             return BlockDecision(false, BlockCategory.NONE)
@@ -85,8 +109,8 @@ class AdBlockerEngine {
         val pageHost = extractHost(pageUrl)
         val reqHost = extractHost(requestUrl) ?: return BlockDecision(false, BlockCategory.NONE)
 
-        // Never block top-level main frame navigation to the page itself unless explicitly in custom blacklist
-        if (requestUrl.equals(pageUrl, ignoreCase = true) && matchesDomainSet(reqHost, customBlockedDomains) == null) {
+        // Network filters apply to subresources; only an explicit user domain rule blocks navigation.
+        if (isMainFrame && matchesDomainSet(reqHost, customBlockedDomains) == null) {
             return BlockDecision(false, BlockCategory.NONE)
         }
 
@@ -96,14 +120,13 @@ class AdBlockerEngine {
         }
 
         val isThirdParty = if (pageHost != null) isThirdPartyDomain(pageHost, reqHost) else true
+        val activeFilterSnapshot = filterSnapshot
 
-        // User custom blocklist takes precedence
-        if (adBlockerEnabled || trackerProtectionEnabled) {
-            val matchedCustom = matchesDomainSet(reqHost, customBlockedDomains)
-            if (matchedCustom != null) {
-                recordDomainReport(pageHost ?: reqHost, reqHost, BlockCategory.CUSTOM)
-                return BlockDecision(true, BlockCategory.CUSTOM, matchedCustom, isThirdParty)
-            }
+        // Explicit user rules take precedence over built-in protection and safety exceptions.
+        val matchedCustom = matchesDomainSet(reqHost, customBlockedDomains)
+        if (matchedCustom != null) {
+            recordDomainReport(pageHost ?: reqHost, reqHost, BlockCategory.CUSTOM)
+            return BlockDecision(true, BlockCategory.CUSTOM, matchedCustom, isThirdParty)
         }
 
         // Essential Safe Domains allowlist (prevents false positives in strict mode)
@@ -113,8 +136,16 @@ class AdBlockerEngine {
 
         // Ad Blocker rules (EasyList compatibility)
         if (adBlockerEnabled) {
+            if (matchesFilterExceptions(
+                activeFilterSnapshot, AdBlockFilterKind.ADS, requestUrl, reqHost, pageHost, isThirdParty, resourceType
+                )
+            ) {
+                return BlockDecision(false, BlockCategory.NONE, null, isThirdParty)
+            }
             val matchedAd = matchesDomainSet(reqHost, AD_DOMAINS)
-            if (matchedAd != null || (isThirdParty && matchesAdPath(requestUrl))) {
+            if (matchedAd != null || (isThirdParty && matchesAdPath(requestUrl)) ||
+                matchesFilterRules(activeFilterSnapshot, AdBlockFilterKind.ADS, requestUrl, reqHost, pageHost, isThirdParty, resourceType)
+            ) {
                 recordDomainReport(pageHost ?: reqHost, reqHost, BlockCategory.AD)
                 return BlockDecision(true, BlockCategory.AD, matchedAd ?: reqHost, isThirdParty)
             }
@@ -122,8 +153,16 @@ class AdBlockerEngine {
 
         // Tracker Protection rules (EasyPrivacy compatibility)
         if (trackerProtectionEnabled) {
+            if (matchesFilterExceptions(
+                activeFilterSnapshot, AdBlockFilterKind.TRACKERS, requestUrl, reqHost, pageHost, isThirdParty, resourceType
+                )
+            ) {
+                return BlockDecision(false, BlockCategory.NONE, null, isThirdParty)
+            }
             val matchedTracker = matchesDomainSet(reqHost, TRACKER_DOMAINS)
-            if (matchedTracker != null || (isThirdParty && matchesTrackerPath(requestUrl))) {
+            if (matchedTracker != null || (isThirdParty && matchesTrackerPath(requestUrl)) ||
+                matchesFilterRules(activeFilterSnapshot, AdBlockFilterKind.TRACKERS, requestUrl, reqHost, pageHost, isThirdParty, resourceType)
+            ) {
                 recordDomainReport(pageHost ?: reqHost, reqHost, BlockCategory.TRACKER)
                 return BlockDecision(true, BlockCategory.TRACKER, matchedTracker ?: reqHost, isThirdParty)
             }
@@ -250,7 +289,7 @@ class AdBlockerEngine {
 
         val normalized = rawHost.trimEnd('.').lowercase()
         if (normalized.isEmpty()) return null
-        return if (normalized.startsWith("www.")) normalized.substring(4) else normalized
+        return normalized
     }
 
     private fun extractRegistrableDomain(host: String): String {
@@ -289,8 +328,60 @@ class AdBlockerEngine {
         return PATH_TRACKER_PATTERNS.any { url.contains(it, ignoreCase = true) }
     }
 
+    private fun matchesFilterExceptions(
+        snapshot: FilterSnapshot,
+        kind: AdBlockFilterKind,
+        url: String,
+        requestHost: String,
+        pageHost: String?,
+        isThirdParty: Boolean,
+        resourceType: AdBlockResourceType
+    ): Boolean = snapshot.lists.values.any { list ->
+        list.kind == kind &&
+            matchesFilterList(snapshot.generation, list, true, url, requestHost, pageHost, isThirdParty, resourceType)
+    }
+
+    private fun matchesFilterRules(
+        snapshot: FilterSnapshot,
+        kind: AdBlockFilterKind,
+        url: String,
+        requestHost: String,
+        pageHost: String?,
+        isThirdParty: Boolean,
+        resourceType: AdBlockResourceType
+    ): Boolean = snapshot.lists.values.any { list ->
+        list.kind == kind &&
+            matchesFilterList(snapshot.generation, list, false, url, requestHost, pageHost, isThirdParty, resourceType)
+    }
+
+    private fun matchesFilterList(
+        generation: Long,
+        list: ParsedAdBlockFilterList,
+        exception: Boolean,
+        url: String,
+        requestHost: String,
+        pageHost: String?,
+        isThirdParty: Boolean,
+        resourceType: AdBlockResourceType
+    ): Boolean {
+        val key = buildString {
+            append(generation).append('|').append(list.id).append('|').append(exception).append('|').append(url).append('|')
+            append(pageHost.orEmpty()).append('|').append(isThirdParty).append('|').append(resourceType)
+        }
+        synchronized(filterMatchCache) {
+            filterMatchCache[key]?.let { return it }
+        }
+        val matched = list.candidateRules(requestHost, exception).any { rule ->
+            rule.matches(url, requestHost, pageHost, isThirdParty, resourceType)
+        }
+        synchronized(filterMatchCache) { filterMatchCache[key] = matched }
+        return matched
+    }
+
     companion object {
         const val MAX_DOMAIN_REPORTS = 30
+        private const val MAX_FILTER_MATCH_CACHE = 2_048
+        private const val CUSTOM_FILTER_ID = "custom"
         private const val MAX_TRACKED_HOSTS_PER_DOMAIN = 40
         private val MULTI_PART_TLDS = setOf(
             "co.uk", "org.uk", "gov.uk", "ac.uk",
@@ -480,5 +571,29 @@ class AdBlockerEngine {
             "/track.php",
             "/stats.php"
         )
+
+        fun resourceTypeFromHeaders(
+            headers: Map<String, String>,
+            isMainFrame: Boolean
+        ): AdBlockResourceType {
+            if (isMainFrame) return AdBlockResourceType.DOCUMENT
+            fun header(name: String): String? =
+                headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.lowercase()
+            return when (header("sec-fetch-dest")) {
+                "script" -> AdBlockResourceType.SCRIPT
+                "image" -> AdBlockResourceType.IMAGE
+                "style" -> AdBlockResourceType.STYLESHEET
+                "font" -> AdBlockResourceType.FONT
+                "audio", "video", "track" -> AdBlockResourceType.MEDIA
+                "object", "embed" -> AdBlockResourceType.OBJECT
+                "iframe", "frame" -> AdBlockResourceType.SUBDOCUMENT
+                "document" -> AdBlockResourceType.DOCUMENT
+                "empty" -> when (header("sec-fetch-mode")) {
+                    "cors", "same-origin" -> AdBlockResourceType.XMLHTTPREQUEST
+                    else -> AdBlockResourceType.OTHER
+                }
+                else -> AdBlockResourceType.OTHER
+            }
+        }
     }
 }

@@ -112,6 +112,8 @@ import com.example.media.MediaTransitionEvent
 import com.example.media.TabMediaStatus
 import com.example.media.WebMediaSnapshot
 import com.example.security.AdBlockerEngine
+import com.example.security.AdBlockFilterListRepository
+import com.example.security.ParsedAdBlockFilterList
 import com.example.security.AppLockManager
 import com.example.security.BlockCategory
 import com.example.security.CookiePrivacyManager
@@ -129,6 +131,7 @@ import com.example.voice.VoiceAction
 import com.example.voice.VoiceCommandProcessor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -141,6 +144,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import com.example.data.db.PermissionPolicy
 import com.example.data.db.SitePermissionEntity
 import com.example.data.db.SitePermissionType
@@ -159,12 +163,28 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
+data class AdBlockFilterUpdateState(
+    val isRefreshing: Boolean = false,
+    val statusMessage: String = "Using built-in protection; filter lists refresh when due.",
+    val supportedRuleCount: Int = 0,
+    val unsupportedLineCount: Int = 0,
+    val lastSuccessfulUpdateAt: Long = 0L
+)
+
 class NovaBrowserViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = NovaDatabase.getInstance(application)
     val dataRepository = BrowserDataRepository(db)
     val settingsRepository = SettingsRepository(application)
     val adBlockerEngine = AdBlockerEngine()
+    private val adBlockFilterListRepository = AdBlockFilterListRepository(application)
+    private val adBlockFilterRefreshMutex = Mutex()
+    private var loadedAdBlockCustomUrl: String? = null
+    private var loadedAdBlockFilterLists: List<ParsedAdBlockFilterList> = emptyList()
+    private var checkedAdBlockRefreshConfiguration: String? = null
+    private var adBlockFilterRefreshScheduleJob: Job? = null
+    private val _adBlockFilterUpdateState = MutableStateFlow(AdBlockFilterUpdateState())
+    val adBlockFilterUpdateState: StateFlow<AdBlockFilterUpdateState> = _adBlockFilterUpdateState.asStateFlow()
     private val safeBrowsingChecker = SafeBrowsingChecker()
     private val suggestionsClient = SearchSuggestionsClient()
     val downloadManager = NovaDownloadManager(application, dataRepository, safeBrowsingChecker)
@@ -1015,6 +1035,38 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 webViewPool.updateSettings(s)
                 downloadManager.wifiOnlyMode = s.wifiOnlyDownloads
                 downloadManager.updateStoragePreference(s.downloadTreeUri, s.downloadFolderLabel)
+                if (loadedAdBlockCustomUrl != s.customAdBlockListUrl) {
+                    val cachedLists = withContext(Dispatchers.IO) {
+                        adBlockFilterListRepository.loadCached(s.customAdBlockListUrl)
+                    }
+                    loadedAdBlockFilterLists = cachedLists
+                    adBlockerEngine.replaceFilterLists(cachedLists)
+                    loadedAdBlockCustomUrl = s.customAdBlockListUrl
+                    _adBlockFilterUpdateState.update {
+                        it.copy(
+                            supportedRuleCount = cachedLists.sumOf { list -> list.rules.size },
+                            unsupportedLineCount = cachedLists.sumOf { list -> list.unsupportedLineCount },
+                            lastSuccessfulUpdateAt = s.adBlockFilterLastSuccessAt
+                        )
+                    }
+                }
+                val refreshConfiguration =
+                    "${s.customAdBlockListUrl}|${s.adBlockFilterRefreshIntervalDays}|${s.adBlockFilterLastAttemptAt}"
+                if (checkedAdBlockRefreshConfiguration != refreshConfiguration) {
+                    checkedAdBlockRefreshConfiguration = refreshConfiguration
+                    val intervalMs = s.adBlockFilterRefreshIntervalDays * 24L * 60L * 60L * 1000L
+                    val waitMs = if (s.adBlockFilterLastAttemptAt == 0L) {
+                        0L
+                    } else {
+                        (s.adBlockFilterLastAttemptAt + intervalMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                    }
+                    adBlockFilterRefreshScheduleJob?.cancel()
+                    adBlockFilterRefreshScheduleJob = viewModelScope.launch {
+                        if (waitMs > 0L) delay(waitMs)
+                        adBlockFilterRefreshScheduleJob = null
+                        viewModelScope.launch { refreshAdBlockFilterListsInternal(s.customAdBlockListUrl) }
+                    }
+                }
             }
         }
 
@@ -4615,6 +4667,60 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun updateSafeBrowsing(v: Boolean) = viewModelScope.launch { settingsRepository.updateSafeBrowsing(v) }
     fun updateAdBlocker(v: Boolean) = viewModelScope.launch { settingsRepository.updateAdBlocker(v) }
     fun updateTrackerProtection(v: Boolean) = viewModelScope.launch { settingsRepository.updateTrackerProtection(v) }
+    fun updateCustomAdBlockListUrl(url: String) = viewModelScope.launch {
+        val normalized = url.trim()
+        settingsRepository.updateCustomAdBlockListUrl(normalized)
+        if (normalized.isNotEmpty()) refreshAdBlockFilterListsInternal(normalized)
+    }
+    fun updateAdBlockFilterRefreshIntervalDays(days: Int) =
+        viewModelScope.launch { settingsRepository.updateAdBlockFilterRefreshIntervalDays(days) }
+    fun refreshAdBlockFilterLists() =
+        viewModelScope.launch { refreshAdBlockFilterListsInternal(settings.value.customAdBlockListUrl) }
+
+    private suspend fun refreshAdBlockFilterListsInternal(customUrl: String) {
+        if (!adBlockFilterRefreshMutex.tryLock()) return
+        val attemptAt = System.currentTimeMillis()
+        _adBlockFilterUpdateState.update { it.copy(isRefreshing = true, statusMessage = "Updating filter lists…") }
+        try {
+            val result = withContext(Dispatchers.IO) {
+                adBlockFilterListRepository.refresh(customUrl, loadedAdBlockFilterLists)
+            }
+            loadedAdBlockFilterLists = result.lists
+            withContext(Dispatchers.IO) { adBlockerEngine.replaceFilterLists(result.lists) }
+            loadedAdBlockCustomUrl = customUrl
+            val successAt = attemptAt.takeIf { result.updatedListIds.isNotEmpty() }
+            settingsRepository.recordAdBlockFilterRefresh(attemptAt, successAt)
+            val sourceNames = result.updatedListIds.mapNotNull { id ->
+                when (id) {
+                    "easylist" -> "EasyList"
+                    "easyprivacy" -> "EasyPrivacy"
+                    "custom" -> "Custom list"
+                    else -> null
+                }
+            }
+            val statusMessage = when {
+                result.errors.isEmpty() -> if (sourceNames.isEmpty()) "Filter lists are up to date." else "Updated ${sourceNames.joinToString()}."
+                result.updatedListIds.isEmpty() -> "Update failed; keeping the last available lists. ${result.errors.values.first()}"
+                else -> "Updated ${sourceNames.joinToString()}; unavailable lists are using saved copies."
+            }
+            _adBlockFilterUpdateState.value = AdBlockFilterUpdateState(
+                isRefreshing = false,
+                statusMessage = statusMessage,
+                supportedRuleCount = result.lists.sumOf { it.rules.size },
+                unsupportedLineCount = result.lists.sumOf { it.unsupportedLineCount },
+                lastSuccessfulUpdateAt = successAt ?: settings.value.adBlockFilterLastSuccessAt
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            settingsRepository.recordAdBlockFilterRefresh(attemptAt)
+            _adBlockFilterUpdateState.update {
+                it.copy(isRefreshing = false, statusMessage = "Update failed; keeping the last available lists. ${error.message ?: "Unexpected error"}")
+            }
+        } finally {
+            adBlockFilterRefreshMutex.unlock()
+        }
+    }
     fun updateHttpsOnlyWarning(v: Boolean) = viewModelScope.launch { settingsRepository.updateHttpsOnlyWarning(v) }
     fun updateBlockThirdPartyCookies(v: Boolean) = viewModelScope.launch { settingsRepository.updateBlockThirdPartyCookies(v) }
     fun updateAntiFingerprinting(enabled: Boolean) {

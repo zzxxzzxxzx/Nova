@@ -2,6 +2,12 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v2.15.0 (Build 29) — AdBlock Filter Engine Upgrade
+- **Filter Compatibility**: Added a bounded EasyList-style parser for domain and URL patterns, allow exceptions, third-party rules, and common resource types; unsupported cosmetic, scriptlet, and option syntax is counted and reported rather than silently treated as supported.
+- **Subscribed Lists**: Added HTTPS EasyList and EasyPrivacy subscriptions, optional custom HTTPS plain-text lists, configurable 1/7/30-day refresh intervals, manual refresh, bounded downloads, content validation, and atomic local last-known-good caches.
+- **Matching & WebView Integration**: Compile filters off the UI thread, atomically apply compiled snapshots, cache repeated match results, classify request resource types, and keep top-level navigation and essential resources protected from ordinary network filters.
+- **Settings & Privacy**: Added list status, supported/unsupported counts, update controls, and compatibility notes to Ad Blocker settings. Lists are stored locally; rules are data-only and cannot execute code.
+
 ## v2.14.0 (Build 27) — Responsive UI Refinement
 - **Landscape Home Layout**: Reflowed the NOVA identity into a compact horizontal header, tightened quick actions and Favorites in short windows, prioritized the search field, and adapted the favorite grid for wider screens.
 - **Browser Chrome**: Compact-height windows use a single toolbar row with a focused quick action; other actions remain accessible through the organized menu, while taller windows retain the selected split-bar layout.

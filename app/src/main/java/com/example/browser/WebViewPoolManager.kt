@@ -997,7 +997,12 @@ class WebViewPoolManager(
                         requestUrl = reqUrl,
                         pageUrl = pageUrl,
                         adBlockerEnabled = settingsSnapshot.adBlockerEnabled,
-                        trackerProtectionEnabled = settingsSnapshot.trackerProtectionEnabled
+                        trackerProtectionEnabled = settingsSnapshot.trackerProtectionEnabled,
+                        resourceType = AdBlockerEngine.resourceTypeFromHeaders(
+                            request.requestHeaders.orEmpty(),
+                            request.isForMainFrame
+                        ),
+                        isMainFrame = request.isForMainFrame
                     )
                     if (decision.shouldBlock) {
                         callbacks.onResourceBlocked(tabId, decision.category)
@@ -1572,7 +1577,12 @@ class WebViewPoolManager(
                             requestUrl = reqUrl,
                             pageUrl = pageUrl,
                             adBlockerEnabled = s.adBlockerEnabled,
-                            trackerProtectionEnabled = s.trackerProtectionEnabled
+                            trackerProtectionEnabled = s.trackerProtectionEnabled,
+                            resourceType = AdBlockerEngine.resourceTypeFromHeaders(
+                                request.requestHeaders.orEmpty(),
+                                request.isForMainFrame
+                            ),
+                            isMainFrame = request.isForMainFrame
                         )
                         if (decision.shouldBlock) adBlockerEngine.emptyWebResponse() else null
                     } catch (_: Throwable) {
