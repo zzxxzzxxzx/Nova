@@ -2,19 +2,11 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
-## v2.15.2 (Build 31) — NOVA Homepage Redesign
-- **Focused Homepage**: Rebuilt the home surface around the centered NOVA identity, a compact profile switcher, search with voice and QR actions, AI Mode, Incognito, and a customizable Quick Access grid for Google, YouTube, Facebook, and X.
-- **Navigation and Content**: Replaced the home bottom navigation with Home, dynamic Tabs, Downloads, and Menu while keeping bookmarks, history, reading list, profiles, settings, and other destinations available. Removed only Continue Browsing and Reading List homepage previews.
-- **Visual Refresh**: Applied a deep navy backdrop with subtle flowing blue gradients and a responsive, uncluttered layout; preserved wallpaper customization, profile data, and existing favorite management.
-
-## v2.15.1 (Build 30) — Homepage Design Foundation
-- **Premium Homepage Refresh**: Replaced the oversized centered identity and crowded utility row with compact NOVA branding, profile and protection entry points, and a prominent reusable search/address field while retaining search engine selection, voice input, QR scanning, and suggestions.
-- **Personalized Shortcuts**: Refined the responsive favorites grid and customization entry point, with clearer empty-state guidance and preserved reorder, edit, color, and remove actions.
-- **Continue Browsing & Saved Content**: Separated recent visits from bookmarks, grouped bookmark previews by folder, and added a profile-aware Reading List preview with clear empty states and direct navigation.
-- **Material 3 Foundation**: Tightened shared shape and elevation tokens, refined search, card, menu, dialog, and bottom-navigation surfaces, and retained system light/dark, custom accent, density, wallpaper, accessibility, and reduced-motion behavior.
-
-## v2.14.1 (Build 28) — APK Compatibility Fix
-- **32-bit ARM Device Support**: Included the `armeabi-v7a` ABI in APK builds, alongside `arm64-v8a` and `x86_64`, so supported 32-bit ARM devices can install the app.
+## v2.15.0 (Build 29) — AdBlock Filter Engine Upgrade
+- **Filter Compatibility**: Added a bounded EasyList-style parser for domain and URL patterns, allow exceptions, third-party rules, and common resource types; unsupported cosmetic, scriptlet, and option syntax is counted and reported rather than silently treated as supported.
+- **Subscribed Lists**: Added HTTPS EasyList and EasyPrivacy subscriptions, optional custom HTTPS plain-text lists, configurable 1/7/30-day refresh intervals, manual refresh, bounded downloads, content validation, and atomic local last-known-good caches.
+- **Matching & WebView Integration**: Compile filters off the UI thread, atomically apply compiled snapshots, cache repeated match results, classify request resource types, and keep top-level navigation and essential resources protected from ordinary network filters.
+- **Settings & Privacy**: Added list status, supported/unsupported counts, update controls, and compatibility notes to Ad Blocker settings. Lists are stored locally; rules are data-only and cannot execute code.
 
 ## v2.14.0 (Build 27) — Responsive UI Refinement
 - **Landscape Home Layout**: Reflowed the NOVA identity into a compact horizontal header, tightened quick actions and Favorites in short windows, prioritized the search field, and adapted the favorite grid for wider screens.

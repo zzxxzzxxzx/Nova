@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -15,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,15 +24,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesomeMotion
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
@@ -45,13 +47,13 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -64,10 +66,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,10 +80,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -90,99 +93,75 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.browser.BrowserUrlUtils
+import com.example.data.db.BookmarkEntity
 import com.example.data.db.BrowserProfileEntity
 import com.example.data.db.FavoriteEntity
+import com.example.data.db.HistoryEntity
 import com.example.data.settings.BrowserSettings
+import com.example.data.settings.QuickLinkItem
 import com.example.data.settings.SearchEngine
 import com.example.ui.components.NovaAlertDialog
+import com.example.ui.components.NovaFab
 import com.example.ui.components.NovaNavDestination
 import com.example.ui.components.NovaNavigationBar
-import com.example.ui.components.NovaSectionHeader
 import com.example.ui.components.NovaSearchBarPill
+import com.example.ui.components.NovaSegmentedControl
 import com.example.ui.components.NovaTextField
+import com.example.ui.components.NovaTonalIconButton
+import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.NovaElevation
 import com.example.ui.theme.NovaOrbLogo
 import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.contrastOn
 import com.example.ui.wallpaper.HomepageWallpaperCanvas
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 private val ACTION_PILL_HEIGHT = 50.dp
-private const val AI_MODE_URL =
-    "https://www.google.com/search?num=10&channel=iphone_bm&sxsrf=AKL5yDjTjcMZ_8LsHoIeIJH-XmmRrmsTcA%3A1796227436966&udm=50&cs=1&zs=1"
+private val QUICK_TILE_HEIGHT = 76.dp
 
 private sealed interface FavoriteGridSlot {
     data class Site(val index: Int, val entity: FavoriteEntity) : FavoriteGridSlot
     data object AddTile : FavoriteGridSlot
 }
 
-@Composable
-private fun NovaHomeBackdrop(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier.background(
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF071326).copy(alpha = 0.9f),
-                    Color(0xFF091A34).copy(alpha = 0.84f),
-                    Color(0xFF060F20).copy(alpha = 0.91f)
-                )
-            )
-        )
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val upperFlow = Path().apply {
-                moveTo(0f, size.height * 0.03f)
-                cubicTo(
-                    size.width * 0.28f, size.height * 0.12f,
-                    size.width * 0.12f, size.height * 0.28f,
-                    size.width * 0.45f, size.height * 0.31f
-                )
-                cubicTo(
-                    size.width * 0.72f, size.height * 0.34f,
-                    size.width * 0.84f, size.height * 0.16f,
-                    size.width, size.height * 0.23f
-                )
-                lineTo(size.width, 0f)
-                close()
-            }
-            drawPath(
-                path = upperFlow,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF164A85).copy(alpha = 0.32f),
-                        Color(0xFF12345F).copy(alpha = 0.08f)
-                    ),
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, size.height * 0.36f)
-                )
-            )
+private enum class HomeRecentsTab(val label: String) {
+    RECENT("Recent"),
+    BOOKMARKS("Bookmarks")
+}
 
-            val lowerFlow = Path().apply {
-                moveTo(0f, size.height * 0.72f)
-                cubicTo(
-                    size.width * 0.24f, size.height * 0.64f,
-                    size.width * 0.48f, size.height * 0.83f,
-                    size.width * 0.68f, size.height * 0.76f
-                )
-                cubicTo(
-                    size.width * 0.82f, size.height * 0.7f,
-                    size.width * 0.9f, size.height * 0.66f,
-                    size.width, size.height * 0.71f
-                )
-                lineTo(size.width, size.height)
-                lineTo(0f, size.height)
-                close()
-            }
-            drawPath(
-                path = lowerFlow,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF0D2B51).copy(alpha = 0.04f),
-                        Color(0xFF123A68).copy(alpha = 0.24f)
-                    ),
-                    start = Offset(0f, size.height * 0.7f),
-                    end = Offset(size.width, size.height)
-                )
+@Composable
+private fun FeatureDiscoveryAction(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = NovaSpacing.sm, horizontal = NovaSpacing.xs),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
             )
         }
     }
@@ -220,46 +199,54 @@ fun HomeScreen(
     activeProfile: BrowserProfileEntity? = null,
     onOpenProfiles: () -> Unit = {},
     onOpenPrivacySettings: () -> Unit = {},
+    onDismissFeatureDiscovery: () -> Unit = {},
     onOpenClipboardManager: () -> Unit = {},
     onOpenPageComparison: () -> Unit = {},
     onOpenImageSearch: () -> Unit = {},
-    onOpenAutomation: () -> Unit = {}
+    onOpenAutomation: () -> Unit = {},
+    recentHistory: List<HistoryEntity> = emptyList(),
+    bookmarks: List<BookmarkEntity> = emptyList()
 ) {
-    val originalColorScheme = MaterialTheme.colorScheme
-    val homeColorScheme = originalColorScheme.copy(
-        primary = Color(0xFF72B7FF),
-        onPrimary = Color(0xFF062248),
-        primaryContainer = Color(0xFF17365D),
-        onPrimaryContainer = Color(0xFFD8E9FF),
-        secondary = Color(0xFF9FC7F7),
-        onSecondary = Color(0xFF102742),
-        secondaryContainer = Color(0xFF203B5D),
-        onSecondaryContainer = Color(0xFFDCEBFF),
-        background = Color(0xFF071326),
-        onBackground = Color(0xFFEAF2FF),
-        surface = Color(0xFF0A172B),
-        onSurface = Color(0xFFEAF2FF),
-        surfaceVariant = Color(0xFF17263C),
-        onSurfaceVariant = Color(0xFFB7C6DA),
-        surfaceContainerLowest = Color(0xFF081326),
-        surfaceContainerLow = Color(0xFF0E1D34),
-        surfaceContainer = Color(0xFF12223A),
-        surfaceContainerHigh = Color(0xFF172A45),
-        surfaceContainerHighest = Color(0xFF1D314E),
-        outline = Color(0xFF667C99),
-        outlineVariant = Color(0xFF344A68)
-    )
-    MaterialTheme(
-        colorScheme = homeColorScheme,
-        typography = MaterialTheme.typography,
-        shapes = MaterialTheme.shapes
-    ) {
+    val glass = LocalNovaGlass.current
     val compactHeight = LocalConfiguration.current.screenHeightDp < 520
     var showMoreMenu by remember { mutableStateOf(false) }
     var showEngineMenu by remember { mutableStateOf(false) }
     var showAddFavoriteDialog by remember { mutableStateOf(false) }
     var editingFavorite by remember { mutableStateOf<FavoriteEntity?>(null) }
-    var showAllFavorites by remember { mutableStateOf(false) }
+    var selectedRecentsTabIndex by remember { mutableIntStateOf(0) }
+
+    val totalBlocked = settings.totalAdsBlocked + settings.totalTrackersBlocked
+    val greeting = remember(isIncognito) {
+        if (isIncognito) {
+            "Private Session"
+        } else {
+            when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+                in 5..11 -> "Good morning"
+                in 12..16 -> "Good afternoon"
+                else -> "Good evening"
+            }
+        }
+    }
+    val dateLabel = remember {
+        SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date())
+    }
+
+    val deduplicatedRecent = remember(recentHistory) {
+        recentHistory.distinctBy { it.url }.take(4)
+    }
+    val topBookmarks = remember(bookmarks) {
+        bookmarks.take(4)
+    }
+    val showRecentsSection = !isIncognito && (deduplicatedRecent.isNotEmpty() || topBookmarks.isNotEmpty())
+    val activeRecentsTab = if (selectedRecentsTabIndex == 1 || deduplicatedRecent.isEmpty()) {
+        if (topBookmarks.isNotEmpty() && (selectedRecentsTabIndex == 1 || deduplicatedRecent.isEmpty())) {
+            HomeRecentsTab.BOOKMARKS
+        } else {
+            HomeRecentsTab.RECENT
+        }
+    } else {
+        HomeRecentsTab.RECENT
+    }
 
     val navDestinations = remember(tabCount) {
         listOf(
@@ -271,28 +258,42 @@ fun HomeScreen(
                 testTag = "bottom_nav_home"
             ),
             NovaNavDestination(
+                id = "bookmarks",
+                label = "Bookmarks",
+                selectedIcon = Icons.Filled.Bookmarks,
+                unselectedIcon = Icons.Outlined.Bookmarks,
+                testTag = "bottom_nav_bookmarks"
+            ),
+            NovaNavDestination(
+                id = "reading",
+                label = "Reading",
+                selectedIcon = Icons.AutoMirrored.Filled.MenuBook,
+                unselectedIcon = Icons.AutoMirrored.Outlined.MenuBook,
+                testTag = "bottom_nav_reading_list"
+            ),
+            NovaNavDestination(
                 id = "tabs",
                 label = "Tabs",
                 selectedIcon = Icons.Filled.Layers,
                 unselectedIcon = Icons.Outlined.Layers,
                 badgeCount = tabCount,
                 testTag = "bottom_nav_all_tabs"
-            ),
-            NovaNavDestination(
-                id = "downloads",
-                label = "Downloads",
-                selectedIcon = Icons.Outlined.Download,
-                unselectedIcon = Icons.Outlined.Download,
-                testTag = "bottom_nav_downloads"
-            ),
-            NovaNavDestination(
-                id = "menu",
-                label = "Menu",
-                selectedIcon = Icons.Outlined.MoreVert,
-                unselectedIcon = Icons.Outlined.MoreVert,
-                testTag = "bottom_nav_menu"
             )
         )
+    }
+
+    val orderedQuickLinks = remember(settings.enabledQuickLinks) {
+        QuickLinkItem.entries.filter { it in settings.enabledQuickLinks }
+    }
+
+    val wallpaperTextShadow = remember(glass.isDark) {
+        if (glass.isDark) {
+            Shadow(
+                color = Color(0x99000000),
+                offset = Offset(0f, 1.5f),
+                blurRadius = 4f
+            )
+        } else null
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -301,21 +302,28 @@ fun HomeScreen(
             isIncognito = isIncognito,
             modifier = Modifier.fillMaxSize()
         )
-        NovaHomeBackdrop(modifier = Modifier.fillMaxSize())
 
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
             contentWindowInsets = WindowInsets.statusBars,
+            floatingActionButton = {
+                NovaFab(
+                    icon = Icons.Outlined.Add,
+                    contentDescription = "New Tab",
+                    onClick = onCreateNewTab,
+                    modifier = Modifier.testTag("bottom_nav_new_tab")
+                )
+            },
             bottomBar = {
                 NovaNavigationBar(
                     destinations = navDestinations,
                     selectedId = "home",
                     onSelect = { dest ->
                         when (dest.id) {
+                            "bookmarks" -> onOpenBookmarks()
+                            "reading" -> onOpenReadingList()
                             "tabs" -> onOpenTabOverview()
-                            "downloads" -> onOpenDownloads()
-                            "menu" -> showMoreMenu = true
                             else -> Unit
                         }
                     },
@@ -334,45 +342,47 @@ fun HomeScreen(
                         .widthIn(max = NovaContentMaxWidth)
                         .align(Alignment.TopCenter),
                     contentPadding = PaddingValues(
-                        start = NovaSpacing.lg,
-                        end = NovaSpacing.lg,
-                        top = NovaSpacing.sm,
-                        bottom = NovaSpacing.lg
+                        start = NovaSpacing.xl,
+                        end = NovaSpacing.xl,
+                        top = NovaSpacing.md,
+                        bottom = 88.dp
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Balanced brand and entry points.
+                    // Material 3 Top Utility Header
                     item(key = "home_header") {
-                        Box(
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                modifier = Modifier.align(Alignment.CenterStart),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                IconButton(
+                                NovaTonalIconButton(
+                                    icon = if (isEditingFavorites) Icons.Outlined.Check else Icons.Outlined.Edit,
+                                    contentDescription = "Edit homepage shortcuts",
                                     onClick = onToggleEditFavorites,
-                                    modifier = Modifier.testTag("home_favorites_customize")
-                                ) {
-                                    Icon(
-                                        imageVector = if (isEditingFavorites) Icons.Outlined.Check else Icons.Outlined.Edit,
-                                        contentDescription = if (isEditingFavorites) "Finish customizing Quick Access" else "Customize Quick Access",
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                    containerColor = if (isEditingFavorites) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    contentColor = if (isEditingFavorites) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.testTag("home_edit_button")
+                                )
                                 Box {
-                                    IconButton(
+                                    NovaTonalIconButton(
+                                        icon = Icons.Outlined.MoreVert,
+                                        contentDescription = "More options",
                                         onClick = { showMoreMenu = true },
                                         modifier = Modifier.testTag("home_more_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.MoreVert,
-                                            contentDescription = "More options",
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
+                                    )
                                     DropdownMenu(
                                         expanded = showMoreMenu,
                                         onDismissRequest = { showMoreMenu = false },
@@ -393,14 +403,6 @@ fun HomeScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Bookmarks") },
-                                            leadingIcon = { Icon(Icons.Outlined.Bookmarks, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onOpenBookmarks()
-                                            }
-                                        )
-                                        DropdownMenuItem(
                                             text = { Text("History") },
                                             leadingIcon = { Icon(Icons.Outlined.History, null) },
                                             onClick = {
@@ -409,74 +411,11 @@ fun HomeScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Reading List") },
-                                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onOpenReadingList()
-                                            }
-                                        )
-                                        DropdownMenuItem(
                                             text = { Text("Notes & Highlights") },
                                             leadingIcon = { Icon(Icons.Outlined.Edit, null) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 onOpenNotes()
-                                            }
-                                        )
-                                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                        Text(
-                                            text = "Browse",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("New Tab") },
-                                            leadingIcon = { Icon(Icons.Outlined.Add, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onCreateNewTab()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Incognito") },
-                                            leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onOpenIncognitoTab()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Wallpaper Studio") },
-                                            leadingIcon = { Icon(Icons.Outlined.Palette, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onOpenWallpaperStudio()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Profiles") },
-                                            leadingIcon = { Icon(Icons.Filled.Layers, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onOpenProfiles()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Security Dashboard") },
-                                            leadingIcon = { Icon(Icons.Outlined.Shield, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onOpenSecurityDashboard()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Privacy & Security") },
-                                            leadingIcon = { Icon(Icons.Outlined.Shield, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onOpenPrivacySettings()
                                             }
                                         )
                                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -521,19 +460,10 @@ fun HomeScreen(
                                         )
                                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                                         Text(
-                                            text = "More",
+                                            text = "Support",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Settings") },
-                                            leadingIcon = { Icon(Icons.Outlined.Settings, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onOpenSettings()
-                                            },
-                                            modifier = Modifier.testTag("home_settings_button")
                                         )
                                         DropdownMenuItem(
                                             text = { Text("NOVA Diagnostics") },
@@ -548,72 +478,196 @@ fun HomeScreen(
                             }
 
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                NovaOrbLogo(size = 26.dp)
-                                Text(
-                                    text = "NOVA",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 2.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-
-                            if (!isIncognito) {
+                                if (!isIncognito && activeProfile != null) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                        ),
+                                        onClick = onOpenProfiles,
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 44.dp)
+                                            .testTag("home_profile_switcher")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = NovaSpacing.md, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            ProfileAvatarBadge(profile = activeProfile, size = 22.dp)
+                                            Text(
+                                                text = activeProfile.name,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 72.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     border = BorderStroke(
                                         1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                                     ),
-                                    onClick = onOpenProfiles,
+                                    onClick = onOpenSecurityDashboard,
                                     modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .size(48.dp)
-                                        .testTag("home_profile_switcher")
+                                        .defaultMinSize(minHeight = 44.dp)
+                                        .testTag("home_shield_badge")
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (activeProfile != null) {
-                                            ProfileAvatarBadge(profile = activeProfile, size = 40.dp)
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Person,
-                                                contentDescription = "Switch profile",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Shield,
+                                            contentDescription = "Blocked trackers and ads",
+                                            tint = if (settings.adBlockerEnabled) {
+                                                glass.successColor
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = totalBlocked.toString(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+
+                                NovaTonalIconButton(
+                                    icon = Icons.Outlined.Settings,
+                                    contentDescription = "Settings",
+                                    onClick = onOpenSettings,
+                                    modifier = Modifier.testTag("home_settings_button")
+                                )
+                            }
+                        }
+                    }
+
+                    // Brand Identity & Concise Greeting
+                    item(key = "home_brand") {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Spacer(modifier = Modifier.height(if (compactHeight) NovaSpacing.sm else if (glass.compactMode) 16.dp else 22.dp))
+                            if (compactHeight) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    NovaOrbLogo(size = 40.dp)
+                                    Column {
+                                        Text(
+                                            text = "NOVA",
+                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                letterSpacing = 3.sp,
+                                                shadow = wallpaperTextShadow
+                                            ),
+                                            color = MaterialTheme.colorScheme.onBackground
+                                        )
+                                        if (settings.showGreeting) {
+                                            Text(
+                                                text = greeting,
+                                                style = MaterialTheme.typography.labelMedium.copy(shadow = wallpaperTextShadow),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
                                 }
+                            } else {
+                                NovaOrbLogo(size = if (glass.compactMode) 56.dp else 64.dp)
+                                Spacer(modifier = Modifier.height(NovaSpacing.md))
+                                Text(
+                                    text = "NOVA",
+                                    style = MaterialTheme.typography.displayMedium.copy(
+                                        letterSpacing = 5.sp,
+                                        shadow = wallpaperTextShadow
+                                    ),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    textAlign = TextAlign.Center
+                                )
+
+                                if (settings.showGreeting) {
+                                    Spacer(modifier = Modifier.height(NovaSpacing.xs))
+                                    Text(
+                                        text = greeting,
+                                        style = MaterialTheme.typography.titleLarge.copy(shadow = wallpaperTextShadow),
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
                             }
+
+                            if (settings.showDateAndProtection) {
+                                Spacer(modifier = Modifier.height(NovaSpacing.xs))
+                                val protectionText = when {
+                                    isIncognito -> "Isolated cookies & storage • No history saved"
+                                    settings.adBlockerEnabled && settings.safeBrowsingEnabled -> "$dateLabel • Shield Active"
+                                    else -> "$dateLabel • Standard Mode"
+                                }
+                                Text(
+                                    text = protectionText,
+                                    style = MaterialTheme.typography.bodyMedium.copy(shadow = wallpaperTextShadow),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(if (compactHeight) NovaSpacing.md else NovaSpacing.xl))
                         }
                     }
 
                     // Material 3 Search Bar Pill with Compact Search Engine Selector
                     item(key = "home_search") {
-                        Spacer(modifier = Modifier.height(if (compactHeight) NovaSpacing.sm else NovaSpacing.lg))
                         NovaSearchBarPill(
                             placeholder = if (isIncognito) "Search privately or type URL" else "Search or type URL",
                             onClick = onOpenSearchFocus,
                             modifier = Modifier
-                                .widthIn(max = 680.dp)
+                                .widthIn(max = 720.dp)
                                 .fillMaxWidth()
                                 .testTag("home_search_bar"),
                             leadingContent = {
                                 Box {
-                                    IconButton(
-                                        onClick = { showEngineMenu = true },
+                                    Surface(
                                         modifier = Modifier
-                                            .size(40.dp)
-                                            .testTag("search_engine_selector")
+                                            .defaultMinSize(minHeight = 40.dp)
+                                            .clip(CircleShape)
+                                            .clickable { showEngineMenu = true }
+                                            .testTag("search_engine_selector"),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Search,
-                                            contentDescription = "Search engine: ${settings.searchEngine.label}",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = settings.searchEngine.shortBadge,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                                contentDescription = "Select search engine: ${settings.searchEngine.label}",
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                     DropdownMenu(
                                         expanded = showEngineMenu,
@@ -665,18 +719,6 @@ fun HomeScreen(
                             },
                             trailingContent = {
                                 IconButton(
-                                    onClick = onOpenVoiceSearch,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("home_voice_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Mic,
-                                        contentDescription = "Voice search",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                IconButton(
                                     onClick = onOpenQrScanner,
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
@@ -688,83 +730,206 @@ fun HomeScreen(
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                IconButton(
+                                    onClick = onOpenVoiceSearch,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("home_voice_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Mic,
+                                        contentDescription = "Voice search",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         )
                     }
 
-                    // Primary browsing actions
+                    // Primary Mode Pills & Quick Links
                     item(key = "home_quick_actions") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = NovaSpacing.sm),
-                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
-                        ) {
-                            PrimaryHomeActionPill(
-                                label = "AI Mode",
-                                icon = Icons.Outlined.AutoAwesome,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                selected = false,
-                                onClick = { onOpenFavoriteUrl(AI_MODE_URL, false) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("home_ai_mode_button")
-                            )
-                            PrimaryHomeActionPill(
-                                label = "Incognito",
-                                icon = Icons.Outlined.VisibilityOff,
-                                iconTint = if (isIncognito) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                selected = isIncognito,
-                                onClick = onOpenIncognitoTab,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("home_incognito_button")
-                            )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Spacer(modifier = Modifier.height(NovaSpacing.md))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.md)
+                            ) {
+                                PrimaryHomeActionPill(
+                                    label = "Wallpaper Studio",
+                                    icon = Icons.Outlined.Palette,
+                                    iconTint = MaterialTheme.colorScheme.primary,
+                                    selected = false,
+                                    onClick = onOpenWallpaperStudio,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("home_wallpaper_studio_button")
+                                )
+                                PrimaryHomeActionPill(
+                                    label = "Incognito",
+                                    icon = Icons.Outlined.VisibilityOff,
+                                    iconTint = if (isIncognito) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    selected = isIncognito,
+                                    onClick = onOpenIncognitoTab,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("home_incognito_button")
+                                )
+                            }
+
+                            if (settings.showQuickLinks && orderedQuickLinks.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(NovaSpacing.md))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    orderedQuickLinks.forEach { item ->
+                                        val (icon, action) = when (item) {
+                                            QuickLinkItem.BOOKMARKS -> Icons.Outlined.Bookmarks to onOpenBookmarks
+                                            QuickLinkItem.HISTORY -> Icons.Outlined.History to onOpenHistory
+                                            QuickLinkItem.ADBLOCK -> Icons.Outlined.Shield to onOpenSecurityDashboard
+                                            QuickLinkItem.SETTINGS -> Icons.Outlined.Settings to onOpenSettings
+                                        }
+                                        QuickLinkTile(
+                                            label = item.label,
+                                            icon = icon,
+                                            onClick = action,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("quick_link_${item.name.lowercase()}")
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    // Quick Access
+                    if (!isIncognito && settings.showFeatureDiscovery) {
+                        item(key = "home_feature_discovery") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Spacer(modifier = Modifier.height(NovaSpacing.md))
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                    ),
+                                    tonalElevation = 2.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("home_feature_discovery_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(NovaSpacing.md),
+                                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Explore your privacy tools",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            TextButton(
+                                                onClick = onDismissFeatureDiscovery,
+                                                modifier = Modifier.testTag("home_feature_discovery_dismiss")
+                                            ) {
+                                                Text("Hide")
+                                            }
+                                        }
+                                        if (!compactHeight) {
+                                            Text(
+                                                text = "Keep spaces separate with profiles, review built-in protections, or browse privately.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
+                                        ) {
+                                            FeatureDiscoveryAction(
+                                                label = "Profiles",
+                                                icon = Icons.Filled.Layers,
+                                                onClick = onOpenProfiles,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("home_discover_profiles")
+                                            )
+                                            FeatureDiscoveryAction(
+                                                label = "Protection",
+                                                icon = Icons.Outlined.Shield,
+                                                onClick = onOpenPrivacySettings,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("home_discover_privacy")
+                                            )
+                                            FeatureDiscoveryAction(
+                                                label = "Private",
+                                                icon = Icons.Outlined.VisibilityOff,
+                                                onClick = onOpenIncognitoTab,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("home_discover_private")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Favorites Grid
                     if (settings.showFavorites) {
                         item(key = "home_favorites") {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                Spacer(modifier = Modifier.height(if (compactHeight) NovaSpacing.lg else NovaSpacing.xxl))
-                                NovaSectionHeader(
-                                    title = "Quick Access",
-                                    actionLabel = if (showAllFavorites) "Show Less" else "See All",
-                                    onAction = { showAllFavorites = !showAllFavorites },
-                                    actionModifier = Modifier.testTag("home_quick_access_see_all")
-                                )
-                                Spacer(modifier = Modifier.height(NovaSpacing.md))
-                                if (favorites.isEmpty()) {
+                                Spacer(modifier = Modifier.height(NovaSpacing.xl))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        text = "Add your favorite sites for one-tap access.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(bottom = NovaSpacing.sm)
+                                        text = "Favorites",
+                                        style = MaterialTheme.typography.titleMedium.copy(shadow = wallpaperTextShadow),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onBackground
                                     )
+                                    TextButton(
+                                        onClick = onToggleEditFavorites,
+                                        modifier = Modifier.testTag("home_favorites_customize")
+                                    ) {
+                                        Text(if (isEditingFavorites) "Done" else "Customize")
+                                    }
                                 }
+                                Spacer(modifier = Modifier.height(NovaSpacing.xs))
 
                                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                                     val columns = when {
                                         maxWidth >= 760.dp -> 6
-                                        maxWidth >= 300.dp -> 5
-                                        maxWidth >= 270.dp -> 4
+                                        maxWidth >= 560.dp -> 5
+                                        maxWidth >= 300.dp -> 4
                                         else -> 3
                                     }
                                     val tileHeight = when {
                                         compactHeight && isEditingFavorites -> 96.dp
-                                        compactHeight -> 80.dp
-                                        isEditingFavorites -> 104.dp
-                                        else -> 88.dp
+                                        compactHeight -> 82.dp
+                                        isEditingFavorites -> 108.dp
+                                        else -> 94.dp
                                     }
-                                    val visibleFavorites = if (showAllFavorites) favorites else favorites.take(4)
-                                    val rows = remember(visibleFavorites, columns) {
+                                    val rows = remember(favorites, columns) {
                                         val slots = buildList {
-                                            visibleFavorites.forEachIndexed { idx, fav -> add(FavoriteGridSlot.Site(idx, fav)) }
+                                            favorites.forEachIndexed { idx, fav -> add(FavoriteGridSlot.Site(idx, fav)) }
                                             add(FavoriteGridSlot.AddTile)
                                         }
                                         slots.chunked(columns)
@@ -777,7 +942,7 @@ fun HomeScreen(
                                         rows.forEach { rowSlots ->
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 rowSlots.forEach { slot ->
                                                     when (slot) {
@@ -793,7 +958,7 @@ fun HomeScreen(
                                                                     favorite = fav,
                                                                     isEditing = isEditingFavorites,
                                                                     canMoveLeft = index > 0,
-                                                                    canMoveRight = index < visibleFavorites.lastIndex,
+                                                                    canMoveRight = index < favorites.lastIndex,
                                                                     onMoveLeft = {
                                                                         if (index > 0) {
                                                                             val mutable = favorites.toMutableList()
@@ -803,7 +968,7 @@ fun HomeScreen(
                                                                         }
                                                                     },
                                                                     onMoveRight = {
-                                                                        if (index < visibleFavorites.lastIndex) {
+                                                                        if (index < favorites.lastIndex) {
                                                                             val mutable = favorites.toMutableList()
                                                                             val item = mutable.removeAt(index)
                                                                             mutable.add(index + 1, item)
@@ -892,8 +1057,12 @@ fun HomeScreen(
                                                         FavoriteGridSlot.AddTile -> {
                                                             Surface(
                                                                 shape = MaterialTheme.shapes.medium,
-                                                                color = Color.Transparent,
+                                                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                                                 contentColor = MaterialTheme.colorScheme.onSurface,
+                                                                border = BorderStroke(
+                                                                    1.dp,
+                                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                                                ),
                                                                 onClick = { showAddFavoriteDialog = true },
                                                                 modifier = Modifier
                                                                     .weight(1f)
@@ -908,20 +1077,16 @@ fun HomeScreen(
                                                                     verticalArrangement = Arrangement.Center
                                                                 ) {
                                                                     Surface(
-                                                                        modifier = Modifier.size(46.dp),
+                                                                        modifier = Modifier.size(40.dp),
                                                                         shape = CircleShape,
-                                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                                        border = BorderStroke(
-                                                                            1.dp,
-                                                                            MaterialTheme.colorScheme.outlineVariant
-                                                                        )
+                                                                        color = MaterialTheme.colorScheme.primaryContainer
                                                                     ) {
                                                                         Box(contentAlignment = Alignment.Center) {
                                                                             Icon(
                                                                                 imageVector = Icons.Outlined.Add,
                                                                                 contentDescription = "Add favorite",
-                                                                                tint = MaterialTheme.colorScheme.primary,
-                                                                                modifier = Modifier.size(22.dp)
+                                                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                                modifier = Modifier.size(20.dp)
                                                                             )
                                                                         }
                                                                     }
@@ -949,6 +1114,107 @@ fun HomeScreen(
                         }
                     }
 
+                    // Recently Visited & Saved Bookmarks Organization (Normal Profiles)
+                    if (showRecentsSection) {
+                        item(key = "home_recents_and_bookmarks") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Spacer(modifier = Modifier.height(NovaSpacing.xl))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (activeRecentsTab == HomeRecentsTab.RECENT) "Recently Visited" else "Saved Bookmarks",
+                                        style = MaterialTheme.typography.titleMedium.copy(shadow = wallpaperTextShadow),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            if (activeRecentsTab == HomeRecentsTab.RECENT) {
+                                                onOpenHistory()
+                                            } else {
+                                                onOpenBookmarks()
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("home_recents_view_all")
+                                    ) {
+                                        Text("View all")
+                                    }
+                                }
+
+                                if (deduplicatedRecent.isNotEmpty() && topBookmarks.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(NovaSpacing.xs))
+                                    NovaSegmentedControl(
+                                        options = HomeRecentsTab.entries,
+                                        selectedOption = activeRecentsTab,
+                                        onOptionSelected = { tab ->
+                                            selectedRecentsTabIndex = tab.ordinal
+                                        },
+                                        labelProvider = { it.label },
+                                        iconProvider = {
+                                            when (it) {
+                                                HomeRecentsTab.RECENT -> Icons.Outlined.History
+                                                HomeRecentsTab.BOOKMARKS -> Icons.Outlined.BookmarkBorder
+                                            }
+                                        }
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(NovaSpacing.sm))
+
+                                Surface(
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                    ),
+                                    tonalElevation = NovaElevation.level1,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("home_recents_card")
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        if (activeRecentsTab == HomeRecentsTab.RECENT) {
+                                            deduplicatedRecent.forEachIndexed { idx, entry ->
+                                                HomeSavedLinkRow(
+                                                    title = entry.title.ifBlank { BrowserUrlUtils.extractDisplayHost(entry.url) },
+                                                    url = entry.url,
+                                                    icon = Icons.Outlined.History,
+                                                    onClick = { onOpenFavoriteUrl(entry.url, false) }
+                                                )
+                                                if (idx < deduplicatedRecent.lastIndex) {
+                                                    HorizontalDivider(
+                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                                        modifier = Modifier.padding(horizontal = NovaSpacing.lg)
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            topBookmarks.forEachIndexed { idx, entry ->
+                                                HomeSavedLinkRow(
+                                                    title = entry.title.ifBlank { BrowserUrlUtils.extractDisplayHost(entry.url) },
+                                                    url = entry.url,
+                                                    icon = Icons.Outlined.Bookmarks,
+                                                    onClick = { onOpenFavoriteUrl(entry.url, false) }
+                                                )
+                                                if (idx < topBookmarks.lastIndex) {
+                                                    HorizontalDivider(
+                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                                        modifier = Modifier.padding(horizontal = NovaSpacing.lg)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -980,6 +1246,63 @@ fun HomeScreen(
             }
         )
     }
+}
+
+@Composable
+private fun HomeSavedLinkRow(
+    title: String,
+    url: String,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    val host = remember(url) { BrowserUrlUtils.extractDisplayHost(url).ifBlank { url } }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 54.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = NovaSpacing.lg, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(NovaSpacing.md))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = host,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(NovaSpacing.sm))
+        Icon(
+            imageVector = Icons.Outlined.Public,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 
@@ -1041,6 +1364,48 @@ private fun PrimaryHomeActionPill(
     }
 }
 
+@Composable
+private fun QuickLinkTile(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 520
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        tonalElevation = NovaElevation.level1,
+        onClick = onClick,
+        modifier = modifier.height(if (compactHeight) 64.dp else QUICK_TILE_HEIGHT)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FavoriteShortcutItem(
@@ -1057,9 +1422,10 @@ private fun FavoriteShortcutItem(
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = Color.Transparent,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = NovaElevation.level0,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        tonalElevation = NovaElevation.level1,
         modifier = modifier
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(
@@ -1076,7 +1442,7 @@ private fun FavoriteShortcutItem(
                 verticalArrangement = Arrangement.Center
             ) {
                 Surface(
-                    modifier = Modifier.size(46.dp),
+                    modifier = Modifier.size(40.dp),
                     shape = CircleShape,
                     color = Color(favorite.colorHex)
                 ) {

@@ -364,6 +364,8 @@ fun NovaBrowserApp(
                                     )
                                 } else if (activeTab.isHomePage) {
                                     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+                                    val recentHistory by viewModel.history.collectAsStateWithLifecycle()
+                                    val homeBookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
                                     HomeScreen(
                                         settings = settings,
                                         favorites = favorites,
@@ -405,10 +407,15 @@ fun NovaBrowserApp(
                                                 com.example.ui.SettingsCategory.PRIVACY_SECURITY
                                             )
                                         },
+                                        onDismissFeatureDiscovery = {
+                                            viewModel.updateShowFeatureDiscovery(false)
+                                        },
                                         onOpenClipboardManager = viewModel::openClipboardSheet,
                                         onOpenPageComparison = { viewModel.openPageComparison() },
                                         onOpenImageSearch = { viewModel.openImageSearchDialog(null) },
-                                        onOpenAutomation = { viewModel.navigateToScreen(NovaScreen.AUTOMATION) }
+                                        onOpenAutomation = { viewModel.navigateToScreen(NovaScreen.AUTOMATION) },
+                                        recentHistory = if (activeTab.isIncognito) emptyList() else recentHistory,
+                                        bookmarks = if (activeTab.isIncognito) emptyList() else homeBookmarks
                                     )
                                 } else {
                                     val isCurrentBookmarked by remember(activeTab.url) {

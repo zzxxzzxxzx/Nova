@@ -80,6 +80,10 @@ class SettingsRepository(private val context: Context) {
         val SAFE_BROWSING = booleanPreferencesKey("safe_browsing")
         val AD_BLOCKER = booleanPreferencesKey("ad_blocker")
         val TRACKER_PROTECTION = booleanPreferencesKey("tracker_protection")
+        val CUSTOM_AD_BLOCK_LIST_URL = stringPreferencesKey("custom_ad_block_list_url")
+        val ADBLOCK_FILTER_REFRESH_INTERVAL_DAYS = intPreferencesKey("adblock_filter_refresh_interval_days")
+        val ADBLOCK_FILTER_LAST_ATTEMPT = longPreferencesKey("adblock_filter_last_attempt")
+        val ADBLOCK_FILTER_LAST_SUCCESS = longPreferencesKey("adblock_filter_last_success")
         val HTTPS_ONLY_WARNING = booleanPreferencesKey("https_only_warning")
         val BLOCK_THIRD_PARTY_COOKIES = booleanPreferencesKey("block_third_party_cookies")
         val ANTI_FINGERPRINTING_ENABLED = booleanPreferencesKey("anti_fingerprinting_enabled")
@@ -203,6 +207,11 @@ class SettingsRepository(private val context: Context) {
             safeBrowsingEnabled = prefs[Keys.SAFE_BROWSING] ?: true,
             adBlockerEnabled = prefs[Keys.AD_BLOCKER] ?: true,
             trackerProtectionEnabled = prefs[Keys.TRACKER_PROTECTION] ?: true,
+            customAdBlockListUrl = prefs[Keys.CUSTOM_AD_BLOCK_LIST_URL] ?: "",
+            adBlockFilterRefreshIntervalDays = (prefs[Keys.ADBLOCK_FILTER_REFRESH_INTERVAL_DAYS] ?: 7)
+                .coerceIn(1, 30),
+            adBlockFilterLastAttemptAt = prefs[Keys.ADBLOCK_FILTER_LAST_ATTEMPT] ?: 0L,
+            adBlockFilterLastSuccessAt = prefs[Keys.ADBLOCK_FILTER_LAST_SUCCESS] ?: 0L,
             httpsOnlyWarning = prefs[Keys.HTTPS_ONLY_WARNING] ?: true,
             blockThirdPartyCookies = prefs[Keys.BLOCK_THIRD_PARTY_COOKIES] ?: true,
             antiFingerprintingEnabled = prefs[Keys.ANTI_FINGERPRINTING_ENABLED] ?: true,
@@ -431,6 +440,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateSafeBrowsing(enabled: Boolean) = edit { it[Keys.SAFE_BROWSING] = enabled }
     suspend fun updateAdBlocker(enabled: Boolean) = edit { it[Keys.AD_BLOCKER] = enabled }
     suspend fun updateTrackerProtection(enabled: Boolean) = edit { it[Keys.TRACKER_PROTECTION] = enabled }
+    suspend fun updateCustomAdBlockListUrl(url: String) = edit {
+        it[Keys.CUSTOM_AD_BLOCK_LIST_URL] = url.trim()
+    }
+    suspend fun updateAdBlockFilterRefreshIntervalDays(days: Int) = edit {
+        it[Keys.ADBLOCK_FILTER_REFRESH_INTERVAL_DAYS] = days.coerceIn(1, 30)
+    }
+    suspend fun recordAdBlockFilterRefresh(attemptAt: Long, successAt: Long? = null) = edit {
+        it[Keys.ADBLOCK_FILTER_LAST_ATTEMPT] = attemptAt
+        if (successAt != null) it[Keys.ADBLOCK_FILTER_LAST_SUCCESS] = successAt
+    }
     suspend fun updateHttpsOnlyWarning(enabled: Boolean) = edit { it[Keys.HTTPS_ONLY_WARNING] = enabled }
     suspend fun updateBlockThirdPartyCookies(enabled: Boolean) = edit { it[Keys.BLOCK_THIRD_PARTY_COOKIES] = enabled }
     suspend fun updateAntiFingerprinting(enabled: Boolean) = edit { it[Keys.ANTI_FINGERPRINTING_ENABLED] = enabled }
