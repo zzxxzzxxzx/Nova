@@ -100,6 +100,7 @@ data class BrowserUiState(
     val isPrivateSessionUnlocked: Boolean = false,
     val isAuthenticatingPrivateTabs: Boolean = false,
     val isViewingPrivateTabOverview: Boolean = false,
+    val isTabOverviewSheetVisible: Boolean = false,
     val isEditingFavorites: Boolean = false,
     val isOmniboxFocused: Boolean = false,
     val omniboxQuery: String = "",

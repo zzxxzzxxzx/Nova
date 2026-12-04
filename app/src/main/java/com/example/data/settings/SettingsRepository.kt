@@ -38,6 +38,7 @@ class SettingsRepository(private val context: Context) {
         val SMOOTH_ANIMATIONS = booleanPreferencesKey("smooth_animations")
         val DISPLAY_REFRESH_MODE = stringPreferencesKey("display_refresh_mode")
         val ADDRESS_BAR_POSITION = stringPreferencesKey("address_bar_position")
+        val UI_3_BOTTOM_BAR_MIGRATED = booleanPreferencesKey("ui_3_bottom_bar_migrated")
         val TOOLBAR_LAYOUT_STYLE = stringPreferencesKey("toolbar_layout_style")
         val WALLPAPER_OPTION = stringPreferencesKey("wallpaper_option")
         val WALLPAPER_PRESET_ID = stringPreferencesKey("wallpaper_preset_id")
@@ -155,7 +156,7 @@ class SettingsRepository(private val context: Context) {
             displayRefreshMode = resolvedRefreshMode,
             addressBarPosition = prefs[Keys.ADDRESS_BAR_POSITION]?.let {
                 runCatching { AddressBarPosition.valueOf(it) }.getOrNull()
-            } ?: AddressBarPosition.TOP,
+            } ?: AddressBarPosition.BOTTOM,
             toolbarLayoutStyle = prefs[Keys.TOOLBAR_LAYOUT_STYLE]?.let {
                 runCatching { ToolbarLayoutStyle.valueOf(it) }.getOrNull()
             } ?: ToolbarLayoutStyle.STANDARD,
@@ -276,7 +277,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateUiDensity(density: UiDensity) = edit { it[Keys.UI_DENSITY] = density.name }
     suspend fun updateSmoothAnimations(enabled: Boolean) = edit { it[Keys.SMOOTH_ANIMATIONS] = enabled }
     suspend fun updateDisplayRefreshMode(mode: DisplayRefreshMode) = edit { it[Keys.DISPLAY_REFRESH_MODE] = mode.name }
-    suspend fun updateAddressBarPosition(pos: AddressBarPosition) = edit { it[Keys.ADDRESS_BAR_POSITION] = pos.name }
+    suspend fun updateAddressBarPosition(pos: AddressBarPosition) = edit {
+        it[Keys.UI_3_BOTTOM_BAR_MIGRATED] = true
+        it[Keys.ADDRESS_BAR_POSITION] = pos.name
+    }
+    suspend fun ensureUi3DefaultsApplied() = edit { prefs ->
+        if (prefs[Keys.UI_3_BOTTOM_BAR_MIGRATED] != true) {
+            prefs[Keys.UI_3_BOTTOM_BAR_MIGRATED] = true
+            prefs[Keys.ADDRESS_BAR_POSITION] = AddressBarPosition.BOTTOM.name
+        }
+    }
     suspend fun updateToolbarLayoutStyle(style: ToolbarLayoutStyle) = edit { it[Keys.TOOLBAR_LAYOUT_STYLE] = style.name }
 
     suspend fun updateWallpaper(option: WallpaperOption) = edit {

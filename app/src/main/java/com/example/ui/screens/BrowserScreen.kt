@@ -12,28 +12,32 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -117,6 +121,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -131,6 +136,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.ui.theme.NovaElevation
+import com.example.ui.theme.NovaMotion
 import com.example.ui.theme.NovaSpacing
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -164,8 +170,13 @@ import com.example.data.settings.ToolbarAction
 import com.example.data.settings.ToolbarLayoutStyle
 import com.example.security.SecurityCheckStatus
 import com.example.security.SecurityRiskLevel
+import com.example.ui.components.NovaControlCenterSheet
+import com.example.ui.components.NovaGestureOmnibox
+import com.example.ui.components.SiteChromeColorExtractor
+import com.example.ui.components.rememberOmniboxScrollState
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.theme.blendSiteTint
 import com.example.ui.theme.contrastOn
 import com.example.ui.theme.novaOutlinedTextFieldColors
 
@@ -250,16 +261,53 @@ fun BrowserWebViewScreen(
     onPauseAutomation: () -> Unit = {},
     onResumeAutomation: () -> Unit = {},
     onCancelAutomation: () -> Unit = {},
-    onDismissAutomationStatus: () -> Unit = {}
+    onDismissAutomationStatus: () -> Unit = {},
+    sessionTabs: List<TabSession> = emptyList(),
+    onSwitchToTab: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val glass = LocalNovaGlass.current
     val density = LocalDensity.current
     val compactHeight = LocalConfiguration.current.screenHeightDp < 480
+    val animationsEnabled = NovaMotion.rememberAnimationsEnabled()
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showSecurityInfoDialog by remember { mutableStateOf(false) }
     var longPressedImageUrl by remember { mutableStateOf<String?>(null) }
     val currentOnPreviewLink by rememberUpdatedState(onPreviewLink)
+
+    val omniboxScrollState = rememberOmniboxScrollState(tab.id)
+    val siteThemeColor = remember(tab.id, tab.themeColorArgb, tab.favicon) {
+        SiteChromeColorExtractor.resolveSiteColor(tab.themeColorArgb, tab.favicon)
+    }
+    val hasInterstitial = tab.isRendererCrashed ||
+        tab.sslErrorMessage != null ||
+        tab.pendingSafeBrowsingUrl != null ||
+        tab.pendingHttpUrl != null ||
+        tab.networkError != null ||
+        (tab.isSuspended && !tab.isHomePage && tab.url.isNotBlank())
+
+    LaunchedEffect(isFindInPageVisible, showOverflowMenu, tab.isReaderMode, hasInterstitial) {
+        if (isFindInPageVisible || showOverflowMenu || tab.isReaderMode || hasInterstitial) {
+            omniboxScrollState.expand()
+        }
+    }
+
+    val isOmniboxCollapsed = omniboxScrollState.isCollapsed &&
+        !isFindInPageVisible &&
+        !showOverflowMenu &&
+        !tab.isReaderMode &&
+        !hasInterstitial
+
+    val chromeBackdropTint by animateColorAsState(
+        targetValue = blendSiteTint(
+            baseSurface = MaterialTheme.colorScheme.background,
+            siteColor = siteThemeColor,
+            isDark = glass.isDark,
+            isIncognito = tab.isIncognito
+        ),
+        animationSpec = NovaMotion.fastSpec(animationsEnabled),
+        label = "browser_chrome_backdrop_tint"
+    )
 
     val shareCurrentUrl: () -> Unit = {
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -270,7 +318,7 @@ fun BrowserWebViewScreen(
         context.startActivity(Intent.createChooser(send, "Share webpage"))
     }
 
-    val addressBarContent: @Composable () -> Unit = {
+    val statusBannersContent: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (tab.isTranslated) {
                 Surface(
@@ -402,594 +450,61 @@ fun BrowserWebViewScreen(
                     }
                 }
             }
+        }
+    }
 
-            AnimatedVisibility(visible = isFindInPageVisible) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    tonalElevation = NovaElevation.level2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.xs)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = tab.findQuery,
-                            onValueChange = onUpdateFindQuery,
-                            placeholder = { Text("Find in page") },
-                            singleLine = true,
-                            colors = novaOutlinedTextFieldColors(
-                                focusedBorderColor = Color.Transparent,
-                                unfocusedBorderColor = Color.Transparent
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (tab.findTotalMatches > 0) "${tab.findActiveIndex + 1}/${tab.findTotalMatches}" else "0/0",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        IconButton(onClick = { onFindNext(false) }) {
-                            Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Previous match")
-                        }
-                        IconButton(onClick = { onFindNext(true) }) {
-                            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Next match")
-                        }
-                        IconButton(onClick = onCloseFindInPage) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Close find")
-                        }
-                    }
-                }
-            }
-
-            val orderedEnabledActions = remember(settings.toolbarActionOrder, settings.toolbarActions) {
-                settings.toolbarActionOrder.filter { it in settings.toolbarActions }
-            }
-            val isSplitBar = settings.toolbarLayoutStyle == ToolbarLayoutStyle.SPLIT_BAR && !compactHeight
-            val splitBarActions = remember(orderedEnabledActions, isSplitBar) {
-                if (isSplitBar) orderedEnabledActions.take(settings.toolbarLayoutStyle.maxQuickActions) else emptyList()
-            }
-
+    val findInPageBarContent: @Composable () -> Unit = {
+        AnimatedVisibility(visible = isFindInPageVisible) {
             Surface(
-                shape = CircleShape,
+                shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 tonalElevation = NovaElevation.level2,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = NovaSpacing.md, vertical = 6.dp)
+                    .widthIn(max = 640.dp)
+                    .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.xs)
             ) {
-                Column {
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val showInlineBack = !isSplitBar && maxWidth >= 340.dp
-                        val maxQuickActions = when {
-                            isSplitBar -> 0
-                            compactHeight || maxWidth < 360.dp -> minOf(1, settings.toolbarLayoutStyle.maxQuickActions)
-                            else -> settings.toolbarLayoutStyle.maxQuickActions
-                        }
-                        val inlineActions = orderedEnabledActions.take(maxQuickActions)
-                        val visibleActions = if (isSplitBar) splitBarActions else inlineActions
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = NovaSpacing.xs, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (showInlineBack) {
-                                IconButton(
-                                    onClick = onGoBack,
-                                    enabled = tab.canGoBack,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("browser_back_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                        contentDescription = "Back",
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    onRefreshSiteCookieInspection()
-                                    showSecurityInfoDialog = true
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("address_security_button")
-                            ) {
-                                val iconTint = when {
-                                    tab.sslErrorMessage != null || tab.pendingSafeBrowsingUrl != null -> glass.errorColor
-                                    tab.isSecureHttps && tab.securityCheckStatus == SecurityCheckStatus.VERIFIED_SAFE -> glass.successColor
-                                    !tab.isSecureHttps -> glass.warningColor
-                                    else -> MaterialTheme.colorScheme.primary
-                                }
-                                Icon(
-                                    imageVector = if (tab.isSecureHttps && tab.sslErrorMessage == null) Icons.Outlined.Lock else Icons.Outlined.WarningAmber,
-                                    contentDescription = "Site security status",
-                                    tint = iconTint,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .widthIn(min = 96.dp)
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .clickable(onClick = onFocusAddressBar)
-                                    .padding(horizontal = 6.dp, vertical = 6.dp)
-                                    .testTag("address_bar_pill")
-                            ) {
-                                Text(
-                                    text = BrowserUrlUtils.extractDisplayHost(tab.url).ifBlank { tab.url },
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (tab.isIncognito || tab.isDesktopMode || tab.isReaderMode || (activeProfile != null && !activeProfile.isDefault)) {
-                                    Text(
-                                        text = buildList {
-                                            if (tab.isIncognito) add("Private")
-                                            else if (activeProfile != null && !activeProfile.isDefault) add(activeProfile.name)
-                                            if (tab.isDesktopMode) add("Desktop")
-                                            if (tab.isReaderMode) add("Reader")
-                                        }.joinToString(" • "),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            if (scheduledRefreshState?.enabled == true) {
-                                val badgeLabel = if (scheduledRefreshState.pauseReason == ScheduledRefreshPauseReason.NONE) {
-                                    "${scheduledRefreshState.remainingSeconds}s"
-                                } else {
-                                    "Paused"
-                                }
-                                Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier
-                                        .clip(MaterialTheme.shapes.small)
-                                        .clickable(onClick = onOpenScheduledRefresh)
-                                        .padding(horizontal = 2.dp)
-                                        .testTag("browser_scheduled_refresh_badge")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Timer,
-                                            contentDescription = "Scheduled refresh status",
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = badgeLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                }
-                            }
-
-                            inlineActions.forEach { action ->
-                                ToolbarQuickActionButton(
-                                    action = action,
-                                    tab = tab,
-                                    isBookmarked = isBookmarked,
-                                    accentColor = MaterialTheme.colorScheme.primary,
-                                    onReloadOrStop = onReloadOrStop,
-                                    onToggleReaderMode = onToggleReaderMode,
-                                    onVoiceControl = onVoiceControl,
-                                    onToggleBookmark = onToggleBookmark,
-                                    onShare = shareCurrentUrl,
-                                    onOpenTabTimeline = onOpenTabTimeline,
-                                    onToggleDesktopMode = onToggleDesktopMode,
-                                    onOpenFindInPage = onOpenFindInPage,
-                                    onOpenTranslate = onOpenTranslate,
-                                    onNewTab = { onCreateNewTab(tab.isIncognito) },
-                                    onOpenDownloads = onOpenDownloads
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onOpenTabOverview)
-                                    .padding(6.dp)
-                                    .testTag("browser_tabs_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Surface(
-                                    modifier = Modifier.size(24.dp),
-                                    shape = RoundedCornerShape(7.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    border = BorderStroke(1.6.dp, MaterialTheme.colorScheme.onSurfaceVariant)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = if (tabCount > 99) "99+" else tabCount.toString(),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-
-                            Box {
-                                IconButton(
-                                    onClick = { showOverflowMenu = true },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("browser_more_button")
-                                ) {
-                                    Icon(Icons.Outlined.MoreVert, contentDescription = "Browser menu", modifier = Modifier.size(21.dp))
-                                }
-                                DropdownMenu(
-                                    expanded = showOverflowMenu,
-                                    onDismissRequest = { showOverflowMenu = false },
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                                ) {
-                                    if (!isSplitBar) {
-                                        // Compact navigation strip replacing redundant Back/Forward/Home menu item
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                                            horizontalArrangement = Arrangement.SpaceEvenly,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            IconButton(
-                                                onClick = { showOverflowMenu = false; onGoBack() },
-                                                enabled = tab.canGoBack,
-                                                modifier = Modifier.minimumInteractiveComponentSize()
-                                            ) {
-                                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
-                                            }
-                                            IconButton(
-                                                onClick = { showOverflowMenu = false; onGoForward() },
-                                                enabled = tab.canGoForward,
-                                                modifier = Modifier.minimumInteractiveComponentSize()
-                                            ) {
-                                                Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(20.dp))
-                                            }
-                                            if (ToolbarAction.RELOAD !in visibleActions) {
-                                                IconButton(
-                                                    onClick = { showOverflowMenu = false; onReloadOrStop() },
-                                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (tab.isLoading) Icons.Outlined.Close else Icons.Outlined.Refresh,
-                                                        contentDescription = if (tab.isLoading) "Stop" else "Reload",
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                }
-                                            }
-                                            IconButton(
-                                                onClick = { showOverflowMenu = false; onGoHome() },
-                                                modifier = Modifier.minimumInteractiveComponentSize()
-                                            ) {
-                                                Icon(Icons.Outlined.Home, contentDescription = "Home", modifier = Modifier.size(20.dp))
-                                            }
-                                        }
-                                        HorizontalDivider()
-                                    }
-                                    if (ToolbarAction.BOOKMARK !in visibleActions) {
-                                        DropdownMenuItem(
-                                            text = { Text(if (isBookmarked) "Remove Bookmark" else "Bookmark Page") },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                                    contentDescription = null,
-                                                    tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            },
-                                            onClick = { showOverflowMenu = false; onToggleBookmark() }
-                                        )
-                                    }
-                                    if (ToolbarAction.TAB_HISTORY !in visibleActions) {
-                                        DropdownMenuItem(
-                                            text = { Text("Tab History Timeline") },
-                                            leadingIcon = { Icon(Icons.Outlined.Timeline, null) },
-                                            onClick = { showOverflowMenu = false; onOpenTabTimeline() }
-                                        )
-                                    }
-                                    if (ToolbarAction.READER_MODE !in visibleActions) {
-                                        DropdownMenuItem(
-                                            text = { Text(if (tab.isReaderMode) "Exit Reader Mode" else "Reader Mode") },
-                                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
-                                            onClick = { showOverflowMenu = false; onToggleReaderMode() }
-                                        )
-                                    }
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                    Text(
-                                        text = "Page tools",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Page Tools (Outline & Tables)") },
-                                        leadingIcon = { Icon(Icons.Outlined.Insights, null) },
-                                        onClick = { showOverflowMenu = false; onOpenPageIntelligence() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(if (isTtsSpeaking) "Stop Reading Aloud" else "Read Page Aloud") },
-                                        leadingIcon = { Icon(if (isTtsSpeaking) Icons.Outlined.Stop else Icons.Outlined.RecordVoiceOver, null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            if (isTtsSpeaking) onStopReading() else onReadAloud()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Save to Reading List") },
-                                        leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) },
-                                        onClick = { showOverflowMenu = false; onSaveToReadingList() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Full-Page Screenshot") },
-                                        leadingIcon = { Icon(Icons.Outlined.CameraAlt, null) },
-                                        onClick = { showOverflowMenu = false; onCaptureFullScreenshot() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Export as PDF") },
-                                        leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
-                                        onClick = { showOverflowMenu = false; onExportPdf() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            val refreshSuffix = if (scheduledRefreshState?.enabled == true) {
-                                                if (scheduledRefreshState.pauseReason == ScheduledRefreshPauseReason.NONE) {
-                                                    " (${scheduledRefreshState.remainingSeconds}s)"
-                                                } else " (Paused)"
-                                            } else ""
-                                            Text("Scheduled Refresh$refreshSuffix")
-                                        },
-                                        leadingIcon = { Icon(Icons.Outlined.Timer, null) },
-                                        onClick = { showOverflowMenu = false; onOpenScheduledRefresh() },
-                                        modifier = Modifier.testTag("menu_scheduled_refresh")
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Compare Pages") },
-                                        leadingIcon = { Icon(Icons.Outlined.Compare, null) },
-                                        onClick = { showOverflowMenu = false; onOpenPageComparison() },
-                                        modifier = Modifier.testTag("menu_compare_pages")
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Web Automation") },
-                                        leadingIcon = { Icon(Icons.Outlined.AutoAwesomeMotion, null) },
-                                        onClick = { showOverflowMenu = false; onOpenAutomation() },
-                                        modifier = Modifier.testTag("menu_web_automation")
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Clipboard Manager") },
-                                        leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) },
-                                        onClick = { showOverflowMenu = false; onOpenClipboardManager() },
-                                        modifier = Modifier.testTag("menu_clipboard_manager")
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Image & Reverse Search") },
-                                        leadingIcon = { Icon(Icons.Outlined.Image, null) },
-                                        onClick = { showOverflowMenu = false; onOpenImageSearch(null) },
-                                        modifier = Modifier.testTag("menu_image_search")
-                                    )
-                                    if (ToolbarAction.DESKTOP_MODE !in visibleActions) {
-                                        DropdownMenuItem(
-                                            text = { Text(if (tab.isDesktopMode) "Mobile Site" else "Desktop Site") },
-                                            leadingIcon = { Icon(Icons.Outlined.DesktopWindows, null) },
-                                            onClick = { showOverflowMenu = false; onToggleDesktopMode() }
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("Website Compatibility") },
-                                        leadingIcon = { Icon(Icons.Outlined.Tune, null) },
-                                        onClick = { showOverflowMenu = false; onOpenSiteCompatibility() },
-                                        modifier = Modifier.testTag("menu_site_compatibility")
-                                    )
-                                    if (ToolbarAction.FIND_IN_PAGE !in visibleActions) {
-                                        DropdownMenuItem(
-                                            text = { Text("Find in Page") },
-                                            leadingIcon = { Icon(Icons.Outlined.FindInPage, null) },
-                                            onClick = { showOverflowMenu = false; onOpenFindInPage() }
-                                        )
-                                    }
-                                    if (ToolbarAction.TRANSLATE !in visibleActions) {
-                                        DropdownMenuItem(
-                                            text = { Text("Translate Page") },
-                                            leadingIcon = { Icon(Icons.Outlined.Translate, null) },
-                                            onClick = { showOverflowMenu = false; onOpenTranslate() }
-                                        )
-                                    }
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                    Text(
-                                        text = "Share & copy",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Copy URL") },
-                                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("URL", tab.url))
-                                            onRecordCopiedText(tab.url)
-                                            onShowToast("URL copied")
-                                        }
-                                    )
-                                    if (ToolbarAction.SHARE !in visibleActions) {
-                                        DropdownMenuItem(
-                                            text = { Text("Share Webpage") },
-                                            leadingIcon = { Icon(Icons.Outlined.Share, null) },
-                                            onClick = { showOverflowMenu = false; shareCurrentUrl() }
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("Share QR Code") },
-                                        leadingIcon = { Icon(Icons.Outlined.QrCode2, null) },
-                                        onClick = { showOverflowMenu = false; onOpenQrShare() },
-                                        modifier = Modifier.testTag("menu_share_qr_code")
-                                    )
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                    Text(
-                                        text = "Tabs & library",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                    )
-                                    if (ToolbarAction.NEW_TAB !in visibleActions || tab.isIncognito) {
-                                        DropdownMenuItem(
-                                            text = { Text("New Tab") },
-                                            leadingIcon = { Icon(Icons.Outlined.Add, null) },
-                                            onClick = { showOverflowMenu = false; onCreateNewTab(false) }
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("New Incognito Tab") },
-                                        leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
-                                        onClick = { showOverflowMenu = false; onCreateNewTab(true) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Reading List") },
-                                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
-                                        onClick = { showOverflowMenu = false; onOpenReadingList() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Notes & Web Clips") },
-                                        leadingIcon = { Icon(Icons.Outlined.EditNote, null) },
-                                        onClick = { showOverflowMenu = false; onOpenNotes() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Bookmarks") },
-                                        leadingIcon = { Icon(Icons.Outlined.Bookmarks, null) },
-                                        onClick = { showOverflowMenu = false; onOpenBookmarks() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("History") },
-                                        leadingIcon = { Icon(Icons.Outlined.History, null) },
-                                        onClick = { showOverflowMenu = false; onOpenHistory() }
-                                    )
-                                    if (ToolbarAction.DOWNLOADS !in visibleActions) {
-                                        DropdownMenuItem(
-                                            text = { Text("Downloads") },
-                                            leadingIcon = { Icon(Icons.Outlined.Download, null) },
-                                            onClick = { showOverflowMenu = false; onOpenDownloads() }
-                                        )
-                                    }
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                    Text(
-                                        text = "Security & settings",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Security Dashboard") },
-                                        leadingIcon = { Icon(Icons.Outlined.Shield, null) },
-                                        onClick = { showOverflowMenu = false; onOpenSecurityDashboard() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Settings") },
-                                        leadingIcon = { Icon(Icons.Outlined.Settings, null) },
-                                        onClick = { showOverflowMenu = false; onOpenSettings() }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("NOVA Diagnostics") },
-                                        leadingIcon = { Icon(Icons.Outlined.BugReport, null) },
-                                        onClick = { showOverflowMenu = false; onOpenDiagnostics() }
-                                    )
-                                }
-                            }
-                        }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = tab.findQuery,
+                        onValueChange = onUpdateFindQuery,
+                        placeholder = { Text("Find in page") },
+                        singleLine = true,
+                        colors = novaOutlinedTextFieldColors(
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (tab.findTotalMatches > 0) "${tab.findActiveIndex + 1}/${tab.findTotalMatches}" else "0/0",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    IconButton(
+                        onClick = { onFindNext(false) },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Previous match")
                     }
-
-                    if (isSplitBar) {
-                        HorizontalDivider(
-                            thickness = 0.75.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = NovaSpacing.sm, vertical = 2.dp)
-                                .testTag("browser_split_action_bar"),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = onGoBack,
-                                enabled = tab.canGoBack,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
-                            }
-                            IconButton(
-                                onClick = onGoForward,
-                                enabled = tab.canGoForward,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(20.dp))
-                            }
-                            splitBarActions.forEach { action ->
-                                ToolbarQuickActionButton(
-                                    action = action,
-                                    tab = tab,
-                                    isBookmarked = isBookmarked,
-                                    accentColor = MaterialTheme.colorScheme.primary,
-                                    onReloadOrStop = onReloadOrStop,
-                                    onToggleReaderMode = onToggleReaderMode,
-                                    onVoiceControl = onVoiceControl,
-                                    onToggleBookmark = onToggleBookmark,
-                                    onShare = shareCurrentUrl,
-                                    onOpenTabTimeline = onOpenTabTimeline,
-                                    onToggleDesktopMode = onToggleDesktopMode,
-                                    onOpenFindInPage = onOpenFindInPage,
-                                    onOpenTranslate = onOpenTranslate,
-                                    onNewTab = { onCreateNewTab(tab.isIncognito) },
-                                    onOpenDownloads = onOpenDownloads
-                                )
-                            }
-                            IconButton(
-                                onClick = onGoHome,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Outlined.Home, contentDescription = "Home", modifier = Modifier.size(20.dp))
-                            }
-                        }
+                    IconButton(
+                        onClick = { onFindNext(true) },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Next match")
                     }
-
-                    if (tab.isLoading) {
-                        LinearProgressIndicator(
-                            progress = { (tab.progress / 100f).coerceIn(0.05f, 1f) },
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            strokeCap = StrokeCap.Round,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.5.dp)
-                        )
+                    IconButton(
+                        onClick = onCloseFindInPage,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close find")
                     }
                 }
             }
@@ -997,17 +512,138 @@ fun BrowserWebViewScreen(
     }
 
     val isTopBar = settings.addressBarPosition == AddressBarPosition.TOP
+    val orderedEnabledActions = remember(settings.toolbarActionOrder, settings.toolbarActions) {
+        settings.toolbarActionOrder.filter { it in settings.toolbarActions }
+    }
+    val isSplitBar = settings.toolbarLayoutStyle == ToolbarLayoutStyle.SPLIT_BAR && !compactHeight
+    val visibleToolbarActions = remember(orderedEnabledActions, isSplitBar, compactHeight, settings.toolbarLayoutStyle) {
+        val limit = if (isSplitBar) {
+            settings.toolbarLayoutStyle.maxQuickActions
+        } else if (compactHeight) {
+            minOf(1, settings.toolbarLayoutStyle.maxQuickActions)
+        } else {
+            settings.toolbarLayoutStyle.maxQuickActions
+        }
+        orderedEnabledActions.take(limit)
+    }
 
-    Column(
+    val gestureOmniboxContent: @Composable () -> Unit = {
+        NovaGestureOmnibox(
+            tab = tab,
+            sessionTabs = sessionTabs,
+            tabCount = tabCount,
+            isCollapsed = isOmniboxCollapsed,
+            isBottomAnchored = !isTopBar,
+            isBookmarked = isBookmarked,
+            siteThemeColor = siteThemeColor,
+            settings = settings,
+            activeProfile = activeProfile,
+            scheduledRefreshState = scheduledRefreshState,
+            animationsEnabled = animationsEnabled,
+            compactHeight = compactHeight,
+            onExpand = { omniboxScrollState.expand() },
+            onFocusAddressBar = onFocusAddressBar,
+            onOpenSecurityInfo = {
+                onRefreshSiteCookieInspection()
+                showSecurityInfoDialog = true
+            },
+            onGoBack = onGoBack,
+            onGoForward = onGoForward,
+            onGoHome = onGoHome,
+            onReloadOrStop = onReloadOrStop,
+            onToggleReaderMode = onToggleReaderMode,
+            onVoiceControl = onVoiceControl,
+            onToggleBookmark = onToggleBookmark,
+            onShare = shareCurrentUrl,
+            onOpenTabTimeline = onOpenTabTimeline,
+            onToggleDesktopMode = onToggleDesktopMode,
+            onOpenFindInPage = onOpenFindInPage,
+            onOpenTranslate = onOpenTranslate,
+            onCreateNewTab = onCreateNewTab,
+            onOpenDownloads = onOpenDownloads,
+            onOpenScheduledRefresh = onOpenScheduledRefresh,
+            onOpenTabOverview = onOpenTabOverview,
+            onSwitchToTab = onSwitchToTab,
+            onOpenOverflowMenu = { showOverflowMenu = true },
+            overflowMenuContent = {}
+        )
+    }
+
+    if (showOverflowMenu) {
+        NovaControlCenterSheet(
+            tab = tab,
+            isBookmarked = isBookmarked,
+            isSiteAdBlockExcepted = isSiteAdBlockExcepted,
+            adBlockerEnabled = settings.adBlockerEnabled,
+            isTtsSpeaking = isTtsSpeaking,
+            scheduledRefreshState = scheduledRefreshState,
+            onDismiss = { showOverflowMenu = false },
+            onGoBack = onGoBack,
+            onGoForward = onGoForward,
+            onReloadOrStop = onReloadOrStop,
+            onToggleBookmark = onToggleBookmark,
+            onGoHome = onGoHome,
+            onShare = shareCurrentUrl,
+            onCopyUrl = {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("URL", tab.url))
+                onRecordCopiedText(tab.url)
+                onShowToast("URL copied")
+            },
+            onOpenQrShare = onOpenQrShare,
+            onToggleSiteAdBlockException = onToggleSiteAdBlockException,
+            onToggleDesktopMode = onToggleDesktopMode,
+            onToggleReaderMode = onToggleReaderMode,
+            onOpenFindInPage = onOpenFindInPage,
+            onOpenTranslate = onOpenTranslate,
+            onOpenTabTimeline = onOpenTabTimeline,
+            onOpenPageIntelligence = onOpenPageIntelligence,
+            onSaveToReadingList = onSaveToReadingList,
+            onReadAloud = onReadAloud,
+            onStopReading = onStopReading,
+            onCaptureFullScreenshot = onCaptureFullScreenshot,
+            onExportPdf = onExportPdf,
+            onOpenScheduledRefresh = onOpenScheduledRefresh,
+            onOpenPageComparison = onOpenPageComparison,
+            onOpenAutomation = onOpenAutomation,
+            onOpenClipboardManager = onOpenClipboardManager,
+            onOpenImageSearch = { onOpenImageSearch(null) },
+            onOpenSiteCompatibility = onOpenSiteCompatibility,
+            onCreateNewTab = onCreateNewTab,
+            onOpenReadingList = onOpenReadingList,
+            onOpenNotes = onOpenNotes,
+            onOpenBookmarks = onOpenBookmarks,
+            onOpenHistory = onOpenHistory,
+            onOpenDownloads = onOpenDownloads,
+            onOpenSecurityDashboard = onOpenSecurityDashboard,
+            onOpenSettings = onOpenSettings,
+            onOpenDiagnostics = onOpenDiagnostics
+        )
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (isInPipMode) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
+            .background(chromeBackdropTint)
     ) {
-        if (isTopBar && !isInPipMode) {
-            addressBarContent()
-        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isInPipMode) Modifier
+                    else if (isTopBar) Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                    else Modifier.statusBarsPadding().displayCutoutPadding()
+                )
+        ) {
+            if (isTopBar && !isInPipMode) {
+                statusBannersContent()
+                findInPageBarContent()
+                gestureOmniboxContent()
+            } else if (!isInPipMode) {
+                statusBannersContent()
+            }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 tab.isRendererCrashed -> {
                     SecurityInterstitialCard(
@@ -1188,7 +824,11 @@ fun BrowserWebViewScreen(
                                         profileId = tab.profileId
                                     )
                                     if (attached) {
-                                        configureLongPress(webViewPool.getExistingWebView(tab.id, tab.isIncognito))
+                                        val wv = webViewPool.getExistingWebView(tab.id, tab.isIncognito)
+                                        configureLongPress(wv)
+                                        wv?.onScrollChangedListener = { scrollY, oldScrollY, maxScrollY ->
+                                            omniboxScrollState.onWebViewScroll(scrollY, oldScrollY, maxScrollY)
+                                        }
                                     }
                                 }
                             },
@@ -1202,9 +842,13 @@ fun BrowserWebViewScreen(
                                     profileId = tab.profileId
                                 )
                                 if (attached) {
-                                    webViewPool.getExistingWebView(tab.id, tab.isIncognito)?.setOnLongClickListener { v ->
-                                        val wv = v as? WebView ?: return@setOnLongClickListener false
-                                        val result = wv.hitTestResult
+                                    val wv = webViewPool.getExistingWebView(tab.id, tab.isIncognito)
+                                    wv?.onScrollChangedListener = { scrollY, oldScrollY, maxScrollY ->
+                                        omniboxScrollState.onWebViewScroll(scrollY, oldScrollY, maxScrollY)
+                                    }
+                                    wv?.setOnLongClickListener { v ->
+                                        val webView = v as? WebView ?: return@setOnLongClickListener false
+                                        val result = webView.hitTestResult
                                         when (result.type) {
                                             WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
                                                 val anchorUrl = result.extra
@@ -1225,7 +869,7 @@ fun BrowserWebViewScreen(
                                                     }
                                                     true
                                                 }
-                                                wv.requestFocusNodeHref(Message.obtain(handler))
+                                                webView.requestFocusNodeHref(Message.obtain(handler))
                                                 true
                                             }
                                             WebView.HitTestResult.IMAGE_TYPE -> {
@@ -1241,6 +885,7 @@ fun BrowserWebViewScreen(
                                 }
                             },
                             onRelease = { container ->
+                                webViewPool.getExistingWebView(tab.id, tab.isIncognito)?.onScrollChangedListener = null
                                 webViewPool.detachWebViewFromContainer(tab.id, tab.isIncognito, container)
                             }
                         )
@@ -1302,10 +947,35 @@ fun BrowserWebViewScreen(
                     }
                 }
             }
+            }
         }
 
         if (!isTopBar && !isInPipMode) {
-            addressBarContent()
+            val bottomScrimModifier = if (isOmniboxCollapsed) {
+                Modifier
+            } else {
+                Modifier.background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            chromeBackdropTint.copy(alpha = 0.86f)
+                        )
+                    )
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .then(bottomScrimModifier)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .displayCutoutPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                findInPageBarContent()
+                gestureOmniboxContent()
+            }
         }
     }
 
@@ -1770,139 +1440,7 @@ private fun SecurityInterstitialCard(
     }
 }
 
-@Composable
-private fun ToolbarQuickActionButton(
-    action: ToolbarAction,
-    tab: TabSession,
-    isBookmarked: Boolean,
-    accentColor: Color,
-    onReloadOrStop: () -> Unit,
-    onToggleReaderMode: () -> Unit,
-    onVoiceControl: () -> Unit,
-    onToggleBookmark: () -> Unit,
-    onShare: () -> Unit,
-    onOpenTabTimeline: () -> Unit,
-    onToggleDesktopMode: () -> Unit,
-    onOpenFindInPage: () -> Unit,
-    onOpenTranslate: () -> Unit,
-    onNewTab: () -> Unit,
-    onOpenDownloads: () -> Unit
-) {
-    when (action) {
-        ToolbarAction.RELOAD -> {
-            IconButton(
-                onClick = onReloadOrStop,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(
-                    imageVector = if (tab.isLoading) Icons.Outlined.Close else Icons.Outlined.Refresh,
-                    contentDescription = if (tab.isLoading) "Stop loading" else "Reload",
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-        }
-        ToolbarAction.READER_MODE -> {
-            IconButton(
-                onClick = onToggleReaderMode,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.MenuBook,
-                    contentDescription = "Reader mode",
-                    tint = if (tab.isReaderMode) accentColor else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-        }
-        ToolbarAction.VOICE_CONTROL -> {
-            IconButton(
-                onClick = onVoiceControl,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(Icons.Outlined.Mic, contentDescription = "Voice command", modifier = Modifier.size(21.dp))
-            }
-        }
-        ToolbarAction.BOOKMARK -> {
-            IconButton(
-                onClick = onToggleBookmark,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(
-                    imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = "Bookmark",
-                    tint = if (isBookmarked) accentColor else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-        }
-        ToolbarAction.SHARE -> {
-            IconButton(
-                onClick = onShare,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(Icons.Outlined.Share, contentDescription = "Share", modifier = Modifier.size(21.dp))
-            }
-        }
-        ToolbarAction.TAB_HISTORY -> {
-            IconButton(
-                onClick = onOpenTabTimeline,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(Icons.Outlined.Timeline, contentDescription = "Tab history timeline", modifier = Modifier.size(21.dp))
-            }
-        }
-        ToolbarAction.DESKTOP_MODE -> {
-            IconButton(
-                onClick = onToggleDesktopMode,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.DesktopWindows,
-                    contentDescription = "Toggle desktop mode",
-                    tint = if (tab.isDesktopMode) accentColor else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-        }
-        ToolbarAction.FIND_IN_PAGE -> {
-            IconButton(
-                onClick = onOpenFindInPage,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(Icons.Outlined.FindInPage, contentDescription = "Find in page", modifier = Modifier.size(21.dp))
-            }
-        }
-        ToolbarAction.TRANSLATE -> {
-            IconButton(
-                onClick = onOpenTranslate,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Translate,
-                    contentDescription = "Translate page",
-                    tint = if (tab.isTranslated) accentColor else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-        }
-        ToolbarAction.NEW_TAB -> {
-            IconButton(
-                onClick = onNewTab,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = "New tab", modifier = Modifier.size(21.dp))
-            }
-        }
-        ToolbarAction.DOWNLOADS -> {
-            IconButton(
-                onClick = onOpenDownloads,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(Icons.Outlined.Download, contentDescription = "Downloads", modifier = Modifier.size(21.dp))
-            }
-        }
-    }
-}
+
 
 @Composable
 fun OmniboxOverlay(

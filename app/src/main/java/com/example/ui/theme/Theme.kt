@@ -50,6 +50,23 @@ object NovaElevation {
     val level3 = 6.dp
 }
 
+/**
+ * NOVA UI 3.0 shared chrome geometry and gesture threshold tokens.
+ */
+object NovaChromeTokens {
+    val ExpandedOmniboxHeight = 56.dp
+    val CollapsedOmniboxHeight = 28.dp
+    val OmniboxMaxWidth = 640.dp
+    val CollapsedPillMaxWidth = 240.dp
+    val OmniboxHorizontalMargin = 12.dp
+    val SwipeTabThreshold = 64.dp
+    val SwipeDrawerThreshold = 48.dp
+    val DragAxisSlop = 10.dp
+    const val ScrollCollapseDeltaPx = 32
+    const val ScrollExpandDeltaPx = 22
+    const val TopZonePx = 48
+}
+
 data class NovaGlassTokens(
     val isDark: Boolean,
     val isIncognito: Boolean,

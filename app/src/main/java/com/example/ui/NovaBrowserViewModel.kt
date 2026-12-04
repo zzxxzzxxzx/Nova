@@ -419,6 +419,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     url = url,
                     title = it.title
                 )
+                val prevHost = BrowserUrlUtils.extractDisplayHost(it.url)
+                val nextHost = BrowserUrlUtils.extractDisplayHost(url)
                 it.copy(
                     isHomePage = false,
                     url = url,
@@ -426,6 +428,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     progress = 15,
                     isDesktopMode = resolvedDesktop,
                     isSecureHttps = url.startsWith("https://", ignoreCase = true),
+                    themeColorArgb = if (prevHost.equals(nextHost, ignoreCase = true)) it.themeColorArgb else null,
                     sslErrorMessage = null,
                     networkError = null,
                     pendingSafeBrowsingUrl = null,
@@ -891,6 +894,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
+        override fun onThemeColorExtracted(tabId: String, themeColorArgb: Int?) {
+            updateTab(tabId) { it.copy(themeColorArgb = themeColorArgb) }
+        }
+
         override fun onPermissionRequested(tabId: String, request: android.webkit.PermissionRequest) {
             val tab = sessionCoordinator.findTab(tabId)
             if (tab == null) {
@@ -1102,7 +1109,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 detail = "Reading settings and durable storage before restoring tabs."
             )
 
-            // Step 1: Initialize settings, active profile, and storage cleanly before touching WebViews
+            // Step 1: Apply one-time NOVA UI 3.0 bottom bar default, then read authoritative settings
+            runCatching { settingsRepository.ensureUi3DefaultsApplied() }
             val initialSettings = runCatching { settingsRepository.settingsFlow.first() }
                 .onFailure { err ->
                     NovaDiagnostics.log(
@@ -1375,6 +1383,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     highlightedSettingKey = null,
                     settingsSearchQuery = "",
                     isOmniboxFocused = false,
+                    isTabOverviewSheetVisible = false,
                     isEditingFavorites = false,
                     isViewingPrivateTabOverview = viewingPrivate,
                     isTopicGroupingActive = if (viewingPrivate) snap.privateSession.isTopicGroupingActive else snap.normal.isTopicGroupingActive,
@@ -1410,6 +1419,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     highlightedSettingKey = null,
                     settingsSearchQuery = "",
                     isOmniboxFocused = false,
+                    isTabOverviewSheetVisible = false,
                     isViewingPrivateTabOverview = false,
                     omniboxQuery = snap.activeTab.url
                 )
@@ -1434,8 +1444,58 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 highlightedSettingKey = settingsDest?.highlightedKey,
                 settingsSearchQuery = if (screen == NovaScreen.SETTINGS) it.settingsSearchQuery else "",
                 isOmniboxFocused = false,
+                isTabOverviewSheetVisible = false,
                 isEditingFavorites = false,
                 isViewingPrivateTabOverview = false
+            )
+        }
+        syncUiSessionMirrors(sessionCoordinator.currentSnapshot())
+        scheduledRefreshController.reEvaluateAll()
+    }
+
+    fun openTabOverviewSheet(forIncognito: Boolean? = null) {
+        var snap = sessionCoordinator.currentSnapshot()
+        val active = snap.activeTab
+        if (!active.isHomePage) {
+            val thumb = webViewPool.captureThumbnail(active.id)
+            if (thumb != null) {
+                updateTab(active.id) { it.copy(thumbnail = thumb) }
+                persistAndTrimThumbnailIfNormal(active.id, active.isIncognito, active.profileId, thumb)
+            }
+            snap = sessionCoordinator.currentSnapshot()
+        }
+        hydrateOverviewThumbnailsFromDisk(snap.normal.tabs)
+        val viewingPrivate = forIncognito ?: (snap.activeMode == BrowsingSessionMode.PRIVATE)
+        _uiState.update {
+            it.copy(
+                isOmniboxFocused = false,
+                isEditingFavorites = false,
+                isTabOverviewSheetVisible = true,
+                isViewingPrivateTabOverview = viewingPrivate,
+                isTopicGroupingActive = if (viewingPrivate) snap.privateSession.isTopicGroupingActive else snap.normal.isTopicGroupingActive,
+                recentlyClosedTab = if (viewingPrivate) snap.privateSession.recentlyClosedTab else snap.normal.recentlyClosedTab
+            )
+        }
+    }
+
+    fun dismissTabOverviewSheet() {
+        var snap = sessionCoordinator.currentSnapshot()
+        if (snap.activeMode == BrowsingSessionMode.PRIVATE &&
+            snap.privateSession.tabs.isEmpty()
+        ) {
+            snap = sessionCoordinator.exitPrivateBrowsingToNormal()
+            syncFlowsFromCoordinator(snap)
+            sitePermissionManager.clearPrivateSessionPermissions()
+            automationEngine.onPrivateSessionEnded()
+            relockPrivateSessionIfEnabled()
+        } else if (!snap.activeTab.isIncognito) {
+            relockPrivateSessionIfEnabled()
+        }
+        _uiState.update {
+            it.copy(
+                isTabOverviewSheetVisible = false,
+                isViewingPrivateTabOverview = false,
+                omniboxQuery = snap.activeTab.url
             )
         }
         syncUiSessionMirrors(sessionCoordinator.currentSnapshot())
@@ -1550,6 +1610,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             _uiState.update { it.copy(isOmniboxFocused = false) }
             return true
         }
+        if (state.isTabOverviewSheetVisible) {
+            dismissTabOverviewSheet()
+            return true
+        }
         val activeBeforePop = getActiveTab()
         if (state.currentScreen == NovaScreen.BROWSER && activeBeforePop.isHomePage && state.isEditingFavorites) {
             _uiState.update { it.copy(isEditingFavorites = false) }
@@ -1639,6 +1703,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 selectedSettingsCategory = null,
                 highlightedSettingKey = null,
                 isOmniboxFocused = false,
+                isTabOverviewSheetVisible = false,
                 isEditingFavorites = false,
                 omniboxQuery = targetUrl,
                 suggestions = emptyList()
@@ -1973,6 +2038,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     highlightedSettingKey = null,
                     omniboxQuery = initialUrl.orEmpty(),
                     isOmniboxFocused = false,
+                    isTabOverviewSheetVisible = false,
                     isViewingPrivateTabOverview = false
                 )
             }
@@ -2027,6 +2093,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 highlightedSettingKey = null,
                 omniboxQuery = target.url,
                 isOmniboxFocused = false,
+                isTabOverviewSheetVisible = false,
                 isViewingPrivateTabOverview = false
             )
         }
@@ -2164,7 +2231,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun undoCloseTab(forIncognito: Boolean? = null) {
         val targetIncognito = forIncognito ?: run {
             val snap = sessionCoordinator.currentSnapshot()
-            if (_uiState.value.currentScreen == NovaScreen.TAB_OVERVIEW) {
+            if (_uiState.value.currentScreen == NovaScreen.TAB_OVERVIEW || _uiState.value.isTabOverviewSheetVisible) {
                 _uiState.value.isViewingPrivateTabOverview
             } else {
                 snap.activeMode == BrowsingSessionMode.PRIVATE
@@ -2184,7 +2251,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update {
             it.copy(
                 omniboxQuery = restored.url,
-                isViewingPrivateTabOverview = if (_uiState.value.currentScreen == NovaScreen.TAB_OVERVIEW) targetIncognito else false
+                isViewingPrivateTabOverview = if (_uiState.value.currentScreen == NovaScreen.TAB_OVERVIEW || _uiState.value.isTabOverviewSheetVisible) targetIncognito else false
             )
         }
         if (!restored.isHomePage && restored.url.isNotBlank() &&
@@ -2593,7 +2660,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun toggleSmartTopicGrouping(forIncognito: Boolean? = null) {
         val targetIncognito = forIncognito ?: run {
             val snap = sessionCoordinator.currentSnapshot()
-            if (_uiState.value.currentScreen == NovaScreen.TAB_OVERVIEW) {
+            if (_uiState.value.currentScreen == NovaScreen.TAB_OVERVIEW || _uiState.value.isTabOverviewSheetVisible) {
                 _uiState.value.isViewingPrivateTabOverview
             } else {
                 snap.activeMode == BrowsingSessionMode.PRIVATE
@@ -2845,7 +2912,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             VoiceAction.OpenHistory -> navigateToScreen(NovaScreen.HISTORY)
             VoiceAction.OpenDownloads -> navigateToScreen(NovaScreen.DOWNLOADS)
             VoiceAction.OpenSettings -> navigateToScreen(NovaScreen.SETTINGS)
-            VoiceAction.OpenTabs -> navigateToScreen(NovaScreen.TAB_OVERVIEW)
+            VoiceAction.OpenTabs -> openTabOverviewSheet()
             VoiceAction.ReadPageAloud -> readActivePageAloud()
             VoiceAction.StopReading -> stopReadingAloud()
             is VoiceAction.NavigateOrSearch -> loadInputInActiveTab(action.query)
@@ -3518,7 +3585,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun syncUiSessionMirrors(snap: TabSessionsSnapshot) {
-        val usePrivateMirror = if (_uiState.value.currentScreen == NovaScreen.TAB_OVERVIEW) {
+        val usePrivateMirror = if (_uiState.value.currentScreen == NovaScreen.TAB_OVERVIEW || _uiState.value.isTabOverviewSheetVisible) {
             _uiState.value.isViewingPrivateTabOverview
         } else {
             snap.activeMode == BrowsingSessionMode.PRIVATE

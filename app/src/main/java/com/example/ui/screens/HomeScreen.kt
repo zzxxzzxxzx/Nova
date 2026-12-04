@@ -2,9 +2,11 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -81,11 +84,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -109,10 +116,12 @@ import com.example.ui.components.NovaSegmentedControl
 import com.example.ui.components.NovaTextField
 import com.example.ui.components.NovaTonalIconButton
 import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.theme.NovaChromeTokens
 import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.NovaElevation
 import com.example.ui.theme.NovaOrbLogo
 import com.example.ui.theme.NovaSpacing
+import com.example.ui.theme.OledPrivateBackground
 import com.example.ui.theme.contrastOn
 import com.example.ui.wallpaper.HomepageWallpaperCanvas
 import java.text.SimpleDateFormat
@@ -296,39 +305,226 @@ fun HomeScreen(
         } else null
     }
 
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val drawerPullThresholdPx = with(density) { NovaChromeTokens.SwipeDrawerThreshold.toPx() }
+    val currentOnOpenTabOverview by rememberUpdatedState(onOpenTabOverview)
+
     Box(modifier = Modifier.fillMaxSize()) {
-        HomepageWallpaperCanvas(
-            settings = settings,
-            isIncognito = isIncognito,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (isIncognito) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(OledPrivateBackground)
+            )
+        } else {
+            HomepageWallpaperCanvas(
+                settings = settings,
+                isIncognito = false,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
             contentWindowInsets = WindowInsets.statusBars,
-            floatingActionButton = {
-                NovaFab(
-                    icon = Icons.Outlined.Add,
-                    contentDescription = "New Tab",
-                    onClick = onCreateNewTab,
-                    modifier = Modifier.testTag("bottom_nav_new_tab")
-                )
-            },
             bottomBar = {
-                NovaNavigationBar(
-                    destinations = navDestinations,
-                    selectedId = "home",
-                    onSelect = { dest ->
-                        when (dest.id) {
-                            "bookmarks" -> onOpenBookmarks()
-                            "reading" -> onOpenReadingList()
-                            "tabs" -> onOpenTabOverview()
-                            else -> Unit
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // NOVA UI 3.0 Bottom-Anchored Search & New Tab Thumb Dock
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f)
+                                    )
+                                )
+                            )
+                            .padding(
+                                start = NovaSpacing.lg,
+                                end = NovaSpacing.lg,
+                                top = NovaSpacing.xs,
+                                bottom = NovaSpacing.sm
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        var dockPullY by remember { mutableFloatStateOf(0f) }
+                        var dockHapticSent by remember { mutableStateOf(false) }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 720.dp)
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            dockPullY = 0f
+                                            dockHapticSent = false
+                                        },
+                                        onDragCancel = {
+                                            dockPullY = 0f
+                                            dockHapticSent = false
+                                        },
+                                        onDragEnd = {
+                                            if (dockPullY <= -drawerPullThresholdPx) {
+                                                currentOnOpenTabOverview()
+                                            }
+                                            dockPullY = 0f
+                                            dockHapticSent = false
+                                        },
+                                        onVerticalDrag = { _, dragAmount ->
+                                            dockPullY += dragAmount
+                                            if (dockPullY <= -drawerPullThresholdPx && !dockHapticSent) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                dockHapticSent = true
+                                            }
+                                        }
+                                    )
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                        ) {
+                            NovaSearchBarPill(
+                                placeholder = if (isIncognito) "Search privately or type URL" else "Search or type URL",
+                                onClick = onOpenSearchFocus,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("home_search_bar"),
+                                leadingContent = {
+                                    Box {
+                                        Surface(
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 40.dp)
+                                                .clip(CircleShape)
+                                                .clickable { showEngineMenu = true }
+                                                .testTag("search_engine_selector"),
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = settings.searchEngine.shortBadge,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                                    contentDescription = "Select search engine: ${settings.searchEngine.label}",
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                        DropdownMenu(
+                                            expanded = showEngineMenu,
+                                            onDismissRequest = { showEngineMenu = false },
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                        ) {
+                                            SearchEngine.entries.forEach { engine ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                                modifier = Modifier.size(24.dp)
+                                                            ) {
+                                                                Box(contentAlignment = Alignment.Center) {
+                                                                    Text(
+                                                                        text = engine.shortBadge,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                                    )
+                                                                }
+                                                            }
+                                                            Text(engine.label)
+                                                        }
+                                                    },
+                                                    trailingIcon = if (engine == settings.searchEngine) {
+                                                        {
+                                                            Icon(
+                                                                Icons.Outlined.Check,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(18.dp),
+                                                                tint = MaterialTheme.colorScheme.primary
+                                                            )
+                                                        }
+                                                    } else null,
+                                                    onClick = {
+                                                        showEngineMenu = false
+                                                        onSelectSearchEngine(engine)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                trailingContent = {
+                                    IconButton(
+                                        onClick = onOpenQrScanner,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("home_qr_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.QrCodeScanner,
+                                            contentDescription = "Scan QR code",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onOpenVoiceSearch,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("home_voice_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Mic,
+                                            contentDescription = "Voice search",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            )
+
+                            NovaFab(
+                                icon = Icons.Outlined.Add,
+                                contentDescription = "New Tab",
+                                onClick = onCreateNewTab,
+                                modifier = Modifier.testTag("bottom_nav_new_tab")
+                            )
                         }
-                    },
-                    modifier = Modifier.testTag("home_bottom_nav")
-                )
+                    }
+
+                    NovaNavigationBar(
+                        destinations = navDestinations,
+                        selectedId = "home",
+                        onSelect = { dest ->
+                            when (dest.id) {
+                                "bookmarks" -> onOpenBookmarks()
+                                "reading" -> onOpenReadingList()
+                                "tabs" -> onOpenTabOverview()
+                                else -> Unit
+                            }
+                        },
+                        modifier = Modifier.testTag("home_bottom_nav")
+                    )
+                }
             }
         ) { innerPadding ->
             Box(
@@ -345,7 +541,7 @@ fun HomeScreen(
                         start = NovaSpacing.xl,
                         end = NovaSpacing.xl,
                         top = NovaSpacing.md,
-                        bottom = 88.dp
+                        bottom = NovaSpacing.xl
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -626,124 +822,8 @@ fun HomeScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(if (compactHeight) NovaSpacing.md else NovaSpacing.xl))
+                            Spacer(modifier = Modifier.height(if (compactHeight) NovaSpacing.sm else NovaSpacing.md))
                         }
-                    }
-
-                    // Material 3 Search Bar Pill with Compact Search Engine Selector
-                    item(key = "home_search") {
-                        NovaSearchBarPill(
-                            placeholder = if (isIncognito) "Search privately or type URL" else "Search or type URL",
-                            onClick = onOpenSearchFocus,
-                            modifier = Modifier
-                                .widthIn(max = 720.dp)
-                                .fillMaxWidth()
-                                .testTag("home_search_bar"),
-                            leadingContent = {
-                                Box {
-                                    Surface(
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 40.dp)
-                                            .clip(CircleShape)
-                                            .clickable { showEngineMenu = true }
-                                            .testTag("search_engine_selector"),
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = settings.searchEngine.shortBadge,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Outlined.KeyboardArrowDown,
-                                                contentDescription = "Select search engine: ${settings.searchEngine.label}",
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = showEngineMenu,
-                                        onDismissRequest = { showEngineMenu = false },
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                                    ) {
-                                        SearchEngine.entries.forEach { engine ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                    ) {
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = MaterialTheme.colorScheme.primaryContainer,
-                                                            modifier = Modifier.size(24.dp)
-                                                        ) {
-                                                            Box(contentAlignment = Alignment.Center) {
-                                                                Text(
-                                                                    text = engine.shortBadge,
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    fontWeight = FontWeight.Bold,
-                                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                                                )
-                                                            }
-                                                        }
-                                                        Text(engine.label)
-                                                    }
-                                                },
-                                                trailingIcon = if (engine == settings.searchEngine) {
-                                                    {
-                                                        Icon(
-                                                            Icons.Outlined.Check,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(18.dp),
-                                                            tint = MaterialTheme.colorScheme.primary
-                                                        )
-                                                    }
-                                                } else null,
-                                                onClick = {
-                                                    showEngineMenu = false
-                                                    onSelectSearchEngine(engine)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            },
-                            trailingContent = {
-                                IconButton(
-                                    onClick = onOpenQrScanner,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("home_qr_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.QrCodeScanner,
-                                        contentDescription = "Scan QR code",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                IconButton(
-                                    onClick = onOpenVoiceSearch,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("home_voice_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Mic,
-                                        contentDescription = "Voice search",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        )
                     }
 
                     // Primary Mode Pills & Quick Links

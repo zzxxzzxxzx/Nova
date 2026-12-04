@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,13 +53,16 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Workspaces
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -69,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,13 +112,131 @@ import com.example.ui.components.NovaPrimaryButton
 import com.example.ui.components.NovaTextField
 import com.example.ui.components.NovaTonalButton
 import com.example.ui.components.NovaTonalIconButton
+import com.example.ui.theme.IncognitoBorder
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaElevation
 import com.example.ui.theme.NovaOrbLogo
 import com.example.ui.theme.NovaSpacing
+import com.example.ui.theme.OledPrivateBackground
+import com.example.ui.theme.OledPrivateSurface
+import com.example.ui.theme.OledPrivateSurfaceHigh
 import com.example.ui.theme.novaOutlinedTextFieldColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TabOverviewSheet(
+    tabs: List<TabSession>,
+    activeTabId: String,
+    layout: TabOverviewLayout,
+    isTopicGroupingActive: Boolean,
+    workspaces: List<WorkspaceEntity>,
+    isPrivateSessionUnlocked: Boolean = true,
+    privateTabLockEnabled: Boolean = false,
+    hasConfiguredPin: Boolean = false,
+    recentlyClosedTab: RecentlyClosedTab? = null,
+    normalTabs: List<TabSession> = tabs.filter { !it.isIncognito },
+    privateTabs: List<TabSession> = tabs.filter { it.isIncognito },
+    activeNormalTabId: String = normalTabs.firstOrNull { it.id == activeTabId }?.id
+        ?: normalTabs.firstOrNull()?.id.orEmpty(),
+    activePrivateTabId: String? = privateTabs.firstOrNull { it.id == activeTabId }?.id
+        ?: privateTabs.lastOrNull()?.id,
+    initialShowingIncognito: Boolean? = null,
+    normalRecentlyClosedTab: RecentlyClosedTab? = recentlyClosedTab?.takeIf { !it.tab.isIncognito },
+    privateRecentlyClosedTab: RecentlyClosedTab? = recentlyClosedTab?.takeIf { it.tab.isIncognito },
+    isNormalTopicGroupingActive: Boolean = isTopicGroupingActive,
+    isPrivateTopicGroupingActive: Boolean = isTopicGroupingActive,
+    onUnlockPrivateSession: () -> Unit = {},
+    onVerifyPrivatePin: (String) -> Boolean = { false },
+    onPrivateSegmentChanged: (Boolean) -> Unit = {},
+    onUndoCloseTab: () -> Unit = {},
+    onUndoCloseTabForSession: ((Boolean) -> Unit)? = null,
+    onToggleLayout: () -> Unit,
+    onToggleTopicGrouping: () -> Unit,
+    onToggleTopicGroupingForSession: ((Boolean) -> Unit)? = null,
+    onSuspendInactive: () -> Unit,
+    onSuspendInactiveForSession: ((Boolean) -> Unit)? = null,
+    onSaveWorkspace: (String) -> Unit,
+    onRestoreWorkspace: (WorkspaceEntity) -> Unit,
+    onDeleteWorkspace: (Long) -> Unit,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onCloseAllTabs: (Boolean) -> Unit,
+    onCloseOtherTabs: (String) -> Unit = {},
+    onNewTab: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    activeProfile: BrowserProfileEntity? = null,
+    onOpenProfiles: () -> Unit = {}
+) {
+    val activeTab = tabs.firstOrNull { it.id == activeTabId }
+    var showingIncognito by remember {
+        mutableStateOf(initialShowingIncognito ?: (activeTab?.isIncognito ?: false))
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        containerColor = if (showingIncognito) OledPrivateBackground else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .navigationBarsPadding()
+                .testTag("tab_overview_sheet")
+        ) {
+            TabOverviewContent(
+                tabs = tabs,
+                activeTabId = activeTabId,
+                layout = layout,
+                isTopicGroupingActive = isTopicGroupingActive,
+                workspaces = workspaces,
+                isPrivateSessionUnlocked = isPrivateSessionUnlocked,
+                privateTabLockEnabled = privateTabLockEnabled,
+                hasConfiguredPin = hasConfiguredPin,
+                recentlyClosedTab = recentlyClosedTab,
+                normalTabs = normalTabs,
+                privateTabs = privateTabs,
+                activeNormalTabId = activeNormalTabId,
+                activePrivateTabId = activePrivateTabId,
+                showingIncognito = showingIncognito,
+                onShowingIncognitoChange = { next ->
+                    showingIncognito = next
+                    onPrivateSegmentChanged(next)
+                },
+                normalRecentlyClosedTab = normalRecentlyClosedTab,
+                privateRecentlyClosedTab = privateRecentlyClosedTab,
+                isNormalTopicGroupingActive = isNormalTopicGroupingActive,
+                isPrivateTopicGroupingActive = isPrivateTopicGroupingActive,
+                onUnlockPrivateSession = onUnlockPrivateSession,
+                onVerifyPrivatePin = onVerifyPrivatePin,
+                onUndoCloseTab = onUndoCloseTab,
+                onUndoCloseTabForSession = onUndoCloseTabForSession,
+                onToggleLayout = onToggleLayout,
+                onToggleTopicGrouping = onToggleTopicGrouping,
+                onToggleTopicGroupingForSession = onToggleTopicGroupingForSession,
+                onSuspendInactive = onSuspendInactive,
+                onSuspendInactiveForSession = onSuspendInactiveForSession,
+                onSaveWorkspace = onSaveWorkspace,
+                onRestoreWorkspace = onRestoreWorkspace,
+                onDeleteWorkspace = onDeleteWorkspace,
+                onSelectTab = onSelectTab,
+                onCloseTab = onCloseTab,
+                onCloseAllTabs = onCloseAllTabs,
+                onCloseOtherTabs = onCloseOtherTabs,
+                onNewTab = onNewTab,
+                onBack = onDismiss,
+                activeProfile = activeProfile,
+                onOpenProfiles = onOpenProfiles,
+                isSheet = true
+            )
+        }
+    }
+}
 
 @Composable
 fun TabOverviewScreen(
@@ -166,6 +289,113 @@ fun TabOverviewScreen(
     LaunchedEffect(showingIncognito) {
         onPrivateSegmentChanged(showingIncognito)
     }
+
+    Scaffold(
+        containerColor = if (showingIncognito) OledPrivateBackground else MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = WindowInsets.statusBars
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .navigationBarsPadding()
+        ) {
+            TabOverviewContent(
+                tabs = tabs,
+                activeTabId = activeTabId,
+                layout = layout,
+                isTopicGroupingActive = isTopicGroupingActive,
+                workspaces = workspaces,
+                isPrivateSessionUnlocked = isPrivateSessionUnlocked,
+                privateTabLockEnabled = privateTabLockEnabled,
+                hasConfiguredPin = hasConfiguredPin,
+                recentlyClosedTab = recentlyClosedTab,
+                normalTabs = normalTabs,
+                privateTabs = privateTabs,
+                activeNormalTabId = activeNormalTabId,
+                activePrivateTabId = activePrivateTabId,
+                showingIncognito = showingIncognito,
+                onShowingIncognitoChange = { next ->
+                    showingIncognito = next
+                    onPrivateSegmentChanged(next)
+                },
+                normalRecentlyClosedTab = normalRecentlyClosedTab,
+                privateRecentlyClosedTab = privateRecentlyClosedTab,
+                isNormalTopicGroupingActive = isNormalTopicGroupingActive,
+                isPrivateTopicGroupingActive = isPrivateTopicGroupingActive,
+                onUnlockPrivateSession = onUnlockPrivateSession,
+                onVerifyPrivatePin = onVerifyPrivatePin,
+                onUndoCloseTab = onUndoCloseTab,
+                onUndoCloseTabForSession = onUndoCloseTabForSession,
+                onToggleLayout = onToggleLayout,
+                onToggleTopicGrouping = onToggleTopicGrouping,
+                onToggleTopicGroupingForSession = onToggleTopicGroupingForSession,
+                onSuspendInactive = onSuspendInactive,
+                onSuspendInactiveForSession = onSuspendInactiveForSession,
+                onSaveWorkspace = onSaveWorkspace,
+                onRestoreWorkspace = onRestoreWorkspace,
+                onDeleteWorkspace = onDeleteWorkspace,
+                onSelectTab = onSelectTab,
+                onCloseTab = onCloseTab,
+                onCloseAllTabs = onCloseAllTabs,
+                onCloseOtherTabs = onCloseOtherTabs,
+                onNewTab = onNewTab,
+                onBack = onBack,
+                activeProfile = activeProfile,
+                onOpenProfiles = onOpenProfiles,
+                isSheet = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun TabOverviewContent(
+    tabs: List<TabSession>,
+    activeTabId: String,
+    layout: TabOverviewLayout,
+    isTopicGroupingActive: Boolean,
+    workspaces: List<WorkspaceEntity>,
+    isPrivateSessionUnlocked: Boolean,
+    privateTabLockEnabled: Boolean,
+    hasConfiguredPin: Boolean,
+    recentlyClosedTab: RecentlyClosedTab?,
+    normalTabs: List<TabSession>,
+    privateTabs: List<TabSession>,
+    activeNormalTabId: String,
+    activePrivateTabId: String?,
+    showingIncognito: Boolean,
+    onShowingIncognitoChange: (Boolean) -> Unit,
+    normalRecentlyClosedTab: RecentlyClosedTab?,
+    privateRecentlyClosedTab: RecentlyClosedTab?,
+    isNormalTopicGroupingActive: Boolean,
+    isPrivateTopicGroupingActive: Boolean,
+    onUnlockPrivateSession: () -> Unit,
+    onVerifyPrivatePin: (String) -> Boolean,
+    onUndoCloseTab: () -> Unit,
+    onUndoCloseTabForSession: ((Boolean) -> Unit)?,
+    onToggleLayout: () -> Unit,
+    onToggleTopicGrouping: () -> Unit,
+    onToggleTopicGroupingForSession: ((Boolean) -> Unit)?,
+    onSuspendInactive: () -> Unit,
+    onSuspendInactiveForSession: ((Boolean) -> Unit)?,
+    onSaveWorkspace: (String) -> Unit,
+    onRestoreWorkspace: (WorkspaceEntity) -> Unit,
+    onDeleteWorkspace: (Long) -> Unit,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onCloseAllTabs: (Boolean) -> Unit,
+    onCloseOtherTabs: (String) -> Unit,
+    onNewTab: (Boolean) -> Unit,
+    onBack: () -> Unit,
+    activeProfile: BrowserProfileEntity?,
+    onOpenProfiles: () -> Unit,
+    isSheet: Boolean
+) {
+    LaunchedEffect(showingIncognito) {
+        onShowingIncognitoChange(showingIncognito)
+    }
     var searchQuery by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     var showWorkspacesDialog by remember { mutableStateOf(false) }
@@ -193,69 +423,58 @@ fun TabOverviewScreen(
     }
     val nowMillis = remember(filteredTabs, showingIncognito) { System.currentTimeMillis() }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onBackground,
-        contentWindowInsets = WindowInsets.statusBars
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .navigationBarsPadding()
-                .padding(horizontal = NovaSpacing.lg)
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = NovaSpacing.lg)
+    ) {
+        if (!isSheet) {
             Spacer(modifier = Modifier.height(NovaSpacing.sm))
+        }
 
-            // Material 3 Header with Segmented Normal / Private Switch
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
-            ) {
-                NovaTonalIconButton(
-                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back to browser",
-                    onClick = onBack,
-                    modifier = Modifier.testTag("tabs_back_button")
+        // Material 3 Header with Segmented Normal / Private Switch
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+        ) {
+            NovaTonalIconButton(
+                icon = if (isSheet) Icons.Outlined.Close else Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = if (isSheet) "Close tab overview" else "Back to browser",
+                onClick = onBack,
+                modifier = Modifier.testTag("tabs_back_button")
+            )
+
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
+                SegmentedButton(
+                    selected = !showingIncognito,
+                    onClick = { onShowingIncognitoChange(false) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    modifier = Modifier.testTag("segment_normal_tabs"),
+                    label = {
+                        Text(
+                            text = "Tabs ($normalCount)",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 )
-
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
-                    SegmentedButton(
-                        selected = !showingIncognito,
-                        onClick = {
-                            showingIncognito = false
-                            onPrivateSegmentChanged(false)
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        modifier = Modifier.testTag("segment_normal_tabs"),
-                        label = {
-                            Text(
-                                text = "Tabs ($normalCount)",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    )
-                    SegmentedButton(
-                        selected = showingIncognito,
-                        onClick = {
-                            showingIncognito = true
-                            onPrivateSegmentChanged(true)
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        modifier = Modifier.testTag("segment_incognito_tabs"),
-                        label = {
-                            Text(
-                                text = "Private ($incognitoCount)",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    )
-                }
+                SegmentedButton(
+                    selected = showingIncognito,
+                    onClick = { onShowingIncognitoChange(true) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    modifier = Modifier.testTag("segment_incognito_tabs"),
+                    label = {
+                        Text(
+                            text = "Private ($incognitoCount)",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
+            }
 
                 Box {
                     NovaTonalIconButton(
@@ -324,10 +543,10 @@ fun TabOverviewScreen(
                 singleLine = true,
                 shape = CircleShape,
                 colors = novaOutlinedTextFieldColors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    focusedContainerColor = if (showingIncognito) OledPrivateSurfaceHigh else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = if (showingIncognito) OledPrivateSurface else MaterialTheme.colorScheme.surfaceContainer,
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    unfocusedBorderColor = if (showingIncognito) IncognitoBorder else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -373,6 +592,76 @@ fun TabOverviewScreen(
                     leadingIcon = { Icon(Icons.Outlined.Bedtime, null, modifier = Modifier.size(16.dp)) },
                     label = { Text("Free Memory") }
                 )
+            }
+
+            if (filteredTabs.size > 1 && !(showingIncognito && privateTabLockEnabled && !isPrivateSessionUnlocked)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = NovaSpacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    filteredTabs.take(6).forEach { quickTab ->
+                        val isQuickActive = quickTab.id == sessionActiveTabId
+                        val quickLabel = remember(quickTab.url, quickTab.title, quickTab.isHomePage) {
+                            when {
+                                quickTab.isHomePage -> "Home"
+                                else -> BrowserUrlUtils.extractDisplayHost(quickTab.url)
+                                    .ifBlank { quickTab.title.ifBlank { "Tab" } }
+                            }
+                        }
+                        Surface(
+                            onClick = { onSelectTab(quickTab.id) },
+                            shape = CircleShape,
+                            color = when {
+                                isQuickActive -> MaterialTheme.colorScheme.primaryContainer
+                                showingIncognito -> OledPrivateSurfaceHigh
+                                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    isQuickActive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                    showingIncognito -> IncognitoBorder
+                                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                }
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (quickTab.favicon != null) {
+                                    Image(
+                                        bitmap = quickTab.favicon.asImageBitmap(),
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (quickTab.isIncognito) Icons.Outlined.VisibilityOff else Icons.Outlined.Public,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Text(
+                                    text = quickLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isQuickActive) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 120.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Box(modifier = Modifier.weight(1f)) {
@@ -544,7 +833,6 @@ fun TabOverviewScreen(
                 }
             }
         }
-    }
 
     if (showWorkspacesDialog) {
         var workspaceName by remember { mutableStateOf("") }
@@ -663,16 +951,17 @@ private fun CompactTabRow(
     ) {
         Surface(
             shape = MaterialTheme.shapes.medium,
-            color = if (isActive) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
+            color = when {
+                tab.isIncognito && isActive -> OledPrivateSurfaceHigh
+                tab.isIncognito -> OledPrivateSurface
+                isActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                else -> MaterialTheme.colorScheme.surfaceContainerLow
             },
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = if (isActive) {
-                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-            } else {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            border = when {
+                isActive -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                tab.isIncognito -> BorderStroke(1.dp, IncognitoBorder)
+                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
             },
             tonalElevation = if (isActive) NovaElevation.level2 else NovaElevation.level0,
             onClick = onSelect,
@@ -815,6 +1104,11 @@ private fun TabPreviewCard(
                 )
             }
     ) {
+        val cardBorder = when {
+            isActive -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            tab.isIncognito -> BorderStroke(1.dp, IncognitoBorder)
+            else -> border
+        }
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -823,13 +1117,14 @@ private fun TabPreviewCard(
                 .clickable(onClick = onSelect)
                 .testTag("tab_card_${tab.id}"),
             shape = MaterialTheme.shapes.large,
-            color = if (isActive) {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
+            color = when {
+                tab.isIncognito && isActive -> OledPrivateSurfaceHigh
+                tab.isIncognito -> OledPrivateSurface
+                isActive -> MaterialTheme.colorScheme.surfaceContainerHigh
+                else -> MaterialTheme.colorScheme.surfaceContainerLow
             },
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = border,
+            border = cardBorder,
             tonalElevation = if (isActive) NovaElevation.level2 else NovaElevation.level0
         ) {
             Column(modifier = Modifier.fillMaxSize()) {

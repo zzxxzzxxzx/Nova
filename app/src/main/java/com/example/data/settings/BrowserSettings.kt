@@ -307,7 +307,7 @@ data class BrowserSettings(
     val uiDensity: UiDensity = UiDensity.COMFORTABLE,
     val smoothAnimations: Boolean = true,
     val displayRefreshMode: DisplayRefreshMode = DisplayRefreshMode.SYSTEM_DEFAULT,
-    val addressBarPosition: AddressBarPosition = AddressBarPosition.TOP,
+    val addressBarPosition: AddressBarPosition = AddressBarPosition.BOTTOM,
     val toolbarLayoutStyle: ToolbarLayoutStyle = ToolbarLayoutStyle.STANDARD,
     val wallpaperOption: WallpaperOption = WallpaperOption.AURORA,
     val wallpaperPresetId: String = "AURORA_LAVENDER",

@@ -122,6 +122,7 @@ interface WebViewEventCallbacks {
         }
     }
     fun onSnippetAndMetricsExtracted(tabId: String, snippet: String, domNodes: Int, heapMb: Double)
+    fun onThemeColorExtracted(tabId: String, themeColorArgb: Int?) {}
     fun onPermissionRequested(tabId: String, request: PermissionRequest)
     fun onPermissionRequestCanceled(tabId: String, request: PermissionRequest) {}
     fun onGeolocationPromptRequested(tabId: String, origin: String, callback: GeolocationPermissions.Callback)
@@ -141,6 +142,8 @@ class NovaWebView(
     var softwareFallbackEnabled: Boolean = false
         internal set
 
+    var onScrollChangedListener: ((scrollY: Int, oldScrollY: Int, maxScrollY: Int) -> Unit)? = null
+
     fun attachActivityContext(hostContext: Context) {
         val resolved = unwrapActivity(hostContext) ?: hostContext
         if (mutableContext.baseContext !== resolved) {
@@ -149,8 +152,17 @@ class NovaWebView(
     }
 
     fun detachActivityContext() {
+        onScrollChangedListener = null
         if (mutableContext.baseContext !== appContext) {
             mutableContext.baseContext = appContext
+        }
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (!isTerminatedOrDestroyed) {
+            val maxScroll = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
+            onScrollChangedListener?.invoke(t, oldt, maxScroll)
         }
     }
 
@@ -1202,7 +1214,7 @@ class WebViewPoolManager(
         runCatching {
             // Use textContent instead of innerText to avoid triggering a synchronous layout/reflow pass on page finish
             webView.evaluateJavascript(
-                "(function(){ var raw=(document.body&&document.body.textContent)?document.body.textContent:''; var t=raw.replace(/\\s+/g,' ').trim().slice(0,420); var d=document.getElementsByTagName('*').length; var h=(window.performance&&window.performance.memory)?(window.performance.memory.usedJSHeapSize/(1024*1024)):(d*0.015); return JSON.stringify({s:t,d:d,h:h}); })();"
+                "(function(){ var raw=(document.body&&document.body.textContent)?document.body.textContent:''; var t=raw.replace(/\\s+/g,' ').trim().slice(0,420); var d=document.getElementsByTagName('*').length; var h=(window.performance&&window.performance.memory)?(window.performance.memory.usedJSHeapSize/(1024*1024)):(d*0.015); var tm=document.querySelector('meta[name=\"theme-color\"]'); var tc=tm?(tm.getAttribute('content')||''):''; return JSON.stringify({s:t,d:d,h:h,tc:tc}); })();"
             ) { raw ->
                 val jsonStr = PageIntelligenceExtractor.unescapeEvalResult(raw)
                 if (jsonStr.isNotBlank()) {
@@ -1214,10 +1226,40 @@ class WebViewPoolManager(
                             domNodes = obj.optInt("d", 0),
                             heapMb = obj.optDouble("h", 0.0)
                         )
+                        val rawThemeColor = obj.optString("tc", "").trim()
+                        callbacks.onThemeColorExtracted(tabId, parseCssThemeColorArgb(rawThemeColor))
                     }
                 }
             }
         }
+    }
+
+    private fun parseCssThemeColorArgb(raw: String): Int? {
+        if (raw.isBlank()) return null
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("#")) {
+            val normalized = when (trimmed.length) {
+                4 -> {
+                    val r = trimmed[1]
+                    val g = trimmed[2]
+                    val b = trimmed[3]
+                    "#$r$r$g$g$b$b"
+                }
+                else -> trimmed
+            }
+            return runCatching { android.graphics.Color.parseColor(normalized) }.getOrNull()
+        }
+        val rgbMatch = Regex(
+            "^rgba?\\(\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})(?:\\s*,\\s*([\\d.]+))?\\s*\\)$",
+            RegexOption.IGNORE_CASE
+        ).find(trimmed)
+        if (rgbMatch != null) {
+            val r = rgbMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 255) ?: return null
+            val g = rgbMatch.groupValues[2].toIntOrNull()?.coerceIn(0, 255) ?: return null
+            val b = rgbMatch.groupValues[3].toIntOrNull()?.coerceIn(0, 255) ?: return null
+            return android.graphics.Color.rgb(r, g, b)
+        }
+        return runCatching { android.graphics.Color.parseColor(trimmed) }.getOrNull()
     }
 
     private fun applySettingsToWebView(
