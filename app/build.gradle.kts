@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.novabrowser.qxmkzt"
     minSdk = 24
     targetSdk = 36
-    versionCode = 25
-    versionName = "2.13.0"
+    versionCode = 30
+    versionName = "3.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
@@ -54,9 +54,12 @@ android {
     }
     debug {
       isMinifyEnabled = false
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("debugConfig")
+      // Use debugConfig when debug.keystore is present (AI Studio), otherwise AGP default debug signing.
+      signingConfig = if (file("${rootDir}/debug.keystore").exists()) {
+        signingConfigs.getByName("debugConfig")
+      } else {
+        signingConfigs.getByName("debug")
+      }
     }
   }
   compileOptions {

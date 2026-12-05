@@ -130,6 +130,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     // Appearance & Personalization
     SettingsSearchEntry("theme", "Theme", "Light Minimal, Dark AMOLED, or System Default", "dark mode light amoled theme contrast", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("dynamic_color", "Dynamic Color", "Adapt accent palette to device wallpaper", "material you android 12 wallpaper color", SettingsCategory.APPEARANCE),
+    SettingsSearchEntry("dynamic_site_tint", "Dynamic Site-Tinted Chrome", "Tint address pill and system bars 8-12% from active website color", "site tint chrome dynamic theme color favicon", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("accent", "Accent Color & Custom HEX", "21 curated presets or custom HSV/HEX color picker", "color blue cyan purple lavender violet indigo pink rose coral red orange amber yellow lime green emerald mint teal graphite hex custom", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("density", "UI Density", "Comfortable or Compact interface spacing", "layout compact comfortable", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("ui_transparency", "UI Surface Transparency", "Default (84%), Balanced (68%), or Transparent (50%) preset", "opacity transparency glass alpha preset surfaces", SettingsCategory.APPEARANCE),
@@ -174,10 +175,10 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("suspend_now", "Suspend Inactive Tabs Now", "Free memory held by background WebView tabs", "memory cleanup performance", SettingsCategory.PERFORMANCE),
     SettingsSearchEntry("background_media", "Background Media Playback", "Keep audio playback and notification active", "audio video background pip media", SettingsCategory.PERFORMANCE),
     // Advanced Settings
-    SettingsSearchEntry("address_bar", "Address Bar Position", "Top or Bottom one-handed toolbar placement", "omnibox url bar top bottom", SettingsCategory.ADVANCED),
-    SettingsSearchEntry("toolbar_layout", "Toolbar Layout Style", "Standard, Compact Focus, or Split Action Bar", "toolbar layout compact split bar style", SettingsCategory.ADVANCED),
+    SettingsSearchEntry("address_bar", "Address Bar Position (Legacy)", "Legacy setting superseded by NOVA UI 3.0 bottom gesture chrome", "omnibox url bar top bottom legacy", SettingsCategory.ADVANCED),
+    SettingsSearchEntry("toolbar_layout", "Toolbar Layout Style (Legacy)", "Legacy setting superseded by NOVA UI 3.0 Control Center", "toolbar layout compact split bar style legacy", SettingsCategory.ADVANCED),
     SettingsSearchEntry("tab_layout", "Tab Overview Layout", "Visual Grid or Compact List switcher", "tabs overview grid list", SettingsCategory.ADVANCED),
-    SettingsSearchEntry("toolbar_actions", "Toolbar Quick Actions", "Customize, reorder, or reset address bar shortcuts", "toolbar reload reader bookmark share reorder", SettingsCategory.ADVANCED),
+    SettingsSearchEntry("toolbar_actions", "Toolbar Quick Actions (Legacy)", "Legacy shortcuts superseded by NOVA UI 3.0 Control Center", "toolbar reload reader bookmark share reorder legacy", SettingsCategory.ADVANCED),
     SettingsSearchEntry("swipe_nav", "Edge Swipe Back / Forward", "Swipe from screen edges to navigate pages", "gestures swipe back forward", SettingsCategory.ADVANCED),
     SettingsSearchEntry("text_zoom", "Webpage Text Zoom", "Scale webpage font size from 75% to 180%", "accessibility font size zoom scale", SettingsCategory.ADVANCED),
     SettingsSearchEntry("animations", "Smooth Animations", "Enable motion transitions across screens", "reduce motion animations", SettingsCategory.ADVANCED),
@@ -537,6 +538,15 @@ fun SettingsCategorySubpage(
                         subtitle = "Adapt accent palette to device wallpaper",
                         checked = settings.dynamicColor,
                         onCheckedChange = viewModel::updateDynamicColor
+                    )
+                }
+                SettingsRowDivider()
+                HighlightableSettingItem(highlightedSettingKey == "dynamic_site_tint") {
+                    SettingsSwitchRow(
+                        title = "Dynamic Site-Tinted Chrome",
+                        subtitle = "Subtly tint the bottom address pill and system bars (8–12%) from active site colors",
+                        checked = settings.dynamicSiteTintEnabled,
+                        onCheckedChange = viewModel::updateDynamicSiteTint
                     )
                 }
                 SettingsRowDivider()
@@ -1130,7 +1140,12 @@ fun SettingsCategorySubpage(
             SettingsGroupSurface("Toolbar & Gestures") {
                 HighlightableSettingItem(highlightedSettingKey == "address_bar") {
                     Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
-                        Text("Address Bar Position", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text("Address Bar Position (Legacy)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "Superseded by NOVA UI 3.0 bottom gesture omnibox; preserved for compatibility.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         NovaSegmentedControl(
                             options = AddressBarPosition.entries,
                             selectedOption = settings.addressBarPosition,
@@ -1142,7 +1157,7 @@ fun SettingsCategorySubpage(
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "toolbar_layout") {
                     Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
-                        Text("Toolbar Layout Style", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text("Toolbar Layout Style (Legacy)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                         NovaSegmentedControl(
                             options = ToolbarLayoutStyle.entries,
                             selectedOption = settings.toolbarLayoutStyle,
@@ -1150,7 +1165,7 @@ fun SettingsCategorySubpage(
                             labelProvider = { it.label }
                         )
                         Text(
-                            text = settings.toolbarLayoutStyle.description,
+                            text = "${settings.toolbarLayoutStyle.description} (Legacy — superseded by NOVA UI 3.0 Control Center)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1181,12 +1196,12 @@ fun SettingsCategorySubpage(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Toolbar Quick Actions (${orderedActive.size}/${ToolbarConfigDefaults.MAX_QUICK_ACTIONS})",
+                                    text = "Toolbar Quick Actions (Legacy • ${orderedActive.size}/${ToolbarConfigDefaults.MAX_QUICK_ACTIONS})",
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "Reorder active buttons or pick up to ${ToolbarConfigDefaults.MAX_QUICK_ACTIONS}",
+                                    text = "Superseded by NOVA UI 3.0 Control Center; reorder or pick up to ${ToolbarConfigDefaults.MAX_QUICK_ACTIONS}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

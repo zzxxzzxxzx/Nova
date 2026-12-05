@@ -377,10 +377,16 @@ class NovaBrowserRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("NOVA").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_search_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("search_engine_selector").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_wallpaper_studio_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_incognito_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("bottom_nav_reading_list").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("bottom_nav_all_tabs").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_tabs_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_bookmarks_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_pinned_favorites_strip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_bottom_nav").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("bottom_nav_new_tab").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("bottom_nav_reading_list").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("bottom_nav_all_tabs").assertDoesNotExist()
     }
 
     @Test
@@ -544,7 +550,7 @@ class NovaBrowserRobolectricTest {
 
     @Test
     @Config(sdk = [36], qualifiers = "w320dp-h640dp")
-    fun `compose home screen maintains bottom nav symmetry and favorites grid on compact phone`() {
+    fun `compose home screen maintains thumb zone and favorites strip on compact phone`() {
         val sampleFavorites = listOf(
             FavoriteEntity(id = 1L, title = "Wikipedia Documentation Portal", url = "https://wikipedia.org", sortOrder = 0),
             FavoriteEntity(id = 2L, title = "GitHub", url = "https://github.com", sortOrder = 1),
@@ -590,21 +596,14 @@ class NovaBrowserRobolectricTest {
         composeTestRule.onNodeWithTag("home_shield_badge").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_settings_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_favorites_customize").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("add_favorite_button").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("home_bottom_nav").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("bottom_nav_reading_list").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("bottom_nav_new_tab").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("bottom_nav_all_tabs").assertIsDisplayed()
-
-        // Verify center New Tab button is horizontally centered inside the bottom navigation bar
-        val navBounds = composeTestRule.onNodeWithTag("home_bottom_nav").fetchSemanticsNode().boundsInRoot
-        val newTabBounds = composeTestRule.onNodeWithTag("bottom_nav_new_tab").fetchSemanticsNode().boundsInRoot
-        val navCenterX = (navBounds.left + navBounds.right) / 2f
-        val newTabCenterX = (newTabBounds.left + newTabBounds.right) / 2f
-        assertTrue(
-            "Expected bottom_nav_new_tab ($newTabCenterX) to be centered within home_bottom_nav ($navCenterX)",
-            abs(navCenterX - newTabCenterX) <= 2f
-        )
+        composeTestRule.onNodeWithTag("home_pinned_favorites_strip")
+            .performScrollToNode(hasTestTag("add_favorite_button"))
+        composeTestRule.onNodeWithTag("add_favorite_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_search_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_tabs_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_incognito_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_bottom_nav").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("bottom_nav_new_tab").assertDoesNotExist()
     }
 
     @Test

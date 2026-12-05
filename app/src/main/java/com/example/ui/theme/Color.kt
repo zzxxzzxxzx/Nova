@@ -1,5 +1,7 @@
 package com.example.ui.theme
 
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -58,6 +60,14 @@ val IncognitoOpaqueSurface = Color(0xFF161329)
 val IncognitoAccent = Color(0xFFA78BFA)
 val IncognitoBorder = Color(0xFF3A3060)
 val IncognitoSolidDialogBg = Color(0xFF1F193B)
+
+// NOVA UI 3.0 Private Mode OLED Tokens
+val PrivateOledBackground = Color(0xFF090B0E)
+val PrivateOledSurfaceLow = Color(0xFF101318)
+val PrivateOledSurface = Color(0xFF141820)
+val PrivateOledSurfaceHigh = Color(0xFF1B212C)
+val PrivateOledBorder = Color(0xFF2D3342)
+val PrivateSecurityAccent = Color(0xFFA78BFA)
 
 // Semantic Status Colors (legacy constants kept for compatibility; prefer LocalNovaGlass semantic tokens in UI)
 val SecureEmerald = Color(0xFF10B981)
@@ -137,6 +147,137 @@ fun resolveAdaptiveAccent(rawColor: Color, isDark: Boolean): Color {
             lerp(rawColor, Color(0xFF0F172A), high)
         }
     }
+}
+
+/**
+ * Tints a base Material 3 container color by 8%–12% toward the active site's theme/dominant color.
+ */
+fun computeSiteTintedContainer(
+    baseContainer: Color,
+    siteTintColor: Color?,
+    tintFraction: Float = 0.10f
+): Color {
+    if (siteTintColor == null) return baseContainer
+    val clamped = tintFraction.coerceIn(0.08f, 0.12f)
+    return lerp(baseContainer, siteTintColor.copy(alpha = 1f), clamped)
+}
+
+/**
+ * Samples a downscaled grid of favicon pixels, skipping transparent, near-white, and near-black
+ * pixels, and returns an adaptive dominant color suitable for subtle 8–12% chrome tinting.
+ */
+fun extractDominantSiteColor(bitmap: Bitmap?): Color? {
+    if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+    return runCatching {
+        val width = bitmap.width
+        val height = bitmap.height
+        val stepX = (width / 24).coerceAtLeast(1)
+        val stepY = (height / 24).coerceAtLeast(1)
+        val hsv = FloatArray(3)
+        val bucketScores = HashMap<Int, Float>()
+        val bucketSumR = HashMap<Int, Int>()
+        val bucketSumG = HashMap<Int, Int>()
+        val bucketSumB = HashMap<Int, Int>()
+        val bucketCounts = HashMap<Int, Int>()
+
+        var y = 0
+        while (y < height) {
+            var x = 0
+            while (x < width) {
+                val pixel = bitmap.getPixel(x, y)
+                val alpha = AndroidColor.alpha(pixel)
+                if (alpha >= 128) {
+                    val r = AndroidColor.red(pixel)
+                    val g = AndroidColor.green(pixel)
+                    val b = AndroidColor.blue(pixel)
+                    val nearWhite = r > 238 && g > 238 && b > 238
+                    val nearBlack = r < 18 && g < 18 && b < 18
+                    if (!nearWhite && !nearBlack) {
+                        AndroidColor.colorToHSV(pixel, hsv)
+                        if (hsv[2] >= 0.10f && !(hsv[1] < 0.08f && hsv[2] > 0.88f)) {
+                            val bucket = ((r ushr 4) shl 8) or ((g ushr 4) shl 4) or (b ushr 4)
+                            val weight = 1f + hsv[1] * 2.5f
+                            bucketScores[bucket] = (bucketScores[bucket] ?: 0f) + weight
+                            bucketSumR[bucket] = (bucketSumR[bucket] ?: 0) + r
+                            bucketSumG[bucket] = (bucketSumG[bucket] ?: 0) + g
+                            bucketSumB[bucket] = (bucketSumB[bucket] ?: 0) + b
+                            bucketCounts[bucket] = (bucketCounts[bucket] ?: 0) + 1
+                        }
+                    }
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+
+        val topBucket = bucketScores.maxByOrNull { it.value }?.key ?: return@runCatching null
+        val count = bucketCounts[topBucket] ?: return@runCatching null
+        if (count <= 0) return@runCatching null
+        val avgR = (bucketSumR[topBucket] ?: 0) / count
+        val avgG = (bucketSumG[topBucket] ?: 0) / count
+        val avgB = (bucketSumB[topBucket] ?: 0) / count
+        Color(red = avgR, green = avgG, blue = avgB)
+    }.getOrNull()
+}
+
+/**
+ * Parses a CSS `<meta name="theme-color">` content value (#RGB, #RRGGBB, #RRGGBBAA, rgb(), rgba(),
+ * or standard CSS color names) into an opaque Compose [Color], or null if invalid/transparent.
+ */
+fun parseCssThemeColor(raw: String?): Color? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val lower = trimmed.lowercase()
+    if (lower == "transparent" || lower == "inherit" || lower == "initial" || lower == "none") {
+        return null
+    }
+    if (lower.startsWith("#")) {
+        val hex = lower.substring(1)
+        val parsedInt = when (hex.length) {
+            3 -> {
+                val r = "${hex[0]}${hex[0]}"
+                val g = "${hex[1]}${hex[1]}"
+                val b = "${hex[2]}${hex[2]}"
+                runCatching { AndroidColor.parseColor("#$r$g$b") }.getOrNull()
+            }
+            4 -> {
+                val r = "${hex[0]}${hex[0]}"
+                val g = "${hex[1]}${hex[1]}"
+                val b = "${hex[2]}${hex[2]}"
+                val a = "${hex[3]}${hex[3]}"
+                val parsed = runCatching { AndroidColor.parseColor("#$a$r$g$b") }.getOrNull()
+                parsed?.takeIf { AndroidColor.alpha(it) > 0 }
+            }
+            6 -> runCatching { AndroidColor.parseColor("#$hex") }.getOrNull()
+            8 -> {
+                // CSS #RRGGBBAA -> Android #AARRGGBB
+                val rrggbb = hex.substring(0, 6)
+                val aa = hex.substring(6, 8)
+                val parsed = runCatching { AndroidColor.parseColor("#$aa$rrggbb") }.getOrNull()
+                parsed?.takeIf { AndroidColor.alpha(it) > 0 }
+            }
+            else -> null
+        } ?: return null
+        return Color(parsedInt).copy(alpha = 1f)
+    }
+
+    val rgbMatch = Regex(
+        "^rgba?\\(\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})(?:\\s*,\\s*([0-9]*\\.?[0-9]+))?\\s*\\)$"
+    ).matchEntire(lower)
+    if (rgbMatch != null) {
+        val r = rgbMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 255) ?: return null
+        val g = rgbMatch.groupValues[2].toIntOrNull()?.coerceIn(0, 255) ?: return null
+        val b = rgbMatch.groupValues[3].toIntOrNull()?.coerceIn(0, 255) ?: return null
+        val aStr = rgbMatch.groupValues[4]
+        if (aStr.isNotEmpty()) {
+            val alpha = aStr.toFloatOrNull() ?: return null
+            if (alpha <= 0f) return null
+        }
+        return Color(red = r, green = g, blue = b)
+    }
+
+    val named = runCatching { AndroidColor.parseColor(lower) }.getOrNull() ?: return null
+    if (AndroidColor.alpha(named) <= 0) return null
+    return Color(named).copy(alpha = 1f)
 }
 
 enum class AccentPalette(

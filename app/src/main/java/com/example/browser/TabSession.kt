@@ -46,6 +46,8 @@ data class TabSession(
     val isSecureHttps: Boolean = false,
     val favicon: Bitmap? = null,
     val thumbnail: Bitmap? = null,
+    val siteThemeColorArgb: Int? = null,
+    val hasAuthoritativeThemeColor: Boolean = false,
     val adsBlocked: Int = 0,
     val trackersBlocked: Int = 0,
     val securityCheckStatus: SecurityCheckStatus = SecurityCheckStatus.IDLE,

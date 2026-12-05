@@ -36,6 +36,7 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
@@ -54,6 +55,8 @@ import com.example.security.AntiFingerprintingEngine
 import com.example.security.BlockCategory
 import com.example.security.SafeBrowsingChecker
 import com.example.security.SecurityRiskLevel
+import com.example.ui.theme.extractDominantSiteColor
+import com.example.ui.theme.parseCssThemeColor
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -125,6 +128,8 @@ interface WebViewEventCallbacks {
     fun onPermissionRequested(tabId: String, request: PermissionRequest)
     fun onPermissionRequestCanceled(tabId: String, request: PermissionRequest) {}
     fun onGeolocationPromptRequested(tabId: String, origin: String, callback: GeolocationPermissions.Callback)
+    fun onScrollCollapseChanged(tabId: String, shouldCollapse: Boolean) {}
+    fun onThemeColorChanged(tabId: String, colorArgb: Int?, isAuthoritative: Boolean) {}
 }
 
 @SuppressLint("ViewConstructor")
@@ -140,6 +145,62 @@ class NovaWebView(
 
     var softwareFallbackEnabled: Boolean = false
         internal set
+
+    internal var scrollCollapseListener: ((Boolean) -> Unit)? = null
+    private var isScrollCollapsed: Boolean = false
+    private var accumulatedScrollDelta: Int = 0
+
+    internal fun resetScrollCollapseState(notify: Boolean = false) {
+        accumulatedScrollDelta = 0
+        if (isScrollCollapsed) {
+            isScrollCollapsed = false
+            if (notify) {
+                scrollCollapseListener?.invoke(false)
+            }
+        }
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (isTerminatedOrDestroyed) return
+        val listener = scrollCollapseListener ?: return
+        val scrollRange = computeVerticalScrollRange()
+        val scrollExtent = computeVerticalScrollExtent()
+        if (scrollRange <= scrollExtent) {
+            accumulatedScrollDelta = 0
+            if (isScrollCollapsed) {
+                isScrollCollapsed = false
+                listener(false)
+            }
+            return
+        }
+        val dy = t - oldt
+        val isAtTop = t <= 8
+        val isAtBottom = (t + scrollExtent) >= (scrollRange - 8)
+        if (isAtTop || isAtBottom) {
+            accumulatedScrollDelta = 0
+            if (isScrollCollapsed) {
+                isScrollCollapsed = false
+                listener(false)
+            }
+            return
+        }
+        if (dy > 0) {
+            accumulatedScrollDelta = if (accumulatedScrollDelta > 0) accumulatedScrollDelta + dy else dy
+            if (!isScrollCollapsed && accumulatedScrollDelta > 12) {
+                isScrollCollapsed = true
+                accumulatedScrollDelta = 0
+                listener(true)
+            }
+        } else if (dy < 0) {
+            accumulatedScrollDelta = if (accumulatedScrollDelta < 0) accumulatedScrollDelta + dy else dy
+            if (isScrollCollapsed && accumulatedScrollDelta < -12) {
+                isScrollCollapsed = false
+                accumulatedScrollDelta = 0
+                listener(false)
+            }
+        }
+    }
 
     fun attachActivityContext(hostContext: Context) {
         val resolved = unwrapActivity(hostContext) ?: hostContext
@@ -563,6 +624,10 @@ class WebViewPoolManager(
         return candidate?.takeUnless { it.isTerminatedOrDestroyed }
     }
 
+    fun resetScrollCollapseState(tabId: String) {
+        getExistingWebView(tabId)?.resetScrollCollapseState(notify = false)
+    }
+
     fun safeLoadUrl(
         tabId: String,
         url: String,
@@ -725,6 +790,9 @@ class WebViewPoolManager(
             applyDesktopMode(webView, isDesktopMode)
         }
         applySettingsToWebView(webView, currentSettings, isIncognito, tabId)
+        webView.scrollCollapseListener = { shouldCollapse ->
+            callbacks.onScrollCollapseChanged(tabId, shouldCollapse)
+        }
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_CLIENT_BASIC_USAGE)) {
             runCatching {
@@ -806,6 +874,12 @@ class WebViewPoolManager(
 
             override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
                 callbacks.onFaviconReceived(tabId, icon)
+                if (icon != null) {
+                    val dominant = extractDominantSiteColor(icon)
+                    if (dominant != null) {
+                        callbacks.onThemeColorChanged(tabId, dominant.toArgb(), isAuthoritative = false)
+                    }
+                }
             }
 
             override fun onCreateWindow(
@@ -1022,6 +1096,7 @@ class WebViewPoolManager(
                 if (targetUrl.isNotBlank()) {
                     activeUrlByTab[tabId] = targetUrl
                 }
+                (view as? NovaWebView)?.resetScrollCollapseState(notify = true)
                 callbacks.onPageStarted(tabId, targetUrl)
                 view?.let {
                     callbacks.onNavigationStateChanged(tabId, it.canGoBack(), it.canGoForward())
@@ -1051,6 +1126,7 @@ class WebViewPoolManager(
                     detectMediaPlayback(view, tabId, title, finalUrl)
                     extractTlsInfo(view, tabId)
                     extractQuickSnippetAndMetrics(view, tabId)
+                    extractThemeColorMeta(view, tabId)
                     applyTargetedCompatShimIfPresent(view, tabId, finalUrl)
                 }
             }
@@ -1210,6 +1286,21 @@ class WebViewPoolManager(
                             heapMb = obj.optDouble("h", 0.0)
                         )
                     }
+                }
+            }
+        }
+    }
+
+    private fun extractThemeColorMeta(webView: WebView, tabId: String) {
+        if ((webView as? NovaWebView)?.isTerminatedOrDestroyed == true) return
+        runCatching {
+            webView.evaluateJavascript(
+                "(function(){ var m=document.querySelector('meta[name=\"theme-color\"], meta[name=\"THEME-COLOR\"]'); return m ? (m.getAttribute('content')||'') : ''; })();"
+            ) { raw ->
+                val rawColor = PageIntelligenceExtractor.unescapeEvalResult(raw).trim()
+                val parsed = parseCssThemeColor(rawColor)
+                if (parsed != null) {
+                    callbacks.onThemeColorChanged(tabId, parsed.toArgb(), isAuthoritative = true)
                 }
             }
         }
