@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -28,6 +29,8 @@ import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.UiDensity
 import com.example.data.settings.WallpaperOption
 
+val NovaContentMaxWidth = 840.dp
+
 /**
  * Material 3 spatial grid & elevation tokens for NOVA Browser.
  */
@@ -41,8 +44,6 @@ object NovaSpacing {
     val xxxl = 32.dp
 }
 
-val NovaContentMaxWidth = 840.dp
-
 object NovaElevation {
     val level0 = 0.dp
     val level1 = 1.dp
@@ -51,20 +52,15 @@ object NovaElevation {
 }
 
 /**
- * NOVA UI 3.0 shared chrome geometry and gesture threshold tokens.
+ * Centralized NOVA UI 3.0 dimension & corner tokens.
  */
-object NovaChromeTokens {
-    val ExpandedOmniboxHeight = 56.dp
-    val CollapsedOmniboxHeight = 28.dp
-    val OmniboxMaxWidth = 640.dp
-    val CollapsedPillMaxWidth = 240.dp
-    val OmniboxHorizontalMargin = 12.dp
-    val SwipeTabThreshold = 64.dp
-    val SwipeDrawerThreshold = 48.dp
-    val DragAxisSlop = 10.dp
-    const val ScrollCollapseDeltaPx = 32
-    const val ScrollExpandDeltaPx = 22
-    const val TopZonePx = 48
+object NovaDimensions {
+    val MinTouchTarget = 48.dp
+    val OmniboxExpandedHeight = 56.dp
+    val OmniboxCollapsedHeight = 28.dp
+    val ControlCenterTileMinHeight = 56.dp
+    val ControlCenterSquircleRadius = 20.dp
+    val TabOverviewCardCornerRadius = 24.dp
 }
 
 data class NovaGlassTokens(
@@ -134,6 +130,93 @@ val NovaShapes = Shapes(
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
+
+/**
+ * OLED-dark ColorScheme for Private mode tab overview and private chrome surfaces (#090B0E).
+ */
+fun privateOledColorScheme(): ColorScheme {
+    val container = Color(0xFF281752)
+    return darkColorScheme(
+        primary = PrivateSecurityAccent,
+        onPrimary = contrastOn(PrivateSecurityAccent),
+        primaryContainer = container,
+        onPrimaryContainer = Color(0xFFEDE9FE),
+        secondary = Color(0xFF38BDF8),
+        onSecondary = contrastOn(Color(0xFF38BDF8)),
+        secondaryContainer = PrivateOledSurfaceHigh,
+        onSecondaryContainer = AmoledOnSurface,
+        tertiary = Color(0xFFC084FC),
+        onTertiary = contrastOn(Color(0xFFC084FC)),
+        tertiaryContainer = Color(0xFF3B1D6E),
+        onTertiaryContainer = Color(0xFFF3E8FF),
+        background = PrivateOledBackground,
+        surface = PrivateOledSurface,
+        surfaceContainerLowest = PrivateOledBackground,
+        surfaceContainerLow = PrivateOledSurfaceLow,
+        surfaceContainer = PrivateOledSurface,
+        surfaceContainerHigh = PrivateOledSurfaceHigh,
+        surfaceContainerHighest = Color(0xFF232B39),
+        surfaceVariant = PrivateOledSurfaceHigh,
+        onBackground = AmoledOnSurface,
+        onSurface = AmoledOnSurface,
+        onSurfaceVariant = AmoledOnSurfaceVariant,
+        outline = Color(0xFF8B79C9),
+        outlineVariant = PrivateOledBorder,
+        error = DangerRoseDark,
+        onError = Color(0xFF0F172A),
+        errorContainer = DangerContainerDark,
+        onErrorContainer = Color(0xFFFEE2E2),
+        inverseSurface = Color(0xFFF8FAFC),
+        inverseOnSurface = Color(0xFF0F172A),
+        inversePrimary = Color(0xFF6D28D9)
+    )
+}
+
+/**
+ * Applies the OLED-dark Private theme subtree (safe even when the outer app is in Light mode).
+ */
+@Composable
+fun NovaPrivateOledTheme(
+    content: @Composable () -> Unit
+) {
+    val currentGlass = LocalNovaGlass.current
+    val scheme = privateOledColorScheme()
+    val privateGlass = currentGlass.copy(
+        isDark = true,
+        isIncognito = true,
+        glassSurface = PrivateOledSurfaceLow,
+        glassSurfaceElevated = PrivateOledSurface,
+        glassBorder = PrivateOledBorder,
+        accent = PrivateSecurityAccent,
+        onAccent = contrastOn(PrivateSecurityAccent),
+        accentSoft = scheme.primaryContainer,
+        onAccentSoft = scheme.onPrimaryContainer,
+        solidDialogBg = PrivateOledSurfaceHigh,
+        surfaceElevated = PrivateOledSurfaceHigh,
+        secondaryText = AmoledOnSurfaceVariant,
+        tertiaryText = AmoledTertiaryText,
+        placeholderText = AmoledPlaceholderText,
+        disabledText = AmoledDisabledText,
+        dividerColor = PrivateOledBorder,
+        successColor = SecureEmeraldDark,
+        warningColor = WarningAmberDark,
+        errorColor = DangerRoseDark,
+        successContainer = SecureContainerDark,
+        warningContainer = WarningContainerDark,
+        errorContainer = DangerContainerDark
+    )
+    CompositionLocalProvider(
+        LocalNovaGlass provides privateGlass,
+        LocalContentColor provides scheme.onBackground
+    ) {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = Typography,
+            shapes = NovaShapes,
+            content = content
+        )
+    }
+}
 
 @Composable
 fun NovaBrowserTheme(

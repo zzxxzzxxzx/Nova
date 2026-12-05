@@ -36,6 +36,7 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
@@ -54,6 +55,8 @@ import com.example.security.AntiFingerprintingEngine
 import com.example.security.BlockCategory
 import com.example.security.SafeBrowsingChecker
 import com.example.security.SecurityRiskLevel
+import com.example.ui.theme.extractDominantSiteColor
+import com.example.ui.theme.parseCssThemeColor
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -122,10 +125,11 @@ interface WebViewEventCallbacks {
         }
     }
     fun onSnippetAndMetricsExtracted(tabId: String, snippet: String, domNodes: Int, heapMb: Double)
-    fun onThemeColorExtracted(tabId: String, themeColorArgb: Int?) {}
     fun onPermissionRequested(tabId: String, request: PermissionRequest)
     fun onPermissionRequestCanceled(tabId: String, request: PermissionRequest) {}
     fun onGeolocationPromptRequested(tabId: String, origin: String, callback: GeolocationPermissions.Callback)
+    fun onScrollCollapseChanged(tabId: String, shouldCollapse: Boolean) {}
+    fun onThemeColorChanged(tabId: String, colorArgb: Int?, isAuthoritative: Boolean) {}
 }
 
 @SuppressLint("ViewConstructor")
@@ -142,7 +146,61 @@ class NovaWebView(
     var softwareFallbackEnabled: Boolean = false
         internal set
 
-    var onScrollChangedListener: ((scrollY: Int, oldScrollY: Int, maxScrollY: Int) -> Unit)? = null
+    internal var scrollCollapseListener: ((Boolean) -> Unit)? = null
+    private var isScrollCollapsed: Boolean = false
+    private var accumulatedScrollDelta: Int = 0
+
+    internal fun resetScrollCollapseState(notify: Boolean = false) {
+        accumulatedScrollDelta = 0
+        if (isScrollCollapsed) {
+            isScrollCollapsed = false
+            if (notify) {
+                scrollCollapseListener?.invoke(false)
+            }
+        }
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (isTerminatedOrDestroyed) return
+        val listener = scrollCollapseListener ?: return
+        val scrollRange = computeVerticalScrollRange()
+        val scrollExtent = computeVerticalScrollExtent()
+        if (scrollRange <= scrollExtent) {
+            accumulatedScrollDelta = 0
+            if (isScrollCollapsed) {
+                isScrollCollapsed = false
+                listener(false)
+            }
+            return
+        }
+        val dy = t - oldt
+        val isAtTop = t <= 8
+        val isAtBottom = (t + scrollExtent) >= (scrollRange - 8)
+        if (isAtTop || isAtBottom) {
+            accumulatedScrollDelta = 0
+            if (isScrollCollapsed) {
+                isScrollCollapsed = false
+                listener(false)
+            }
+            return
+        }
+        if (dy > 0) {
+            accumulatedScrollDelta = if (accumulatedScrollDelta > 0) accumulatedScrollDelta + dy else dy
+            if (!isScrollCollapsed && accumulatedScrollDelta > 12) {
+                isScrollCollapsed = true
+                accumulatedScrollDelta = 0
+                listener(true)
+            }
+        } else if (dy < 0) {
+            accumulatedScrollDelta = if (accumulatedScrollDelta < 0) accumulatedScrollDelta + dy else dy
+            if (isScrollCollapsed && accumulatedScrollDelta < -12) {
+                isScrollCollapsed = false
+                accumulatedScrollDelta = 0
+                listener(false)
+            }
+        }
+    }
 
     fun attachActivityContext(hostContext: Context) {
         val resolved = unwrapActivity(hostContext) ?: hostContext
@@ -152,17 +210,8 @@ class NovaWebView(
     }
 
     fun detachActivityContext() {
-        onScrollChangedListener = null
         if (mutableContext.baseContext !== appContext) {
             mutableContext.baseContext = appContext
-        }
-    }
-
-    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
-        super.onScrollChanged(l, t, oldl, oldt)
-        if (!isTerminatedOrDestroyed) {
-            val maxScroll = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
-            onScrollChangedListener?.invoke(t, oldt, maxScroll)
         }
     }
 
@@ -575,6 +624,10 @@ class WebViewPoolManager(
         return candidate?.takeUnless { it.isTerminatedOrDestroyed }
     }
 
+    fun resetScrollCollapseState(tabId: String) {
+        getExistingWebView(tabId)?.resetScrollCollapseState(notify = false)
+    }
+
     fun safeLoadUrl(
         tabId: String,
         url: String,
@@ -737,6 +790,9 @@ class WebViewPoolManager(
             applyDesktopMode(webView, isDesktopMode)
         }
         applySettingsToWebView(webView, currentSettings, isIncognito, tabId)
+        webView.scrollCollapseListener = { shouldCollapse ->
+            callbacks.onScrollCollapseChanged(tabId, shouldCollapse)
+        }
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_CLIENT_BASIC_USAGE)) {
             runCatching {
@@ -818,6 +874,12 @@ class WebViewPoolManager(
 
             override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
                 callbacks.onFaviconReceived(tabId, icon)
+                if (icon != null) {
+                    val dominant = extractDominantSiteColor(icon)
+                    if (dominant != null) {
+                        callbacks.onThemeColorChanged(tabId, dominant.toArgb(), isAuthoritative = false)
+                    }
+                }
             }
 
             override fun onCreateWindow(
@@ -1009,12 +1071,7 @@ class WebViewPoolManager(
                         requestUrl = reqUrl,
                         pageUrl = pageUrl,
                         adBlockerEnabled = settingsSnapshot.adBlockerEnabled,
-                        trackerProtectionEnabled = settingsSnapshot.trackerProtectionEnabled,
-                        resourceType = AdBlockerEngine.resourceTypeFromHeaders(
-                            request.requestHeaders.orEmpty(),
-                            request.isForMainFrame
-                        ),
-                        isMainFrame = request.isForMainFrame
+                        trackerProtectionEnabled = settingsSnapshot.trackerProtectionEnabled
                     )
                     if (decision.shouldBlock) {
                         callbacks.onResourceBlocked(tabId, decision.category)
@@ -1039,6 +1096,7 @@ class WebViewPoolManager(
                 if (targetUrl.isNotBlank()) {
                     activeUrlByTab[tabId] = targetUrl
                 }
+                (view as? NovaWebView)?.resetScrollCollapseState(notify = true)
                 callbacks.onPageStarted(tabId, targetUrl)
                 view?.let {
                     callbacks.onNavigationStateChanged(tabId, it.canGoBack(), it.canGoForward())
@@ -1068,6 +1126,7 @@ class WebViewPoolManager(
                     detectMediaPlayback(view, tabId, title, finalUrl)
                     extractTlsInfo(view, tabId)
                     extractQuickSnippetAndMetrics(view, tabId)
+                    extractThemeColorMeta(view, tabId)
                     applyTargetedCompatShimIfPresent(view, tabId, finalUrl)
                 }
             }
@@ -1214,7 +1273,7 @@ class WebViewPoolManager(
         runCatching {
             // Use textContent instead of innerText to avoid triggering a synchronous layout/reflow pass on page finish
             webView.evaluateJavascript(
-                "(function(){ var raw=(document.body&&document.body.textContent)?document.body.textContent:''; var t=raw.replace(/\\s+/g,' ').trim().slice(0,420); var d=document.getElementsByTagName('*').length; var h=(window.performance&&window.performance.memory)?(window.performance.memory.usedJSHeapSize/(1024*1024)):(d*0.015); var tm=document.querySelector('meta[name=\"theme-color\"]'); var tc=tm?(tm.getAttribute('content')||''):''; return JSON.stringify({s:t,d:d,h:h,tc:tc}); })();"
+                "(function(){ var raw=(document.body&&document.body.textContent)?document.body.textContent:''; var t=raw.replace(/\\s+/g,' ').trim().slice(0,420); var d=document.getElementsByTagName('*').length; var h=(window.performance&&window.performance.memory)?(window.performance.memory.usedJSHeapSize/(1024*1024)):(d*0.015); return JSON.stringify({s:t,d:d,h:h}); })();"
             ) { raw ->
                 val jsonStr = PageIntelligenceExtractor.unescapeEvalResult(raw)
                 if (jsonStr.isNotBlank()) {
@@ -1226,40 +1285,25 @@ class WebViewPoolManager(
                             domNodes = obj.optInt("d", 0),
                             heapMb = obj.optDouble("h", 0.0)
                         )
-                        val rawThemeColor = obj.optString("tc", "").trim()
-                        callbacks.onThemeColorExtracted(tabId, parseCssThemeColorArgb(rawThemeColor))
                     }
                 }
             }
         }
     }
 
-    private fun parseCssThemeColorArgb(raw: String): Int? {
-        if (raw.isBlank()) return null
-        val trimmed = raw.trim()
-        if (trimmed.startsWith("#")) {
-            val normalized = when (trimmed.length) {
-                4 -> {
-                    val r = trimmed[1]
-                    val g = trimmed[2]
-                    val b = trimmed[3]
-                    "#$r$r$g$g$b$b"
+    private fun extractThemeColorMeta(webView: WebView, tabId: String) {
+        if ((webView as? NovaWebView)?.isTerminatedOrDestroyed == true) return
+        runCatching {
+            webView.evaluateJavascript(
+                "(function(){ var m=document.querySelector('meta[name=\"theme-color\"], meta[name=\"THEME-COLOR\"]'); return m ? (m.getAttribute('content')||'') : ''; })();"
+            ) { raw ->
+                val rawColor = PageIntelligenceExtractor.unescapeEvalResult(raw).trim()
+                val parsed = parseCssThemeColor(rawColor)
+                if (parsed != null) {
+                    callbacks.onThemeColorChanged(tabId, parsed.toArgb(), isAuthoritative = true)
                 }
-                else -> trimmed
             }
-            return runCatching { android.graphics.Color.parseColor(normalized) }.getOrNull()
         }
-        val rgbMatch = Regex(
-            "^rgba?\\(\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})(?:\\s*,\\s*([\\d.]+))?\\s*\\)$",
-            RegexOption.IGNORE_CASE
-        ).find(trimmed)
-        if (rgbMatch != null) {
-            val r = rgbMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 255) ?: return null
-            val g = rgbMatch.groupValues[2].toIntOrNull()?.coerceIn(0, 255) ?: return null
-            val b = rgbMatch.groupValues[3].toIntOrNull()?.coerceIn(0, 255) ?: return null
-            return android.graphics.Color.rgb(r, g, b)
-        }
-        return runCatching { android.graphics.Color.parseColor(trimmed) }.getOrNull()
     }
 
     private fun applySettingsToWebView(
@@ -1619,12 +1663,7 @@ class WebViewPoolManager(
                             requestUrl = reqUrl,
                             pageUrl = pageUrl,
                             adBlockerEnabled = s.adBlockerEnabled,
-                            trackerProtectionEnabled = s.trackerProtectionEnabled,
-                            resourceType = AdBlockerEngine.resourceTypeFromHeaders(
-                                request.requestHeaders.orEmpty(),
-                                request.isForMainFrame
-                            ),
-                            isMainFrame = request.isForMainFrame
+                            trackerProtectionEnabled = s.trackerProtectionEnabled
                         )
                         if (decision.shouldBlock) adBlockerEngine.emptyWebResponse() else null
                     } catch (_: Throwable) {

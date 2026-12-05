@@ -266,7 +266,8 @@ fun NovaBrowserApp(
     }
 
     val isViewingPrivateWindow = activeTab.isIncognito ||
-        ((uiState.currentScreen == NovaScreen.TAB_OVERVIEW || uiState.isTabOverviewSheetVisible) && uiState.isViewingPrivateTabOverview)
+        (uiState.currentScreen == NovaScreen.TAB_OVERVIEW && uiState.isViewingPrivateTabOverview) ||
+        (uiState.isTabOverviewSheetVisible && uiState.isViewingPrivateTabOverview)
     LaunchedEffect(activity, isViewingPrivateWindow, settings.incognitoBlockScreenshots) {
         val window = activity?.window ?: return@LaunchedEffect
         if (isViewingPrivateWindow && settings.incognitoBlockScreenshots) {
@@ -278,9 +279,10 @@ fun NovaBrowserApp(
 
     BackHandler(
         enabled = uiState.fullscreenCustomView != null ||
+            uiState.isControlCenterVisible ||
+            uiState.isTabOverviewSheetVisible ||
             uiState.currentScreen != NovaScreen.BROWSER ||
             uiState.navigationDepth > 1 ||
-            uiState.isTabOverviewSheetVisible ||
             uiState.isOmniboxFocused ||
             uiState.isFindInPageVisible ||
             uiState.isIntelligenceSheetVisible ||
@@ -400,18 +402,10 @@ fun NovaBrowserApp(
                                         onReorderFavorites = viewModel::reorderFavorites,
                                         onDeleteFavorite = viewModel::deleteFavorite,
                                         onCreateNewTab = { viewModel.createNewTab(isIncognito = false) },
-                                        onOpenTabOverview = { viewModel.openTabOverviewSheet() },
+                                        onOpenTabOverview = viewModel::openTabOverviewSheet,
                                         onOpenDiagnostics = { viewModel.navigateToScreen(NovaScreen.DIAGNOSTICS) },
                                         activeProfile = activeProfile,
                                         onOpenProfiles = viewModel::openProfilesDialog,
-                                        onOpenPrivacySettings = {
-                                            viewModel.selectSettingsCategory(
-                                                com.example.ui.SettingsCategory.PRIVACY_SECURITY
-                                            )
-                                        },
-                                        onDismissFeatureDiscovery = {
-                                            viewModel.updateShowFeatureDiscovery(false)
-                                        },
                                         onOpenClipboardManager = viewModel::openClipboardSheet,
                                         onOpenPageComparison = { viewModel.openPageComparison() },
                                         onOpenImageSearch = { viewModel.openImageSearchDialog(null) },
@@ -479,7 +473,7 @@ fun NovaBrowserApp(
                                         onEnterPipMode = onRequestPipMode,
                                         onDismissMediaControls = viewModel::dismissActiveTabMediaControls,
                                         onToggleSiteAdBlockException = viewModel::toggleSiteAdBlockException,
-                                        onOpenTabOverview = { viewModel.openTabOverviewSheet() },
+                                        onOpenTabOverview = viewModel::openTabOverviewSheet,
                                         onCreateNewTab = { incog -> viewModel.createNewTab(isIncognito = incog) },
                                         onOpenTranslate = viewModel::openTranslateSheet,
                                         onRestoreUntranslated = viewModel::restoreOriginalUntranslatedUrl,
@@ -531,24 +525,30 @@ fun NovaBrowserApp(
                                         onResumeAutomation = viewModel::resumeAutomationWorkflow,
                                         onCancelAutomation = viewModel::cancelAutomationWorkflow,
                                         onDismissAutomationStatus = viewModel::dismissAutomationStatus,
-                                        sessionTabs = if (activeTab.isIncognito) {
-                                            sessionSnapshot.privateSession.tabs
-                                        } else {
-                                            sessionSnapshot.normal.tabs
-                                        },
-                                        onSwitchToTab = viewModel::switchToTab
+                                        isOmniboxCollapsed = uiState.isOmniboxCollapsed,
+                                        onExpandOmnibox = viewModel::expandOmnibox,
+                                        isControlCenterVisible = uiState.isControlCenterVisible,
+                                        onOpenControlCenter = viewModel::openControlCenter,
+                                        onDismissControlCenter = viewModel::dismissControlCenter,
+                                        onGetAdjacentTab = viewModel::getAdjacentTabInActiveSession,
+                                        onSwitchAdjacentTab = viewModel::switchToAdjacentTabInActiveSession
                                     )
                                 }
                             }
 
                             NovaScreen.TAB_OVERVIEW -> {
                                 val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
+                                val favorites by viewModel.favorites.collectAsStateWithLifecycle()
                                 TabOverviewScreen(
                                     tabs = tabs,
                                     activeTabId = activeTabId,
                                     layout = settings.tabOverviewLayout,
                                     isTopicGroupingActive = uiState.isTopicGroupingActive,
                                     workspaces = workspaces,
+                                    favorites = favorites,
+                                    onOpenFavoriteUrl = { url, incog ->
+                                        viewModel.createNewTab(isIncognito = incog, initialUrl = url, switchToTab = true)
+                                    },
                                     isPrivateSessionUnlocked = uiState.isPrivateSessionUnlocked,
                                     privateTabLockEnabled = settings.privateTabLockEnabled,
                                     hasConfiguredPin = settings.appLockPinHash.isNotBlank(),
@@ -812,12 +812,17 @@ fun NovaBrowserApp(
 
                     if (uiState.isTabOverviewSheetVisible) {
                         val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
+                        val favorites by viewModel.favorites.collectAsStateWithLifecycle()
                         TabOverviewSheet(
                             tabs = tabs,
                             activeTabId = activeTabId,
                             layout = settings.tabOverviewLayout,
                             isTopicGroupingActive = uiState.isTopicGroupingActive,
                             workspaces = workspaces,
+                            favorites = favorites,
+                            onOpenFavoriteUrl = { url, incog ->
+                                viewModel.createNewTab(isIncognito = incog, initialUrl = url, switchToTab = true)
+                            },
                             isPrivateSessionUnlocked = uiState.isPrivateSessionUnlocked,
                             privateTabLockEnabled = settings.privateTabLockEnabled,
                             hasConfiguredPin = settings.appLockPinHash.isNotBlank(),
@@ -849,7 +854,10 @@ fun NovaBrowserApp(
                             onSaveWorkspace = viewModel::saveWorkspace,
                             onRestoreWorkspace = viewModel::restoreWorkspace,
                             onDeleteWorkspace = viewModel::deleteWorkspace,
-                            onSelectTab = viewModel::switchToTab,
+                            onSelectTab = { id ->
+                                viewModel.switchToTab(id)
+                                viewModel.dismissTabOverviewSheet()
+                            },
                             onCloseTab = viewModel::closeTab,
                             onCloseAllTabs = viewModel::closeAllTabs,
                             onCloseOtherTabs = viewModel::closeOtherTabs,
@@ -1121,13 +1129,7 @@ fun NovaBrowserApp(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .navigationBarsPadding()
-                                .padding(
-                                    bottom = when {
-                                        activeTab.isHomePage -> 146.dp
-                                        settings.addressBarPosition == com.example.data.settings.AddressBarPosition.TOP -> 12.dp
-                                        else -> 82.dp
-                                    }
-                                ),
+                                .padding(bottom = if (activeTab.isHomePage) 140.dp else 82.dp),
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             MediaMiniPlayer(

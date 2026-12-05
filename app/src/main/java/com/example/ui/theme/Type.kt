@@ -118,3 +118,17 @@ val Typography = Typography(
         lineHeight = 14.sp
     )
 )
+
+val OmniboxDomainStyle = TextStyle(
+    fontFamily = PlusJakartaSansFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 14.sp,
+    lineHeight = 18.sp
+)
+
+val OmniboxCollapsedDomainStyle = TextStyle(
+    fontFamily = PlusJakartaSansFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 12.sp,
+    lineHeight = 16.sp
+)

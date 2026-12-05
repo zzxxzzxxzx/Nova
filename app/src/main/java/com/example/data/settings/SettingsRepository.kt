@@ -32,6 +32,7 @@ class SettingsRepository(private val context: Context) {
         val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val DYNAMIC_SITE_TINT_ENABLED = booleanPreferencesKey("dynamic_site_tint_enabled")
         val ACCENT_PALETTE = stringPreferencesKey("accent_palette")
         val CUSTOM_ACCENT_HEX = longPreferencesKey("custom_accent_hex")
         val UI_DENSITY = stringPreferencesKey("ui_density")
@@ -146,6 +147,7 @@ class SettingsRepository(private val context: Context) {
             themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.LIGHT,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
+            dynamicSiteTintEnabled = prefs[Keys.DYNAMIC_SITE_TINT_ENABLED] ?: true,
             accentPalette = prefs[Keys.ACCENT_PALETTE]?.let {
                 runCatching { AccentPalette.valueOf(it) }.getOrNull()
             } ?: AccentPalette.OCEAN_BLUE,
@@ -265,6 +267,7 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun updateThemeMode(mode: ThemeMode) = edit { it[Keys.THEME_MODE] = mode.name }
     suspend fun updateDynamicColor(enabled: Boolean) = edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    suspend fun updateDynamicSiteTint(enabled: Boolean) = edit { it[Keys.DYNAMIC_SITE_TINT_ENABLED] = enabled }
     suspend fun updateAccentPalette(palette: AccentPalette) = edit {
         it[Keys.ACCENT_PALETTE] = palette.name
         it[Keys.CUSTOM_ACCENT_HEX] = 0L

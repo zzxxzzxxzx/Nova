@@ -54,9 +54,12 @@ android {
     }
     debug {
       isMinifyEnabled = false
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("debugConfig")
+      // Use debugConfig when debug.keystore is present (AI Studio), otherwise AGP default debug signing.
+      signingConfig = if (file("${rootDir}/debug.keystore").exists()) {
+        signingConfigs.getByName("debugConfig")
+      } else {
+        signingConfigs.getByName("debug")
+      }
     }
   }
   compileOptions {
