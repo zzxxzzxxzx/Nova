@@ -39,6 +39,7 @@ class SettingsRepository(private val context: Context) {
         val SMOOTH_ANIMATIONS = booleanPreferencesKey("smooth_animations")
         val DISPLAY_REFRESH_MODE = stringPreferencesKey("display_refresh_mode")
         val ADDRESS_BAR_POSITION = stringPreferencesKey("address_bar_position")
+        val UI_3_BOTTOM_BAR_MIGRATED = booleanPreferencesKey("ui_3_bottom_bar_migrated")
         val TOOLBAR_LAYOUT_STYLE = stringPreferencesKey("toolbar_layout_style")
         val WALLPAPER_OPTION = stringPreferencesKey("wallpaper_option")
         val WALLPAPER_PRESET_ID = stringPreferencesKey("wallpaper_preset_id")
@@ -65,6 +66,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_DATE_PROTECTION = booleanPreferencesKey("show_date_protection")
         val SHOW_QUICK_LINKS = booleanPreferencesKey("show_quick_links")
         val SHOW_FAVORITES = booleanPreferencesKey("show_favorites")
+        val SHOW_FEATURE_DISCOVERY = booleanPreferencesKey("show_feature_discovery")
         val ENABLED_QUICK_LINKS = stringSetPreferencesKey("enabled_quick_links")
 
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
@@ -80,6 +82,10 @@ class SettingsRepository(private val context: Context) {
         val SAFE_BROWSING = booleanPreferencesKey("safe_browsing")
         val AD_BLOCKER = booleanPreferencesKey("ad_blocker")
         val TRACKER_PROTECTION = booleanPreferencesKey("tracker_protection")
+        val CUSTOM_AD_BLOCK_LIST_URL = stringPreferencesKey("custom_ad_block_list_url")
+        val ADBLOCK_FILTER_REFRESH_INTERVAL_DAYS = intPreferencesKey("adblock_filter_refresh_interval_days")
+        val ADBLOCK_FILTER_LAST_ATTEMPT = longPreferencesKey("adblock_filter_last_attempt")
+        val ADBLOCK_FILTER_LAST_SUCCESS = longPreferencesKey("adblock_filter_last_success")
         val HTTPS_ONLY_WARNING = booleanPreferencesKey("https_only_warning")
         val BLOCK_THIRD_PARTY_COOKIES = booleanPreferencesKey("block_third_party_cookies")
         val ANTI_FINGERPRINTING_ENABLED = booleanPreferencesKey("anti_fingerprinting_enabled")
@@ -152,7 +158,7 @@ class SettingsRepository(private val context: Context) {
             displayRefreshMode = resolvedRefreshMode,
             addressBarPosition = prefs[Keys.ADDRESS_BAR_POSITION]?.let {
                 runCatching { AddressBarPosition.valueOf(it) }.getOrNull()
-            } ?: AddressBarPosition.TOP,
+            } ?: AddressBarPosition.BOTTOM,
             toolbarLayoutStyle = prefs[Keys.TOOLBAR_LAYOUT_STYLE]?.let {
                 runCatching { ToolbarLayoutStyle.valueOf(it) }.getOrNull()
             } ?: ToolbarLayoutStyle.STANDARD,
@@ -186,6 +192,7 @@ class SettingsRepository(private val context: Context) {
             showDateAndProtection = prefs[Keys.SHOW_DATE_PROTECTION] ?: true,
             showQuickLinks = prefs[Keys.SHOW_QUICK_LINKS] ?: true,
             showFavorites = prefs[Keys.SHOW_FAVORITES] ?: true,
+            showFeatureDiscovery = prefs[Keys.SHOW_FEATURE_DISCOVERY] ?: true,
             enabledQuickLinks = prefs[Keys.ENABLED_QUICK_LINKS]?.mapNotNull {
                 runCatching { QuickLinkItem.valueOf(it) }.getOrNull()
             }?.toSet() ?: QuickLinkItem.entries.toSet(),
@@ -203,6 +210,11 @@ class SettingsRepository(private val context: Context) {
             safeBrowsingEnabled = prefs[Keys.SAFE_BROWSING] ?: true,
             adBlockerEnabled = prefs[Keys.AD_BLOCKER] ?: true,
             trackerProtectionEnabled = prefs[Keys.TRACKER_PROTECTION] ?: true,
+            customAdBlockListUrl = prefs[Keys.CUSTOM_AD_BLOCK_LIST_URL] ?: "",
+            adBlockFilterRefreshIntervalDays = (prefs[Keys.ADBLOCK_FILTER_REFRESH_INTERVAL_DAYS] ?: 7)
+                .coerceIn(1, 30),
+            adBlockFilterLastAttemptAt = prefs[Keys.ADBLOCK_FILTER_LAST_ATTEMPT] ?: 0L,
+            adBlockFilterLastSuccessAt = prefs[Keys.ADBLOCK_FILTER_LAST_SUCCESS] ?: 0L,
             httpsOnlyWarning = prefs[Keys.HTTPS_ONLY_WARNING] ?: true,
             blockThirdPartyCookies = prefs[Keys.BLOCK_THIRD_PARTY_COOKIES] ?: true,
             antiFingerprintingEnabled = prefs[Keys.ANTI_FINGERPRINTING_ENABLED] ?: true,
@@ -268,7 +280,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateUiDensity(density: UiDensity) = edit { it[Keys.UI_DENSITY] = density.name }
     suspend fun updateSmoothAnimations(enabled: Boolean) = edit { it[Keys.SMOOTH_ANIMATIONS] = enabled }
     suspend fun updateDisplayRefreshMode(mode: DisplayRefreshMode) = edit { it[Keys.DISPLAY_REFRESH_MODE] = mode.name }
-    suspend fun updateAddressBarPosition(pos: AddressBarPosition) = edit { it[Keys.ADDRESS_BAR_POSITION] = pos.name }
+    suspend fun updateAddressBarPosition(pos: AddressBarPosition) = edit {
+        it[Keys.UI_3_BOTTOM_BAR_MIGRATED] = true
+        it[Keys.ADDRESS_BAR_POSITION] = pos.name
+    }
+    suspend fun ensureUi3DefaultsApplied() = edit { prefs ->
+        if (prefs[Keys.UI_3_BOTTOM_BAR_MIGRATED] != true) {
+            prefs[Keys.UI_3_BOTTOM_BAR_MIGRATED] = true
+            prefs[Keys.ADDRESS_BAR_POSITION] = AddressBarPosition.BOTTOM.name
+        }
+    }
     suspend fun updateToolbarLayoutStyle(style: ToolbarLayoutStyle) = edit { it[Keys.TOOLBAR_LAYOUT_STYLE] = style.name }
 
     suspend fun updateWallpaper(option: WallpaperOption) = edit {
@@ -400,6 +421,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateShowDateProtection(show: Boolean) = edit { it[Keys.SHOW_DATE_PROTECTION] = show }
     suspend fun updateShowQuickLinks(show: Boolean) = edit { it[Keys.SHOW_QUICK_LINKS] = show }
     suspend fun updateShowFavorites(show: Boolean) = edit { it[Keys.SHOW_FAVORITES] = show }
+    suspend fun updateShowFeatureDiscovery(show: Boolean) = edit { it[Keys.SHOW_FEATURE_DISCOVERY] = show }
     suspend fun toggleQuickLink(item: QuickLinkItem) {
         edit { prefs ->
             val current = prefs[Keys.ENABLED_QUICK_LINKS]?.toMutableSet()
@@ -431,6 +453,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateSafeBrowsing(enabled: Boolean) = edit { it[Keys.SAFE_BROWSING] = enabled }
     suspend fun updateAdBlocker(enabled: Boolean) = edit { it[Keys.AD_BLOCKER] = enabled }
     suspend fun updateTrackerProtection(enabled: Boolean) = edit { it[Keys.TRACKER_PROTECTION] = enabled }
+    suspend fun updateCustomAdBlockListUrl(url: String) = edit {
+        it[Keys.CUSTOM_AD_BLOCK_LIST_URL] = url.trim()
+    }
+    suspend fun updateAdBlockFilterRefreshIntervalDays(days: Int) = edit {
+        it[Keys.ADBLOCK_FILTER_REFRESH_INTERVAL_DAYS] = days.coerceIn(1, 30)
+    }
+    suspend fun recordAdBlockFilterRefresh(attemptAt: Long, successAt: Long? = null) = edit {
+        it[Keys.ADBLOCK_FILTER_LAST_ATTEMPT] = attemptAt
+        if (successAt != null) it[Keys.ADBLOCK_FILTER_LAST_SUCCESS] = successAt
+    }
     suspend fun updateHttpsOnlyWarning(enabled: Boolean) = edit { it[Keys.HTTPS_ONLY_WARNING] = enabled }
     suspend fun updateBlockThirdPartyCookies(enabled: Boolean) = edit { it[Keys.BLOCK_THIRD_PARTY_COOKIES] = enabled }
     suspend fun updateAntiFingerprinting(enabled: Boolean) = edit { it[Keys.ANTI_FINGERPRINTING_ENABLED] = enabled }

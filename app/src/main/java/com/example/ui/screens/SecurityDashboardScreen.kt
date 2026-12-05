@@ -95,6 +95,7 @@ import com.example.ui.components.NovaTextField
 import com.example.ui.components.NovaTonalIconButton
 import com.example.ui.components.NovaTopAppBar
 import com.example.ui.theme.NovaSpacing
+import com.example.ui.theme.NovaContentMaxWidth
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -196,7 +197,7 @@ fun SecurityDashboardScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 700.dp)
+                    .widthIn(max = NovaContentMaxWidth)
                     .align(Alignment.TopCenter)
                     .verticalScroll(scrollState)
                     .padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.sm),

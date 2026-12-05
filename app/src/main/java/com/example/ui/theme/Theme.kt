@@ -29,6 +29,8 @@ import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.UiDensity
 import com.example.data.settings.WallpaperOption
 
+val NovaContentMaxWidth = 840.dp
+
 /**
  * Material 3 spatial grid & elevation tokens for NOVA Browser.
  */

@@ -53,13 +53,16 @@ val AmoledOutline = Color(0xFF64748B)
 val AmoledOutlineVariant = Color(0xFF334155)
 val AmoledSolidDialogBg = Color(0xFF182235)
 
-// Incognito Material 3 Dark Palette
-val IncognitoBg = Color(0xFF0B0A14)
-val IncognitoSurface = Color(0xFF161329)
-val IncognitoOpaqueSurface = Color(0xFF161329)
+// Incognito Material 3 Dark Palette (NOVA UI 3.0 OLED-dark #090B0E base)
+val OledPrivateBackground = Color(0xFF090B0E)
+val OledPrivateSurface = Color(0xFF12151C)
+val OledPrivateSurfaceHigh = Color(0xFF1A1F2B)
+val IncognitoBg = Color(0xFF090B0E)
+val IncognitoSurface = Color(0xFF12151C)
+val IncognitoOpaqueSurface = Color(0xFF12151C)
 val IncognitoAccent = Color(0xFFA78BFA)
-val IncognitoBorder = Color(0xFF3A3060)
-val IncognitoSolidDialogBg = Color(0xFF1F193B)
+val IncognitoBorder = Color(0xFF332D54)
+val IncognitoSolidDialogBg = Color(0xFF1A1F2B)
 
 // NOVA UI 3.0 Private Mode OLED Tokens
 val PrivateOledBackground = Color(0xFF090B0E)
@@ -106,6 +109,21 @@ fun blendAccentContainer(accent: Color, isDark: Boolean): Color {
     val base = if (isDark) Color(0xFF0B111E) else Color(0xFFFFFFFF)
     val fraction = if (isDark) 0.24f else 0.18f
     return lerp(base, accent, fraction)
+}
+
+/**
+ * Applies a subtle site-derived tonal tint (8–12% opacity) onto a Material 3 chrome surface.
+ * Preserves foreground contrast and stays neutral in Private browsing mode.
+ */
+fun blendSiteTint(
+    baseSurface: Color,
+    siteColor: Color?,
+    isDark: Boolean,
+    isIncognito: Boolean
+): Color {
+    if (siteColor == null || isIncognito) return baseSurface
+    val tintFraction = if (isDark) 0.12f else 0.09f
+    return lerp(baseSurface, siteColor.copy(alpha = 1f), tintFraction)
 }
 
 /**

@@ -80,6 +80,7 @@ import com.example.data.settings.WallpaperScaleMode
 import com.example.ui.components.NovaCard
 import com.example.ui.components.NovaTopAppBar
 import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.NovaOrbLogo
 import com.example.ui.wallpaper.CustomWallpaperStorage
 import com.example.ui.wallpaper.HomepageWallpaperCanvas
@@ -253,7 +254,7 @@ fun WallpaperStudioScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 720.dp)
+                    .widthIn(max = NovaContentMaxWidth)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)

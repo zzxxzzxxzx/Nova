@@ -77,6 +77,7 @@ import com.example.diagnostics.FullDiagnosticReport
 import com.example.ui.components.NovaCard
 import com.example.ui.components.NovaTopAppBar
 import com.example.ui.theme.LocalNovaGlass
+import com.example.ui.theme.NovaContentMaxWidth
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -159,7 +160,7 @@ fun DiagnosticsScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 720.dp)
+                    .widthIn(max = NovaContentMaxWidth)
                     .padding(horizontal = 16.dp)
                     .testTag("diagnostics_list"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)

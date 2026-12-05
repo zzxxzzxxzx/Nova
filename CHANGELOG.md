@@ -2,6 +2,31 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v3.0.0 (Build 30) — NOVA UI 3.0
+- **Gesture-First Floating Omnibox (`NovaGestureOmnibox`)**: Replaced the static browser address bar with a floating pill (`56.dp` expanded) anchored to the bottom by default (`ensureUi3DefaultsApplied` migrates upgraded v2.x installs once while preserving subsequent Top/Bottom preferences), while keeping Split Action Bar support, all existing test tags, and 48.dp minimum touch targets.
+- **Scroll-Driven Chrome Collapse**: Added non-recreating `NovaWebView.onScrollChangedListener` scroll delta tracking with hysteresis so the omnibox collapses to a slim `28.dp` floating status pill (SSL icon, domain, and loading bar) on downward scroll and expands on upward scroll, at page top/bottom, or when Find-in-Page, sheets, Reader Mode, or security interstitials are active.
+- **Session-Isolated Swipe Gestures & Spatial Tab Sheet (`TabOverviewSheet`)**: Added horizontal drag gestures with haptic feedback (`TextHandleMove`) and an adjacent-tab preview chip to switch tabs strictly within the active isolated session (Normal or Private), plus vertical pull gestures and tab-badge taps that open the `TabOverviewSheet` `ModalBottomSheet` (`0.92f` max height) featuring a horizontal Quick-Jump Open Tabs domain chip strip and OLED `#090B0E` Private surface distinction.
+- **Bento Control Center (`NovaControlCenterSheet`)**: Replaced the legacy browser overflow `DropdownMenu` with a Material 3 `ModalBottomSheet` Bento grid featuring Page Identity & Navigation capsule, 2-column tactile toggle tiles (AdBlock with live blocked count badge, Desktop Site, Reader Mode, Find in Page, New Tab, New Private Tab), Page Tools Bento cards, and Library & System actions.
+- **Unified Bottom-Anchored Home Canvas**: Refactored `HomeScreen` so the search bar (`NovaSearchBarPill`) and quick New Tab action (`NovaFab`) sit in a one-handed thumb dock directly above `NovaNavigationBar` with swipe-up access to `TabOverviewSheet` and OLED `#090B0E` Private backdrop.
+- **Dynamic Site-Tinted Chrome & Edge-to-Edge Insets**: Added `<meta name="theme-color">` extraction (`themeColorArgb`) with favicon dominant-color fallback (`SiteChromeColorExtractor`), applying a subtle tonal tint to the omnibox and browser chrome backdrop (neutral in Private mode) across `WindowInsets.safeDrawing`, `imePadding()`, `navigationBarsPadding()`, and `displayCutoutPadding()`.
+
+## v2.15.0 (Build 29) — AdBlock Filter Engine Upgrade
+- **Filter Compatibility**: Added a bounded EasyList-style parser for domain and URL patterns, allow exceptions, third-party rules, and common resource types; unsupported cosmetic, scriptlet, and option syntax is counted and reported rather than silently treated as supported.
+- **Subscribed Lists**: Added HTTPS EasyList and EasyPrivacy subscriptions, optional custom HTTPS plain-text lists, configurable 1/7/30-day refresh intervals, manual refresh, bounded downloads, content validation, and atomic local last-known-good caches.
+- **Matching & WebView Integration**: Compile filters off the UI thread, atomically apply compiled snapshots, cache repeated match results, classify request resource types, and keep top-level navigation and essential resources protected from ordinary network filters.
+- **Settings & Privacy**: Added list status, supported/unsupported counts, update controls, and compatibility notes to Ad Blocker settings. Lists are stored locally; rules are data-only and cannot execute code.
+
+## v2.14.0 (Build 27) — Responsive UI Refinement
+- **Landscape Home Layout**: Reflowed the NOVA identity into a compact horizontal header, tightened quick actions and Favorites in short windows, prioritized the search field, and adapted the favorite grid for wider screens.
+- **Browser Chrome**: Compact-height windows use a single toolbar row with a focused quick action; other actions remain accessible through the organized menu, while taller windows retain the selected split-bar layout.
+- **Adaptive Tab Overview**: Tab cards use adaptive columns and shorter landscape previews; Private tabs are labeled consistently, including sleeping tabs and the private home page.
+- **Consistent Secondary Screens**: Standardized the centered content width across bookmarks, history, downloads, reading list, notes, security, diagnostics, workflows, wallpaper studio, and settings for phones, landscape, and tablets.
+- **Rotation and Release Metadata**: Kept the existing no-recreation orientation handling so WebView sessions and scroll state survive rotation; updated app metadata and version to 2.14.0 (Build 27).
+
+## v2.13.1 (Build 26) — Navigation & Menu Cleanup
+- **Clearer Homepage Actions**: Grouped the Home overflow menu into Library, Page tools, and Support sections, and removed its duplicate Bookmarks shortcut because Bookmarks already has a dedicated bottom-navigation destination.
+- **Organized Browser Menu**: Added clear Page tools, Share & copy, Tabs & library, and Security & settings groups while preserving all browser actions and destinations.
+
 ## v2.13.0 (Build 25) — Material 3 UI Transformation (Stage 4)
 - **Global UI Consistency & Material 3 Standardization**: Rebuilt and unified all remaining application screens (`BookmarksScreen`, `HistoryScreen`, `ReadingListScreen`, `WebNotesScreen`, `DiagnosticsScreen`, `QrScannerScreen`, `AppLockScreen`, `WallpaperStudioScreen`, `WorkflowManagerScreen`, and `PageComparisonOverlay`) using Material 3 `Scaffold(contentWindowInsets = WindowInsets.safeDrawing)`, `NovaTopAppBar`, `NovaCard`, semantic surface containers, and standard typography while preserving all feature capabilities and test tags.
 - **Dialogs & Bottom Sheets Modernization**: Standardized all modal dialogs (`NovaAlertDialog`, `NoteEditorDialog`, `WorkflowEditorDialog`, `AutomationStepEditorDialog`, `pendingDeleteWorkflow`, `showSecurityInfoDialog`, `ImageSearchDialog`, `TranslateDialog`, `SmartLinkPreviewDialog`, `QrShareDialog`, Phase 1/2 tools sheets) to `surfaceContainerHigh` and bottom sheets (`PageIntelligenceSheet`, `ClipboardManagerSheet`) to `surfaceContainerLow` with explicit `BottomSheetDefaults.DragHandle()`.

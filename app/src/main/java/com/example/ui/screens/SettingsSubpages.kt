@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
@@ -110,6 +112,8 @@ import com.example.ui.theme.contrastOn
 import com.example.ui.theme.resolveAdaptiveAccent
 import com.example.ui.wallpaper.WallpaperCatalog
 import com.example.ui.wallpaper.WallpaperCategory
+import java.text.DateFormat
+import java.util.Date
 import kotlin.math.roundToInt
 
 data class SettingsSearchEntry(
@@ -145,6 +149,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("home_date", "Date & Protection Status", "Show date and active shield summary on homepage", "homepage date shield status", SettingsCategory.HOMEPAGE_SEARCH),
     SettingsSearchEntry("home_quick_links", "Homepage Quick Links", "Toggle and pick quick tiles on homepage", "bookmarks history adblock settings shortcuts", SettingsCategory.HOMEPAGE_SEARCH),
     SettingsSearchEntry("home_favorites", "Favorites Grid & Customize", "Show or edit homepage speed-dial shortcuts", "favorites customize shortcuts", SettingsCategory.HOMEPAGE_SEARCH),
+    SettingsSearchEntry("home_feature_discovery", "Feature Discovery", "Show the homepage guide to profiles, privacy controls, and private browsing", "onboarding discover privacy incognito", SettingsCategory.HOMEPAGE_SEARCH),
     // Privacy & Security
     SettingsSearchEntry("safe_browsing", "Safe Browsing", "Check URLs for phishing and malware threats", "phishing malware security", SettingsCategory.PRIVACY_SECURITY),
     SettingsSearchEntry("https_warning", "HTTPS Protection Warning", "Warn before visiting unencrypted HTTP sites", "ssl tls https http", SettingsCategory.PRIVACY_SECURITY),
@@ -161,6 +166,8 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     // Ad Blocker & Tracking
     SettingsSearchEntry("ad_blocker", "Ad Blocker", "Block intrusive advertising domains", "ads filter list adblock easylist", SettingsCategory.AD_BLOCKER),
     SettingsSearchEntry("tracker_protection", "Tracker Protection", "Block third-party analytics and tracking scripts", "trackers privacy telemetry easyprivacy", SettingsCategory.AD_BLOCKER),
+    SettingsSearchEntry("custom_filter_list", "Custom Filter List", "Add a plain-text HTTPS filter list", "custom url subscription list", SettingsCategory.AD_BLOCKER),
+    SettingsSearchEntry("filter_refresh_interval", "Filter List Update Interval", "Choose how often subscribed lists are refreshed", "refresh update schedule", SettingsCategory.AD_BLOCKER),
     // Downloads
     SettingsSearchEntry("wifi_downloads", "Wi-Fi Only Downloads", "Wait for unmetered Wi-Fi before downloading", "wifi network downloads", SettingsCategory.DOWNLOADS),
     SettingsSearchEntry("ask_download", "Ask Before Downloading", "Confirm before starting file downloads", "prompt download ask", SettingsCategory.DOWNLOADS),
@@ -438,6 +445,9 @@ fun SettingsCategorySubpage(
     val context = LocalContext.current
     val glass = LocalNovaGlass.current
     var showCustomColorDialog by remember { mutableStateOf(false) }
+    val adBlockFilterUpdate by viewModel.adBlockFilterUpdateState.collectAsStateWithLifecycle()
+    var showCustomAdBlockListDialog by remember { mutableStateOf(false) }
+    var customAdBlockListDraft by remember { mutableStateOf(settings.customAdBlockListUrl) }
 
     val downloadTreeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -745,6 +755,15 @@ fun SettingsCategorySubpage(
                         SettingsNavRow("Customize Favorites", "Edit names, reorder, or add speed-dial sites", onClick = onCustomizeFavorites)
                     }
                 }
+                SettingsRowDivider()
+                HighlightableSettingItem(highlightedSettingKey == "home_feature_discovery") {
+                    SettingsSwitchRow(
+                        "Feature Discovery",
+                        "Show the homepage guide to profiles, privacy controls, and private browsing",
+                        settings.showFeatureDiscovery,
+                        viewModel::updateShowFeatureDiscovery
+                    )
+                }
             }
         }
 
@@ -870,6 +889,68 @@ fun SettingsCategorySubpage(
                         onCheckedChange = viewModel::updateTrackerProtection
                     )
                 }
+            }
+
+            SettingsGroupSurface("Subscribed Filter Lists") {
+                SettingsNavRow(
+                    title = "EasyList & EasyPrivacy",
+                    subtitle = "Built-in HTTPS lists • ${adBlockFilterUpdate.supportedRuleCount} subscribed rules loaded",
+                    showChevron = false,
+                    onClick = {}
+                )
+                SettingsRowDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                    Text(
+                        text = "Refresh interval",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                        listOf(1, 7, 30).forEach { days ->
+                            FilterChip(
+                                selected = settings.adBlockFilterRefreshIntervalDays == days,
+                                onClick = { viewModel.updateAdBlockFilterRefreshIntervalDays(days) },
+                                label = { Text("$days days") }
+                            )
+                        }
+                    }
+                }
+                SettingsRowDivider()
+                SettingsNavRow(
+                    title = "Custom HTTPS filter list",
+                    subtitle = settings.customAdBlockListUrl.ifBlank { "Not configured • plain-text EasyList-style rules" },
+                    onClick = {
+                        customAdBlockListDraft = settings.customAdBlockListUrl
+                        showCustomAdBlockListDialog = true
+                    }
+                )
+                SettingsRowDivider()
+                OutlinedButton(
+                    onClick = viewModel::refreshAdBlockFilterLists,
+                    enabled = !adBlockFilterUpdate.isRefreshing,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(NovaSpacing.sm))
+                    Text(if (adBlockFilterUpdate.isRefreshing) "Updating lists…" else "Update lists now")
+                }
+                Text(
+                    text = buildString {
+                        append(adBlockFilterUpdate.statusMessage)
+                        if (adBlockFilterUpdate.lastSuccessfulUpdateAt > 0L) {
+                            append("\nLast successful update: ")
+                            append(DateFormat.getDateTimeInstance().format(Date(adBlockFilterUpdate.lastSuccessfulUpdateAt)))
+                        }
+                        append("\n${adBlockFilterUpdate.unsupportedLineCount} unsupported or over-limit lines skipped.")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Supported subset: domain and URL patterns, exceptions, third-party rules, and common resource types. Cosmetic rules, scriptlets, and other unsupported syntax are skipped; this is not full EasyList compatibility.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             SettingsGroupSurface("Rules & Activity") {
@@ -1369,6 +1450,49 @@ fun SettingsCategorySubpage(
             onRestoreDefault = {
                 viewModel.resetAccentDefault()
                 showCustomColorDialog = false
+            }
+        )
+    }
+
+    if (showCustomAdBlockListDialog) {
+        val parsedUri = Uri.parse(customAdBlockListDraft.trim())
+        val validCustomListUrl = customAdBlockListDraft.length <= 2_048 && (customAdBlockListDraft.isBlank() ||
+            (parsedUri.scheme.equals("https", ignoreCase = true) && !parsedUri.host.isNullOrBlank())
+        )
+        AlertDialog(
+            onDismissRequest = { showCustomAdBlockListDialog = false },
+            title = { Text("Custom filter list") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                    NovaTextField(
+                        value = customAdBlockListDraft,
+                        onValueChange = { customAdBlockListDraft = it },
+                        label = "HTTPS list URL",
+                        placeholder = "https://example.org/filters.txt",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = if (validCustomListUrl) {
+                            "Only plain-text responses are accepted. Downloads are size-limited, validated, and cached locally."
+                        } else {
+                            "Enter a valid HTTPS URL, or clear the field to remove the custom list."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (validCustomListUrl) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = validCustomListUrl,
+                    onClick = {
+                        viewModel.updateCustomAdBlockListUrl(customAdBlockListDraft)
+                        showCustomAdBlockListDialog = false
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomAdBlockListDialog = false }) { Text("Cancel") }
             }
         )
     }
