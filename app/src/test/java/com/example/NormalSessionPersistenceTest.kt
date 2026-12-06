@@ -42,7 +42,8 @@ class NormalSessionPersistenceTest {
         override suspend fun saveToRoom(
             tabs: List<TabSession>,
             activeTabId: String,
-            savedAt: Long
+            savedAt: Long,
+            profileId: String
         ): Result<Int> {
             roomSaveCalls++
             if (failRoomSaves) {
@@ -59,7 +60,8 @@ class NormalSessionPersistenceTest {
         override fun saveToFastBackupSync(
             tabs: List<TabSession>,
             activeTabId: String,
-            savedAt: Long
+            savedAt: Long,
+            profileId: String
         ): Boolean {
             backupSaveCalls++
             val normal = tabs.filter { !it.isIncognito }
@@ -68,14 +70,14 @@ class NormalSessionPersistenceTest {
             return true
         }
 
-        override suspend fun clearRoom(): Result<Unit> {
+        override suspend fun clearRoom(profileId: String): Result<Unit> {
             roomRecords = emptyList()
             roomActiveTabId = null
             roomSavedAt = 0L
             return Result.success(Unit)
         }
 
-        override fun clearFastBackupSync() {
+        override fun clearFastBackupSync(profileId: String) {
             backupJson = null
         }
 

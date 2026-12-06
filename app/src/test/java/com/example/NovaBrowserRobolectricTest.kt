@@ -450,12 +450,15 @@ class NovaBrowserRobolectricTest {
         composeTestRule.onAllNodesWithText("Settings")[0].assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_search_input").assertIsDisplayed()
 
-        // Verify all Settings category entries exist on main Settings homepage
-        SettingsCategory.entries.forEach { category ->
-            composeTestRule.onNodeWithTag("settings_category_${category.name.lowercase()}")
-                .performScrollTo()
-                .assertIsDisplayed()
-        }
+        // Verify all top-level Settings category entries exist on main Settings homepage
+        // (COOKIE_MANAGEMENT is folded inside PRIVACY_SECURITY in UI 3.0)
+        SettingsCategory.entries
+            .filter { it != SettingsCategory.COOKIE_MANAGEMENT }
+            .forEach { category ->
+                composeTestRule.onNodeWithTag("settings_category_${category.name.lowercase()}")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+            }
 
         // Navigate into Appearance & Personalization subpage
         composeTestRule.onNodeWithTag("settings_category_appearance").performScrollTo().performClick()
@@ -1191,58 +1194,70 @@ class NovaBrowserRobolectricTest {
 
     @Test
     fun `dark mode contrast audit passes WCAG AA across all 21 palettes custom accents incognito and glass surfaces`() {
-        AccentPalette.entries.forEach { palette ->
-            var onBg = Color.Unspecified
-            var bg = Color.Unspecified
-            var onSurf = Color.Unspecified
-            var onSurfVar = Color.Unspecified
-            var surf = Color.Unspecified
-            var primary = Color.Unspecified
-            var onPrimary = Color.Unspecified
-            var primaryContainer = Color.Unspecified
-            var onPrimaryContainer = Color.Unspecified
-            var secContainer = Color.Unspecified
-            var onSecContainer = Color.Unspecified
-            var outline = Color.Unspecified
-            var err = Color.Unspecified
-            var glassContentColor = Color.Unspecified
-            var bgContentColor = Color.Unspecified
-            var dialogBg = Color.Unspecified
-            var successColor = Color.Unspecified
-            var warningColor = Color.Unspecified
-            var errorColor = Color.Unspecified
+        val activePalette = androidx.compose.runtime.mutableStateOf(AccentPalette.entries.first())
+        val activeThemeMode = androidx.compose.runtime.mutableStateOf(ThemeMode.DARK_AMOLED)
+        val activeIncognito = androidx.compose.runtime.mutableStateOf(false)
 
-            composeTestRule.setContent {
-                NovaBrowserTheme(
-                    themeMode = ThemeMode.DARK_AMOLED,
-                    accentPalette = palette
-                ) {
-                    onBg = MaterialTheme.colorScheme.onBackground
-                    bg = MaterialTheme.colorScheme.background
-                    onSurf = MaterialTheme.colorScheme.onSurface
-                    onSurfVar = MaterialTheme.colorScheme.onSurfaceVariant
-                    surf = MaterialTheme.colorScheme.surface
-                    primary = MaterialTheme.colorScheme.primary
-                    onPrimary = MaterialTheme.colorScheme.onPrimary
-                    primaryContainer = MaterialTheme.colorScheme.primaryContainer
-                    onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
-                    secContainer = MaterialTheme.colorScheme.secondaryContainer
-                    onSecContainer = MaterialTheme.colorScheme.onSecondaryContainer
-                    outline = MaterialTheme.colorScheme.outline
-                    err = MaterialTheme.colorScheme.error
-                    val tokens = LocalNovaGlass.current
-                    dialogBg = tokens.solidDialogBg
-                    successColor = tokens.successColor
-                    warningColor = tokens.warningColor
-                    errorColor = tokens.errorColor
-                    NovaGlassBackground {
-                        bgContentColor = LocalContentColor.current
-                        GlassCard {
-                            glassContentColor = LocalContentColor.current
-                        }
+        var onBg = Color.Unspecified
+        var bg = Color.Unspecified
+        var onSurf = Color.Unspecified
+        var onSurfVar = Color.Unspecified
+        var surf = Color.Unspecified
+        var primary = Color.Unspecified
+        var onPrimary = Color.Unspecified
+        var primaryContainer = Color.Unspecified
+        var onPrimaryContainer = Color.Unspecified
+        var secContainer = Color.Unspecified
+        var onSecContainer = Color.Unspecified
+        var outline = Color.Unspecified
+        var err = Color.Unspecified
+        var glassContentColor = Color.Unspecified
+        var bgContentColor = Color.Unspecified
+        var dialogBg = Color.Unspecified
+        var successColor = Color.Unspecified
+        var warningColor = Color.Unspecified
+        var errorColor = Color.Unspecified
+
+        composeTestRule.setContent {
+            NovaBrowserTheme(
+                themeMode = activeThemeMode.value,
+                accentPalette = activePalette.value,
+                isIncognito = activeIncognito.value
+            ) {
+                onBg = MaterialTheme.colorScheme.onBackground
+                bg = MaterialTheme.colorScheme.background
+                onSurf = MaterialTheme.colorScheme.onSurface
+                onSurfVar = MaterialTheme.colorScheme.onSurfaceVariant
+                surf = MaterialTheme.colorScheme.surface
+                primary = MaterialTheme.colorScheme.primary
+                onPrimary = MaterialTheme.colorScheme.onPrimary
+                primaryContainer = MaterialTheme.colorScheme.primaryContainer
+                onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+                secContainer = MaterialTheme.colorScheme.secondaryContainer
+                onSecContainer = MaterialTheme.colorScheme.onSecondaryContainer
+                outline = MaterialTheme.colorScheme.outline
+                err = MaterialTheme.colorScheme.error
+                val tokens = LocalNovaGlass.current
+                dialogBg = tokens.solidDialogBg
+                successColor = tokens.successColor
+                warningColor = tokens.warningColor
+                errorColor = tokens.errorColor
+                NovaGlassBackground {
+                    bgContentColor = LocalContentColor.current
+                    GlassCard {
+                        glassContentColor = LocalContentColor.current
                     }
                 }
             }
+        }
+
+        AccentPalette.entries.forEach { palette ->
+            composeTestRule.runOnIdle {
+                activeThemeMode.value = ThemeMode.DARK_AMOLED
+                activeIncognito.value = false
+                activePalette.value = palette
+            }
+            composeTestRule.waitForIdle()
 
             assertTrue("${palette.name}: onBackground contrast", contrastRatio(onBg, bg) >= 12f)
             assertTrue("${palette.name}: onSurface contrast", contrastRatio(onSurf, surf) >= 12f)
@@ -1268,25 +1283,13 @@ class NovaBrowserRobolectricTest {
         assertEquals(Color(0xFF0F172A), contrastOn(lifted))
 
         // Incognito mode preserves high contrast & opaque surfaces
-        var incogOnPrimary = Color.Unspecified
-        var incogPrimary = Color.Unspecified
-        var incogCardText = Color.Unspecified
-        var incogDialogAlpha = 0f
-        composeTestRule.setContent {
-            NovaBrowserTheme(
-                themeMode = ThemeMode.LIGHT,
-                isIncognito = true
-            ) {
-                incogPrimary = MaterialTheme.colorScheme.primary
-                incogOnPrimary = MaterialTheme.colorScheme.onPrimary
-                incogDialogAlpha = LocalNovaGlass.current.solidDialogBg.alpha
-                GlassCard {
-                    incogCardText = LocalContentColor.current
-                }
-            }
+        composeTestRule.runOnIdle {
+            activeThemeMode.value = ThemeMode.LIGHT
+            activeIncognito.value = true
         }
-        assertTrue("Incognito onPrimary contrast >= 4.5", contrastRatio(incogOnPrimary, incogPrimary) >= 4.5f)
-        assertTrue("Incognito GlassCard LocalContentColor must be bright", incogCardText.luminance() > 0.8f)
-        assertEquals(1.0f, incogDialogAlpha, 0.001f)
+        composeTestRule.waitForIdle()
+        assertTrue("Incognito onPrimary contrast >= 4.5", contrastRatio(onPrimary, primary) >= 4.5f)
+        assertTrue("Incognito GlassCard LocalContentColor must be bright", glassContentColor.luminance() > 0.8f)
+        assertEquals(1.0f, dialogBg.alpha, 0.001f)
     }
 }

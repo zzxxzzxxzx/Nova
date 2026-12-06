@@ -290,8 +290,12 @@ class WebAutomationEngine(
                     )
                 } else {
                     val err = outcome.exceptionOrNull()
-                    if (err is CancellationException) throw err
-                    val msg = err?.localizedMessage?.ifBlank { null } ?: "Step timed out or failed"
+                    if (err is CancellationException && err !is kotlinx.coroutines.TimeoutCancellationException) throw err
+                    val msg = if (err is kotlinx.coroutines.TimeoutCancellationException) {
+                        "Step timed out after ${step.timeoutMs.coerceIn(1000L, 60000L)} ms"
+                    } else {
+                        err?.localizedMessage?.ifBlank { null } ?: "Step timed out or failed"
+                    }
                     appendLog(
                         AutomationStepLog(
                             stepIndex = index,
@@ -327,10 +331,17 @@ class WebAutomationEngine(
                 driver.onNotification("Automation completed: ${_state.value.workflowName}")
             }
         } catch (cancel: CancellationException) {
+            if (activeRunId == runId) {
+                activeRunId = null
+                activeAllowedDomains = emptyList()
+                activeJob = null
+                isPausedFlow.value = false
+            }
             if (_state.value.runId == runId && _state.value.status != AutomationRunStatus.FAILED) {
                 _state.update {
                     it.copy(
                         status = AutomationRunStatus.CANCELLED,
+                        lastError = cancel.localizedMessage?.ifBlank { null } ?: it.lastError,
                         pendingConfirmationPrompt = null,
                         updatedAt = System.currentTimeMillis()
                     )

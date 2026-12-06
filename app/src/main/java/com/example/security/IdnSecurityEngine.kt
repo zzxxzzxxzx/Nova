@@ -70,6 +70,11 @@ object IdnSecurityEngine {
         put(0x0437, "3") // з
         put(0x0431, "6") // б
         put(0x0448, "w") // ш
+        put(0x04CF, "l"); put(0x04C0, "l") // ӏ, Ӏ (palochka)
+
+        // Latin extended / symbol lookalikes
+        put(0x0131, "i") // ı (dotless i)
+        put(0x2113, "l") // ℓ (script small l)
 
         // Greek lookalikes
         put(0x03B1, "a"); put(0x0391, "a") // α, Α
@@ -124,6 +129,16 @@ object IdnSecurityEngine {
                 originalHost = host,
                 unicodeHost = host,
                 isIdn = isPunycodeEncoded,
+                riskLevel = SecurityRiskLevel.SUSPICIOUS,
+                detectedScripts = emptySet(),
+                reasons = listOf("Malformed Punycode domain encoding.")
+            )
+        }
+        if (isPunycodeEncoded && decodedUnicode.split('.').any { it.startsWith("xn--") }) {
+            return IdnAnalysisResult(
+                originalHost = host,
+                unicodeHost = decodedUnicode,
+                isIdn = true,
                 riskLevel = SecurityRiskLevel.SUSPICIOUS,
                 detectedScripts = emptySet(),
                 reasons = listOf("Malformed Punycode domain encoding.")
@@ -209,8 +224,8 @@ object IdnSecurityEngine {
 
         // 7. Verify round-trip IDNA ASCII conversion to prevent spoofing bypasses
         try {
-            val roundTripAscii = IDN.toASCII(normalizedNfc, IDN.ALLOW_UNASSIGNED)
-            val roundTripUnicode = IDN.toUnicode(roundTripAscii, IDN.ALLOW_UNASSIGNED)
+            val roundTripAscii = IDN.toASCII(normalizedNfc, IDN.USE_STD3_ASCII_RULES)
+            val roundTripUnicode = IDN.toUnicode(roundTripAscii, IDN.USE_STD3_ASCII_RULES)
             if (!roundTripUnicode.equals(normalizedNfc, ignoreCase = true)) {
                 isSuspicious = true
                 reasons.add("IDNA round-trip canonical validation failed.")

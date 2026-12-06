@@ -394,10 +394,20 @@ object NormalSessionReconciler {
 }
 
 interface NormalSessionBackend {
-    suspend fun saveToRoom(tabs: List<TabSession>, activeTabId: String, savedAt: Long): Result<Int>
-    fun saveToFastBackupSync(tabs: List<TabSession>, activeTabId: String, savedAt: Long): Boolean
-    suspend fun clearRoom(): Result<Unit>
-    fun clearFastBackupSync()
+    suspend fun saveToRoom(
+        tabs: List<TabSession>,
+        activeTabId: String,
+        savedAt: Long,
+        profileId: String = "default"
+    ): Result<Int>
+    fun saveToFastBackupSync(
+        tabs: List<TabSession>,
+        activeTabId: String,
+        savedAt: Long,
+        profileId: String = "default"
+    ): Boolean
+    suspend fun clearRoom(profileId: String = "default"): Result<Unit>
+    fun clearFastBackupSync(profileId: String = "default")
 }
 
 class NormalSessionPersistenceController(
@@ -406,6 +416,13 @@ class NormalSessionPersistenceController(
     private val logInfo: (title: String, detail: String) -> Unit = { _, _ -> },
     private val logError: (title: String, detail: String, Throwable?) -> Unit = { _, _, _ -> }
 ) {
+    private data class PendingSessionSnapshot(
+        val tabs: List<TabSession>,
+        val activeTabId: String,
+        val savedAt: Long,
+        val profileId: String
+    )
+
     private val stateLock = Any()
     private val writeMutex = Mutex()
 
@@ -414,7 +431,7 @@ class NormalSessionPersistenceController(
         private set
 
     private var debounceJob: Job? = null
-    private var latestSnapshot: Triple<List<TabSession>, String, Long>? = null
+    private val pendingByProfile = LinkedHashMap<String, PendingSessionSnapshot>()
 
     fun markRestoring() {
         restorationState = SessionRestorationState.RESTORING
@@ -429,14 +446,21 @@ class NormalSessionPersistenceController(
         activeTabId: String,
         reason: String,
         delayMs: Long = 180L,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        profileId: String = "default"
     ) {
         if (restorationState != SessionRestorationState.COMPLETED) return
         val normalOnly = tabs.filter { !it.isIncognito }
         if (normalOnly.isEmpty()) return
         val resolvedActive = normalOnly.firstOrNull { it.id == activeTabId }?.id ?: normalOnly.first().id
+        val cleanProfileId = profileId.trim().ifBlank { "default" }
         synchronized(stateLock) {
-            latestSnapshot = Triple(normalOnly, resolvedActive, nowMillis)
+            pendingByProfile[cleanProfileId] = PendingSessionSnapshot(
+                tabs = normalOnly,
+                activeTabId = resolvedActive,
+                savedAt = nowMillis,
+                profileId = cleanProfileId
+            )
             debounceJob?.cancel()
             debounceJob = scope.launch {
                 delay(delayMs)
@@ -449,22 +473,29 @@ class NormalSessionPersistenceController(
         tabs: List<TabSession>,
         activeTabId: String,
         reason: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        profileId: String = "default"
     ) {
         if (restorationState != SessionRestorationState.COMPLETED) return
         val normalOnly = tabs.filter { !it.isIncognito }
         if (normalOnly.isEmpty()) return
         val resolvedActive = normalOnly.firstOrNull { it.id == activeTabId }?.id ?: normalOnly.first().id
+        val cleanProfileId = profileId.trim().ifBlank { "default" }
         logInfo(
             "Session save triggered ($reason)",
-            "normalTabCount=${normalOnly.size}, activeTabId=$resolvedActive"
+            "profileId=$cleanProfileId, normalTabCount=${normalOnly.size}, activeTabId=$resolvedActive"
         )
         synchronized(stateLock) {
             debounceJob?.cancel()
             debounceJob = null
-            latestSnapshot = Triple(normalOnly, resolvedActive, nowMillis)
+            pendingByProfile[cleanProfileId] = PendingSessionSnapshot(
+                tabs = normalOnly,
+                activeTabId = resolvedActive,
+                savedAt = nowMillis,
+                profileId = cleanProfileId
+            )
         }
-        backend.saveToFastBackupSync(normalOnly, resolvedActive, nowMillis)
+        backend.saveToFastBackupSync(normalOnly, resolvedActive, nowMillis, cleanProfileId)
         scope.launch {
             drainLatestSnapshot(reason)
         }
@@ -474,7 +505,8 @@ class NormalSessionPersistenceController(
         tabs: List<TabSession>,
         activeTabId: String,
         reason: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        profileId: String = "default"
     ): Boolean {
         if (restorationState != SessionRestorationState.COMPLETED) {
             logInfo(
@@ -486,16 +518,22 @@ class NormalSessionPersistenceController(
         val normalOnly = tabs.filter { !it.isIncognito }
         if (normalOnly.isEmpty()) return false
         val resolvedActive = normalOnly.firstOrNull { it.id == activeTabId }?.id ?: normalOnly.first().id
+        val cleanProfileId = profileId.trim().ifBlank { "default" }
         logInfo(
             "Session flush triggered ($reason)",
-            "normalTabCount=${normalOnly.size}, activeTabId=$resolvedActive"
+            "profileId=$cleanProfileId, normalTabCount=${normalOnly.size}, activeTabId=$resolvedActive"
         )
         synchronized(stateLock) {
             debounceJob?.cancel()
             debounceJob = null
-            latestSnapshot = Triple(normalOnly, resolvedActive, nowMillis)
+            pendingByProfile[cleanProfileId] = PendingSessionSnapshot(
+                tabs = normalOnly,
+                activeTabId = resolvedActive,
+                savedAt = nowMillis,
+                profileId = cleanProfileId
+            )
         }
-        val backupOk = backend.saveToFastBackupSync(normalOnly, resolvedActive, nowMillis)
+        val backupOk = backend.saveToFastBackupSync(normalOnly, resolvedActive, nowMillis, cleanProfileId)
         scope.launch {
             drainLatestSnapshot("$reason/flush")
         }
@@ -505,26 +543,39 @@ class NormalSessionPersistenceController(
     private suspend fun drainLatestSnapshot(reason: String) {
         withContext(NonCancellable) {
             writeMutex.withLock {
-                val pending = synchronized(stateLock) {
-                    val snap = latestSnapshot
-                    latestSnapshot = null
-                    snap
-                } ?: return@withLock
+                val pendingList = synchronized(stateLock) {
+                    if (pendingByProfile.isEmpty()) return@synchronized emptyList()
+                    val copy = pendingByProfile.values.toList()
+                    pendingByProfile.clear()
+                    copy
+                }
+                if (pendingList.isEmpty()) return@withLock
 
-                val (normalTabs, activeId, savedAt) = pending
-                backend.saveToFastBackupSync(normalTabs, activeId, savedAt)
-                val roomRes = backend.saveToRoom(normalTabs, activeId, savedAt)
-                roomRes.onSuccess { count ->
-                    logInfo(
-                        "Session save completed ($reason)",
-                        "Persisted $count normal tab(s), activeTabId=$activeId"
+                pendingList.forEach { pending ->
+                    backend.saveToFastBackupSync(
+                        pending.tabs,
+                        pending.activeTabId,
+                        pending.savedAt,
+                        pending.profileId
                     )
-                }.onFailure { err ->
-                    logError(
-                        "Session save failed ($reason)",
-                        "Database transaction failed for activeTabId=$activeId; backup retained.",
-                        err
+                    val roomRes = backend.saveToRoom(
+                        pending.tabs,
+                        pending.activeTabId,
+                        pending.savedAt,
+                        pending.profileId
                     )
+                    roomRes.onSuccess { count ->
+                        logInfo(
+                            "Session save completed ($reason)",
+                            "profileId=${pending.profileId}, Persisted $count normal tab(s), activeTabId=${pending.activeTabId}"
+                        )
+                    }.onFailure { err ->
+                        logError(
+                            "Session save failed ($reason)",
+                            "Database transaction failed for profileId=${pending.profileId}, activeTabId=${pending.activeTabId}; backup retained.",
+                            err
+                        )
+                    }
                 }
             }
         }

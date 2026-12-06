@@ -39,8 +39,8 @@ class MediaLibraryManager(
     private val context: Context,
     private val repository: BrowserDataRepository
 ) {
-    private val thumbnailCache = object : LruCache<String, Bitmap>(50) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    private val thumbnailCache = object : LruCache<String, Bitmap>(16 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
 
     suspend fun loadMediaItems(downloads: List<DownloadEntity>): List<MediaItem> = withContext(Dispatchers.IO) {

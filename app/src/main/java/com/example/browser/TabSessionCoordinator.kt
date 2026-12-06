@@ -67,6 +67,7 @@ data class TabCloseOutcome(
     val closedWasActiveOverall: Boolean,
     val sessionBecameEmpty: Boolean,
     val evictedUndoTab: TabSession? = null,
+    val evictedUndoTabs: List<TabSession> = listOfNotNull(evictedUndoTab),
     val destroyClosedImmediately: Boolean,
     val remainingPrivateCount: Int,
     val snapshot: TabSessionsSnapshot
@@ -218,7 +219,11 @@ class TabSessionCoordinator(
             val remaining = prev.normal.tabs.filterNot { it.id == tabId }
 
             val canOfferUndo = !target.isHomePage || prev.normal.tabs.size > 1
-            val evictedUndo = if (canOfferUndo) prev.normal.recentlyClosedTab?.tab else null
+            val evictedUndo = if (canOfferUndo && prev.normal.closedTabHistory.size >= MAX_UNDO_HISTORY) {
+                prev.normal.closedTabHistory.firstOrNull()?.tab
+            } else {
+                null
+            }
             val nextHistory = if (canOfferUndo) {
                 val candidate = RecentlyClosedTab(
                     tab = target.copy(isMediaPlaying = false, hasActiveMediaSession = false),
@@ -275,7 +280,7 @@ class TabSessionCoordinator(
             val remaining = prev.privateSession.tabs.filterNot { it.id == tabId }
 
             if (remaining.isEmpty()) {
-                val evictedUndo = prev.privateSession.recentlyClosedTab?.tab
+                val evictedUndoList = prev.privateSession.closedTabHistory.map { it.tab }
                 val updatedPrivate = prev.privateSession.copy(
                     tabs = emptyList(),
                     activeTabId = null,
@@ -288,13 +293,18 @@ class TabSessionCoordinator(
                     closedTab = target,
                     closedWasActiveOverall = closedWasActiveOverall,
                     sessionBecameEmpty = true,
-                    evictedUndoTab = evictedUndo,
+                    evictedUndoTab = evictedUndoList.lastOrNull(),
+                    evictedUndoTabs = evictedUndoList,
                     destroyClosedImmediately = true,
                     remainingPrivateCount = 0,
                     snapshot = next
                 )
             } else {
-                val evictedUndo = prev.privateSession.recentlyClosedTab?.tab
+                val evictedUndo = if (prev.privateSession.closedTabHistory.size >= MAX_UNDO_HISTORY) {
+                    prev.privateSession.closedTabHistory.firstOrNull()?.tab
+                } else {
+                    null
+                }
                 val nextActivePrivateId = if (prev.privateSession.activeTabId == tabId) {
                     remaining[privateIndex.coerceAtMost(remaining.lastIndex)].id
                 } else {

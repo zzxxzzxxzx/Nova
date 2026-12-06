@@ -1,5 +1,6 @@
 package com.example.data.db
 
+import androidx.room.withTransaction
 import com.example.diagnostics.DiagnosticCategory
 import com.example.diagnostics.DiagnosticSeverity
 import com.example.diagnostics.NovaDiagnostics
@@ -98,15 +99,17 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
 
     suspend fun deleteCustomProfile(profileId: String) {
         if (profileId == "default") return
-        db.bookmarkDao().clearForProfile(profileId)
-        db.historyDao().clearForProfile(profileId)
-        db.favoriteDao().clearForProfile(profileId)
-        db.webNoteDao().clearForProfile(profileId)
-        db.clipboardDao().clearAllForProfile(profileId)
-        db.workspaceDao().clearForProfile(profileId)
-        db.automationWorkflowDao().clearForProfile(profileId)
-        db.tabSessionDao().clearNormalSession(profileId)
-        db.browserProfileDao().deleteCustomProfile(profileId)
+        db.withTransaction {
+            db.bookmarkDao().clearForProfile(profileId)
+            db.historyDao().clearForProfile(profileId)
+            db.favoriteDao().clearForProfile(profileId)
+            db.webNoteDao().clearForProfile(profileId)
+            db.clipboardDao().clearAllForProfile(profileId)
+            db.workspaceDao().clearForProfile(profileId)
+            db.automationWorkflowDao().clearForProfile(profileId)
+            db.tabSessionDao().clearNormalSession(profileId)
+            db.browserProfileDao().deleteCustomProfile(profileId)
+        }
     }
 
     // Per-site Smart Desktop & Website Compatibility Preferences
@@ -192,9 +195,9 @@ class BrowserDataRepository(private val db: NovaDatabase) : SitePermissionPolicy
 
     suspend fun clearAllSiteDesktopPreferences() = db.siteDesktopPreferenceDao().clearAll()
 
-    fun observeIsBookmarked(url: String, profileId: String = _activeProfileId.value): Flow<Boolean> =
+    fun observeIsBookmarked(url: String, profileId: String? = null): Flow<Boolean> =
         _activeProfileId.flatMapLatest { pid ->
-            val effectivePid = if (profileId == _activeProfileId.value) pid else profileId
+            val effectivePid = profileId ?: pid
             db.bookmarkDao().observeIsBookmarked(url, effectivePid)
         }
 

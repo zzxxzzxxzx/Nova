@@ -233,8 +233,7 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .imePadding(),
+                    .padding(innerPadding),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Upper/Mid Scrollable Canvas (never clips on compact w320dp-h640dp or landscape)

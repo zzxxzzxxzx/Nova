@@ -30,7 +30,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -116,8 +118,18 @@ class NovaDownloadManager(
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                     val isWifiOrUnmetered = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                         capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                    if (isWifiOrUnmetered && wifiOnlyMode) {
-                        resumeWifiPendingDownloads()
+                    if (wifiOnlyMode) {
+                        if (isWifiOrUnmetered) {
+                            resumeWifiPendingDownloads()
+                        } else {
+                            pauseActiveDownloadsForWifi()
+                        }
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    if (wifiOnlyMode && !isOnUnmeteredWifi()) {
+                        pauseActiveDownloadsForWifi()
                     }
                 }
             })
@@ -126,16 +138,22 @@ class NovaDownloadManager(
 
     private fun reconcileStaleDownloadsOnStartup() {
         scope.launch {
-            val stale = repository.getDownloadsByStatus(DownloadStatus.RUNNING.name)
-            stale.forEach { entity ->
-                repository.updateDownload(
-                    entity.copy(
-                        status = DownloadStatus.PAUSED.name,
-                        errorMessage = "Interrupted by app shutdown"
+            try {
+                val stale = repository.getDownloadsByStatus(DownloadStatus.RUNNING.name)
+                stale.forEach { entity ->
+                    repository.updateDownload(
+                        entity.copy(
+                            status = DownloadStatus.PAUSED.name,
+                            errorMessage = "Interrupted by app shutdown"
+                        )
                     )
-                )
+                }
+                dispatchQueue()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Ignore if backing database was already closed (e.g., process teardown or test cleanup)
             }
-            dispatchQueue()
         }
     }
 
@@ -463,26 +481,39 @@ class NovaDownloadManager(
                     return@launch
                 }
 
-                fun executeDownloadCall(rangeOffset: Long, etag: String?): okhttp3.Response {
+                val job = coroutineContext[Job]
+                fun executeDownloadCall(rangeOffset: Long, etag: String?, lastModified: String?): okhttp3.Response {
                     val requestBuilder = Request.Builder().url(entity.url)
                     if (!userAgent.isNullOrBlank()) {
                         requestBuilder.header("User-Agent", userAgent)
                     }
                     if (rangeOffset > 0L) {
                         requestBuilder.header("Range", "bytes=$rangeOffset-")
-                        if (!etag.isNullOrBlank()) {
-                            requestBuilder.header("If-Range", etag)
+                        val strongEtag = etag?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("W/", ignoreCase = true) }
+                        val formattedEtag = strongEtag?.let { if (it.startsWith("\"") && it.endsWith("\"")) it else "\"$it\"" }
+                        when {
+                            !formattedEtag.isNullOrBlank() -> requestBuilder.header("If-Range", formattedEtag)
+                            !lastModified.isNullOrBlank() -> requestBuilder.header("If-Range", lastModified)
                         }
                     }
-                    return client.newCall(requestBuilder.build()).execute()
+                    val call = client.newCall(requestBuilder.build())
+                    val cancelHandle = job?.invokeOnCompletion { cause ->
+                        if (cause != null) runCatching { call.cancel() }
+                    }
+                    return try {
+                        call.execute()
+                    } catch (t: Throwable) {
+                        cancelHandle?.dispose()
+                        throw t
+                    }
                 }
 
-                var response = executeDownloadCall(existingBytes, current.etag)
+                var response = executeDownloadCall(existingBytes, current.etag, current.lastModified)
                 if (response.code == 416 && existingBytes > 0L) {
                     response.close()
                     existingBytes = 0L
                     runCatching { stagingFile.delete() }
-                    response = executeDownloadCall(0L, null)
+                    response = executeDownloadCall(0L, null, null)
                 }
 
                 response.use { res ->
@@ -500,15 +531,18 @@ class NovaDownloadManager(
                         res.header("Accept-Ranges").orEmpty().contains("bytes", ignoreCase = true)
 
                     val isPartial = res.code == 206
-                    var appendMode = isPartial && existingBytes > 0L
-                    // Graceful fallback: If server sent 200 OK despite requesting Range, restart from 0
-                    if (!isPartial && existingBytes > 0L) {
+                    val contentRangeStart = res.header("Content-Range")
+                        ?.let { Regex("""bytes\s+(\d+)-""", RegexOption.IGNORE_CASE).find(it)?.groupValues?.getOrNull(1)?.toLongOrNull() }
+                    val rangeMatchesOffset = !isPartial || contentRangeStart == null || contentRangeStart == existingBytes
+                    var appendMode = isPartial && existingBytes > 0L && rangeMatchesOffset
+                    // Graceful fallback: If server sent 200 OK or mismatched 206 start offset, restart from 0
+                    if ((!isPartial || !rangeMatchesOffset) && existingBytes > 0L) {
                         appendMode = false
                         existingBytes = 0L
                         runCatching { stagingFile.delete() }
                     }
 
-                    val respEtag = res.header("ETag")?.trim('"')
+                    val respEtag = res.header("ETag")?.trim()
                     val respLastModified = res.header("Last-Modified")
 
                     val body = res.body ?: throw IllegalStateException("Empty response body")
@@ -570,8 +604,10 @@ class NovaDownloadManager(
                             var lastUpdateAt = 0L
 
                             while (true) {
+                                currentCoroutineContext().ensureActive()
                                 val read = input.read(buffer)
                                 if (read == -1) break
+                                currentCoroutineContext().ensureActive()
                                 output.write(buffer, 0, read)
                                 bytesWritten += read
 
@@ -611,6 +647,7 @@ class NovaDownloadManager(
                         }
                     }
 
+                    currentCoroutineContext().ensureActive()
                     _liveMetrics.update { it - downloadId }
 
                     val actualBytesWritten = stagingFile.length().coerceAtLeast(0L)

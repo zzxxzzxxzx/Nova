@@ -64,10 +64,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.browser.PrivateClipboardStore
@@ -230,7 +226,7 @@ fun NovaBrowserApp(
         }
     }
 
-    LaunchedEffect(Unit) {
+    DisposableEffect(viewModel, context) {
         viewModel.registerExternalIntentLauncher { intent ->
             runCatching { context.startActivity(intent) }
         }
@@ -249,19 +245,8 @@ fun NovaBrowserApp(
                 viewModel.resolveFileChooserResult(null)
             }
         }
-    }
-
-    val localView = LocalView.current
-    val isFullscreen = uiState.fullscreenCustomView != null
-    DisposableEffect(isFullscreen) {
-        val window = activity?.window
-        val controller = if (window != null) WindowCompat.getInsetsController(window, localView) else null
-        if (isFullscreen && controller != null) {
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        }
         onDispose {
-            controller?.show(WindowInsetsCompat.Type.systemBars())
+            viewModel.clearActivityLaunchers()
         }
     }
 
@@ -277,35 +262,42 @@ fun NovaBrowserApp(
         }
     }
 
+    val isPrivateGateBlocking = uiState.currentScreen == NovaScreen.BROWSER &&
+        activeTab.isIncognito &&
+        settings.privateTabLockEnabled &&
+        !uiState.isPrivateSessionUnlocked
+
     BackHandler(
-        enabled = uiState.fullscreenCustomView != null ||
-            uiState.isControlCenterVisible ||
-            uiState.isTabOverviewSheetVisible ||
-            uiState.currentScreen != NovaScreen.BROWSER ||
-            uiState.navigationDepth > 1 ||
-            uiState.isOmniboxFocused ||
-            uiState.isFindInPageVisible ||
-            uiState.isIntelligenceSheetVisible ||
-            uiState.isTranslateSheetVisible ||
-            uiState.isTabTimelineSheetVisible ||
-            uiState.isProfilesDialogVisible ||
-            uiState.isSearchShortcutsDialogVisible ||
-            uiState.isSiteDesktopRulesDialogVisible ||
-            uiState.screenshotCaptureProgress != null ||
-            uiState.screenshotPreview != null ||
-            uiState.pendingHighlightSelection != null ||
-            uiState.isScheduledRefreshDialogVisible ||
-            uiState.isClipboardSheetVisible ||
-            uiState.isImageSearchDialogVisible ||
-            uiState.isPageComparisonVisible ||
-            uiState.linkPreviewState != null ||
-            uiState.quickTranslationState != null ||
-            uiState.qrShareUrl != null ||
-            uiState.pendingDownload != null ||
-            uiState.pendingPermissionPrompt != null ||
-            uiState.isEditingFavorites ||
-            activeTab.isReaderMode ||
-            !activeTab.isHomePage
+        enabled = !uiState.isAppLocked &&
+            !isPrivateGateBlocking &&
+            (uiState.fullscreenCustomView != null ||
+                uiState.isControlCenterVisible ||
+                uiState.isTabOverviewSheetVisible ||
+                uiState.currentScreen != NovaScreen.BROWSER ||
+                uiState.navigationDepth > 1 ||
+                uiState.isOmniboxFocused ||
+                uiState.isFindInPageVisible ||
+                uiState.isIntelligenceSheetVisible ||
+                uiState.isTranslateSheetVisible ||
+                uiState.isTabTimelineSheetVisible ||
+                uiState.isProfilesDialogVisible ||
+                uiState.isSearchShortcutsDialogVisible ||
+                uiState.isSiteDesktopRulesDialogVisible ||
+                uiState.screenshotCaptureProgress != null ||
+                uiState.screenshotPreview != null ||
+                uiState.pendingHighlightSelection != null ||
+                uiState.isScheduledRefreshDialogVisible ||
+                uiState.isClipboardSheetVisible ||
+                uiState.isImageSearchDialogVisible ||
+                uiState.isPageComparisonVisible ||
+                uiState.linkPreviewState != null ||
+                uiState.quickTranslationState != null ||
+                uiState.qrShareUrl != null ||
+                uiState.pendingDownload != null ||
+                uiState.pendingPermissionPrompt != null ||
+                uiState.isEditingFavorites ||
+                activeTab.isReaderMode ||
+                !activeTab.isHomePage)
     ) {
         viewModel.navigateBackInApp()
     }
@@ -332,7 +324,16 @@ fun NovaBrowserApp(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground,
-            snackbarHost = { SnackbarHost(snackbarHostState) }
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = if (uiState.currentScreen == NovaScreen.BROWSER) {
+                        Modifier.padding(bottom = 76.dp)
+                    } else {
+                        Modifier
+                    }
+                )
+            }
         ) { _ ->
             NovaGlassBackground {
                 if (uiState.isAppLocked) {

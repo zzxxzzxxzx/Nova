@@ -80,10 +80,21 @@ object AutomationSafetyPolicy {
             return false
         }
         if (!BrowserUrlUtils.isAllowedWebUrl(trimmed)) return false
-        val host = SmartDesktopResolver.normalizeDomain(trimmed)
-        if (host.isBlank()) return false
+        // Strict dual-parser check: reject malformed URIs, userinfo (@), or parser host disagreement
+        val parsedUri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+        if (!parsedUri.userInfo.isNullOrBlank()) return false
+        val authority = trimmed.substringAfter("://")
+            .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
+        if (authority.contains('@')) return false
+        val uriHost = parsedUri.host?.lowercase()?.removePrefix("www.").orEmpty()
+        val androidHost = runCatching { android.net.Uri.parse(trimmed).host?.lowercase()?.removePrefix("www.") }
+            .getOrNull()
+            .orEmpty()
+        if (uriHost.isBlank() || uriHost != androidHost) return false
         return allowedDomains.any { domain ->
-            host == domain || host.endsWith(".$domain")
+            uriHost == domain || uriHost.endsWith(".$domain")
         }
     }
 
