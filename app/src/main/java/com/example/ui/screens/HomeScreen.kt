@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -14,16 +15,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,7 +63,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -201,33 +205,22 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            contentWindowInsets = WindowInsets.safeDrawing
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .imePadding(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Upper/Mid Scrollable Canvas: (1) Compact Header + (2) 4-Column Pinned Favorites Grid
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .widthIn(max = 640.dp),
-                    contentPadding = PaddingValues(
-                        start = NovaSpacing.lg,
-                        end = NovaSpacing.lg,
-                        top = NovaSpacing.md,
-                        bottom = NovaSpacing.lg
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(NovaSpacing.xl),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+        // Full-bleed scrollable canvas extending edge-to-edge behind the floating bottom dock
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .align(Alignment.TopCenter)
+                .widthIn(max = 640.dp)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+            contentPadding = PaddingValues(
+                start = NovaSpacing.lg,
+                end = NovaSpacing.lg,
+                top = NovaSpacing.md,
+                bottom = if (continueItem != null) 188.dp else 108.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(NovaSpacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
                     // 1. Compact Top Header: NOVA Wordmark + Privacy Posture Chip + Quick Utility Icons
                     item(key = "home_header") {
                         Column(
@@ -582,28 +575,44 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
+        }
 
-                // 3. Single Contextual "Continue Browsing" Card directly above the bottom dock
-                if (continueItem != null) {
-                    val (title, url, isFromHistory) = continueItem
-                    val host = remember(url) { BrowserUrlUtils.extractDisplayHost(url).ifBlank { url } }
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                        ),
-                        tonalElevation = NovaElevation.level1,
-                        onClick = { onOpenFavoriteUrl(url, false) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 640.dp)
-                            .padding(horizontal = NovaSpacing.lg)
-                            .testTag("home_continue_browsing_card")
-                    ) {
+        // Transparent Floating Bottom Overlay: Continue Browsing Card + Unified Floating Search Dock
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color.Transparent)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // 3. Single Contextual "Continue Browsing" Card directly above the bottom dock
+            if (continueItem != null) {
+                val (title, url, isFromHistory) = continueItem
+                val host = remember(url) { BrowserUrlUtils.extractDisplayHost(url).ifBlank { url } }
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (glass.isDark || isIncognito) {
+                            Color.White.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        }
+                    ),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 4.dp,
+                    onClick = { onOpenFavoriteUrl(url, false) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 640.dp)
+                        .testTag("home_continue_browsing_card")
+                ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -668,20 +677,18 @@ fun HomeScreen(
                     }
                 }
 
-                // Generous breathing room (16.dp+) above the single-tier thumb dock
-                Spacer(modifier = Modifier.height(NovaSpacing.lg))
+            // Generous breathing room above the single-tier floating thumb dock
+            if (continueItem != null) {
+                Spacer(modifier = Modifier.height(NovaSpacing.md))
+            }
 
-                // Single-Tier Unified Bottom Thumb Dock: Bookmarks | Search/URL Pill | Tabs | Menu
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 640.dp)
-                        .padding(
-                            start = NovaSpacing.md,
-                            end = NovaSpacing.md,
-                            bottom = NovaSpacing.md
-                        )
-                        .pointerInput(swipeUpThresholdPx) {
+            // Single-Tier Unified Floating Bottom Thumb Dock: Bookmarks | Search/URL Pill | Tabs | Menu
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 640.dp)
+                    .background(Color.Transparent)
+                    .pointerInput(swipeUpThresholdPx) {
                             var accumulatedUp = 0f
                             var triggered = false
                             detectVerticalDragGestures(
@@ -728,6 +735,7 @@ fun HomeScreen(
 
                     NovaSearchBarPill(
                         placeholder = if (isIncognito) "Search privately" else "Search or type URL",
+                        isPrivate = isIncognito,
                         onClick = onOpenSearchFocus,
                         modifier = Modifier
                             .weight(1f)
@@ -988,7 +996,6 @@ fun HomeScreen(
                 }
             }
         }
-    }
 
     if (showAddFavoriteDialog) {
         FavoriteEditorDialog(

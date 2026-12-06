@@ -163,6 +163,17 @@ fun NovaSearchBarPill(
     modifier: Modifier = Modifier,
     placeholder: String = "Search or type URL",
     query: String = "",
+    isPrivate: Boolean = false,
+    containerColor: Color = if (LocalNovaGlass.current.isDark || isPrivate) {
+        Color(0xFF1E2025).copy(alpha = 0.88f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+    },
+    borderColor: Color = if (LocalNovaGlass.current.isDark || isPrivate) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    },
     onClick: (() -> Unit)? = null,
     leadingContent: @Composable (() -> Unit)? = null,
     trailingContent: @Composable (RowScope.() -> Unit)? = null
@@ -175,10 +186,11 @@ fun NovaSearchBarPill(
             .clip(CircleShape)
             .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base },
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-        tonalElevation = NovaElevation.level1
+        border = BorderStroke(1.dp, borderColor),
+        tonalElevation = 0.dp,
+        shadowElevation = 6.dp
     ) {
         Row(
             modifier = Modifier

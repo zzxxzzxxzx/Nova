@@ -1,4 +1,16 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
+
+val localProperties = Properties().apply {
+  val localPropsFile = rootProject.file("local.properties")
+  if (localPropsFile.exists()) {
+    localPropsFile.inputStream().use { load(it) }
+  }
+}
+
+fun resolveSigningValue(key: String): String? =
+  System.getenv(key)?.takeIf { it.isNotBlank() }
+    ?: localProperties.getProperty(key)?.takeIf { it.isNotBlank() }
 
 plugins {
   alias(libs.plugins.android.application)
@@ -16,8 +28,8 @@ android {
     applicationId = "com.aistudio.novabrowser.qxmkzt"
     minSdk = 24
     targetSdk = 36
-    versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 31
-    versionName = "3.1.0"
+    versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 32
+    versionName = "3.1.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
@@ -29,11 +41,11 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+      val keystorePath = resolveSigningValue("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+      storePassword = resolveSigningValue("STORE_PASSWORD")
+      keyAlias = resolveSigningValue("KEY_ALIAS") ?: "upload"
+      keyPassword = resolveSigningValue("KEY_PASSWORD")
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
@@ -48,12 +60,23 @@ android {
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Use release signing when keystore is available (AI Studio / signed CI), otherwise fallback safely.
-      val releaseKeystore = file(System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks")
-      signingConfig = if (releaseKeystore.exists()) {
-        signingConfigs.getByName("release")
+      // Use release signing when keystore and credentials are available (AI Studio / signed CI / local).
+      val releaseKeystore = file(resolveSigningValue("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks")
+      val hasReleaseCredentials =
+        releaseKeystore.exists() &&
+          !resolveSigningValue("STORE_PASSWORD").isNullOrBlank() &&
+          !resolveSigningValue("KEY_PASSWORD").isNullOrBlank()
+
+      if (hasReleaseCredentials) {
+        signingConfig = signingConfigs.getByName("release")
+      } else if (System.getenv("REQUIRE_RELEASE_SIGNING") == "true") {
+        throw GradleException(
+          "Release signing is required (REQUIRE_RELEASE_SIGNING=true), but keystore or credentials " +
+            "(KEYSTORE_PATH/my-upload-key.jks, STORE_PASSWORD, KEY_PASSWORD) are missing. " +
+            "Configure GitHub Secrets to prevent publishing an APK with an ephemeral debug key."
+        )
       } else {
-        signingConfigs.getByName("debug")
+        signingConfig = signingConfigs.getByName("debug")
       }
     }
     debug {
