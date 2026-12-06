@@ -1,9 +1,11 @@
-name: Build NOVA Browser APK
+name: Build NOVA Browser APK & Release
 
 on:
   push:
     branches:
       - main
+    tags:
+      - 'v*'
     paths-ignore:
       - '*.md'
       - '*.apk'
@@ -19,10 +21,10 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  build:
+  build-and-release:
     runs-on: ubuntu-latest
 
     steps:
@@ -44,37 +46,44 @@ jobs:
       - name: Create fallback .env file
         run: cp .env.example .env || touch .env
 
+      - name: Read app version metadata
+        id: version
+        run: |
+          VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1)
+          VERSION_CODE=$(grep -oP 'versionCode\s*=\s*[^0-9]*\K[0-9]+' app/build.gradle.kts | head -n 1)
+          VERSION_NAME="${VERSION_NAME:-3.0.0}"
+          VERSION_CODE="${VERSION_CODE:-30}"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
       - name: Run Unit Tests, Lint & Build Debug APK
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
 
-      - name: Export APK to repository root
-        run: cp app/build/outputs/apk/debug/app-debug.apk ./NOVA-Browser-latest.apk
+      - name: Prepare APK release assets
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "./NOVA-Browser-v${{ steps.version.outputs.name }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk ./NOVA-Browser-latest.apk
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NOVA-Browser-debug-apk
-          path: NOVA-Browser-latest.apk
+          name: NOVA-Browser-v${{ steps.version.outputs.name }}-apk
+          path: |
+            NOVA-Browser-v${{ steps.version.outputs.name }}.apk
+            NOVA-Browser-latest.apk
           retention-days: 14
 
-  publish-prerelease:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download Debug APK artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: NOVA-Browser-debug-apk
-
-      - name: Publish rolling pre-release on main
+      - name: Create or update GitHub Release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-build
-          name: NOVA Browser Latest Build
-          prerelease: true
-          files: NOVA-Browser-latest.apk
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: NOVA Browser v${{ steps.version.outputs.name }} (Build ${{ steps.version.outputs.code }})
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            NOVA-Browser-v${{ steps.version.outputs.name }}.apk
+            NOVA-Browser-latest.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
