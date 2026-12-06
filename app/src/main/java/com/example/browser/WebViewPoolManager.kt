@@ -1258,6 +1258,7 @@ class WebViewPoolManager(
                     detectMediaPlayback(view, tabId, title, finalUrl)
                     extractTlsInfo(view, tabId)
                     extractQuickSnippetAndMetrics(view, tabId)
+                    injectFloatingOmniboxScrollClearance(view)
                     extractThemeColorMeta(view, tabId)
                     applyTargetedCompatShimIfPresent(view, tabId, finalUrl)
                 }
@@ -1437,6 +1438,40 @@ class WebViewPoolManager(
                     callbacks.onThemeColorChanged(tabId, parsed.toArgb(), isAuthoritative = true)
                 }
             }
+        }
+    }
+
+    /**
+     * Applies non-intrusive bottom scroll clearance on scrollable documents so footer links
+     * at the very bottom of a page remain reachable above the floating omnibox capsule while
+     * keeping the WebView viewport 100% full-bleed edge-to-edge.
+     */
+    private fun injectFloatingOmniboxScrollClearance(webView: WebView) {
+        if ((webView as? NovaWebView)?.isTerminatedOrDestroyed == true) return
+        runCatching {
+            webView.evaluateJavascript(
+                """
+                (function() {
+                    var docEl = document.documentElement;
+                    var body = document.body;
+                    if (!docEl || !body) return;
+                    docEl.style.scrollPaddingBottom = '88px';
+                    if (body.dataset && body.dataset.novaBottomClearanceApplied === '1') return;
+                    var htmlStyle = window.getComputedStyle(docEl);
+                    var bodyStyle = window.getComputedStyle(body);
+                    if (htmlStyle.overflowY === 'hidden' || bodyStyle.overflowY === 'hidden') return;
+                    if (docEl.scrollHeight <= window.innerHeight + 16) return;
+                    var currentPad = parseFloat(bodyStyle.paddingBottom) || 0;
+                    if (currentPad < 84) {
+                        body.style.paddingBottom = '84px';
+                    }
+                    if (body.dataset) {
+                        body.dataset.novaBottomClearanceApplied = '1';
+                    }
+                })();
+                """.trimIndent(),
+                null
+            )
         }
     }
 

@@ -302,21 +302,27 @@ fun BrowserWebViewScreen(
             null
         }
     }
-    val rootBackgroundColor = when {
-        tab.isIncognito -> PrivateOledBackground
-        siteTintColor != null -> computeSiteTintedContainer(MaterialTheme.colorScheme.background, siteTintColor, 0.09f)
-        else -> MaterialTheme.colorScheme.background
+    val isDarkCapsule = glass.isDark || tab.isIncognito
+    val rootBackgroundColor = if (tab.isIncognito) {
+        PrivateOledBackground
+    } else {
+        MaterialTheme.colorScheme.background
+    }
+    val omniboxBaseSurface = if (isDarkCapsule) {
+        Color(0xFF1E2025)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val omniboxSurfaceColor = when {
-        tab.isIncognito -> PrivateOledSurfaceHigh
-        siteTintColor != null -> computeSiteTintedContainer(MaterialTheme.colorScheme.surfaceContainerHigh, siteTintColor, 0.10f)
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        tab.isIncognito -> omniboxBaseSurface.copy(alpha = 0.88f)
+        siteTintColor != null -> computeSiteTintedContainer(omniboxBaseSurface, siteTintColor, 0.10f).copy(alpha = 0.88f)
+        else -> omniboxBaseSurface.copy(alpha = 0.88f)
     }
     val omniboxContentColor = if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface
     val omniboxBorderColor = when {
-        tab.isIncognito -> PrivateSecurityAccent.copy(alpha = 0.45f)
-        siteTintColor != null -> lerp(MaterialTheme.colorScheme.outlineVariant, siteTintColor, 0.28f).copy(alpha = 0.72f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+        isDarkCapsule -> Color.White.copy(alpha = 0.14f)
+        siteTintColor != null -> lerp(MaterialTheme.colorScheme.outlineVariant, siteTintColor, 0.22f).copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     }
 
     if (!view.isInEditMode) {
@@ -338,16 +344,20 @@ fun BrowserWebViewScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(rootBackgroundColor)
-            .then(
-                if (isInPipMode) Modifier
-                else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-            )
     ) {
-        // Preserved Top Status Banners
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isInPipMode) Modifier
+                    else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                )
+        ) {
+            // Preserved Top Status Banners
         if (!isInPipMode) {
             Column(
                 modifier = Modifier
@@ -494,15 +504,11 @@ fun BrowserWebViewScreen(
             }
         }
 
-        // Main WebView / Interstitial Viewport
+        // Main WebView / Interstitial Viewport (full-bleed edge-to-edge to physical bottom)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .then(
-                    if (isInPipMode) Modifier
-                    else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                )
         ) {
             when {
                 tab.isRendererCrashed -> {
@@ -771,15 +777,19 @@ fun BrowserWebViewScreen(
                 }
             }
         }
+        }
 
-        // Bottom Chrome: Find-in-Page Bar + Gesture Omnibox
+        // Floating Bottom Chrome Overlay: Find-in-Page Bar + True Floating Glass Omnibox Capsule
         if (!isInPipMode) {
             Column(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                    ),
+                    .background(Color.Transparent)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 AnimatedVisibility(
@@ -789,13 +799,14 @@ fun BrowserWebViewScreen(
                 ) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        tonalElevation = NovaElevation.level2,
+                        color = omniboxSurfaceColor,
+                        border = BorderStroke(1.dp, omniboxBorderColor),
+                        tonalElevation = 0.dp,
+                        shadowElevation = 6.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 640.dp)
-                            .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.xs)
+                            .padding(bottom = NovaSpacing.xs)
                     ) {
                         Row(
                             modifier = Modifier
@@ -1329,9 +1340,17 @@ fun NovaGestureOmnibox(
     isOmniboxCollapsed: Boolean = false,
     isFindInPageVisible: Boolean = false,
     isControlCenterVisible: Boolean = false,
-    surfaceColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+    surfaceColor: Color = if (LocalNovaGlass.current.isDark || tab.isIncognito) {
+        Color(0xFF1E2025).copy(alpha = 0.88f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+    },
+    contentColor: Color = if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface,
+    borderColor: Color = if (LocalNovaGlass.current.isDark || tab.isIncognito) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    },
     onFocusAddressBar: () -> Unit,
     onOpenSecurityInfo: () -> Unit,
     onOpenScheduledRefresh: () -> Unit = {},
@@ -1422,7 +1441,7 @@ fun NovaGestureOmnibox(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 640.dp)
-            .padding(horizontal = NovaSpacing.md, vertical = 6.dp),
+            .background(Color.Transparent),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val adjacentPreview = previewAdjacentTab
@@ -1575,8 +1594,9 @@ fun NovaGestureOmnibox(
         // Single touch-slop-locked gesture container + 48.dp hit-target wrapper when collapsed
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .then(if (effectiveCollapsed) Modifier else Modifier.fillMaxWidth())
                 .defaultMinSize(minHeight = NovaDimensions.MinTouchTarget)
+                .background(Color.Transparent)
                 .offset { IntOffset(animatedDragOffset.roundToInt(), 0) }
                 .pointerInput(tab.id) {
                     awaitEachGesture {
@@ -1707,7 +1727,8 @@ fun NovaGestureOmnibox(
                 color = surfaceColor,
                 contentColor = contentColor,
                 border = BorderStroke(1.dp, borderColor),
-                tonalElevation = NovaElevation.level2,
+                tonalElevation = 0.dp,
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .then(
                         if (effectiveCollapsed) {
