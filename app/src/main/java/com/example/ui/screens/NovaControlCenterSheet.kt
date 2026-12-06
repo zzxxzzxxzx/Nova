@@ -3,25 +3,32 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -42,6 +49,8 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
@@ -68,15 +77,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.automation.AutomationExecutionState
@@ -91,6 +105,7 @@ import com.example.ui.components.NovaQuickToggleTile
 import com.example.ui.components.NovaSecurityShieldPill
 import com.example.ui.theme.AmoledOnSurface
 import com.example.ui.theme.NovaDimensions
+import com.example.ui.theme.NovaMotion
 import com.example.ui.theme.NovaPrivateOledTheme
 import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.PrivateOledSurfaceLow
@@ -146,6 +161,9 @@ fun NovaControlCenterSheet(
 ) {
     val sheetContent: @Composable () -> Unit = {
         val context = LocalContext.current
+        val animationsEnabled = NovaMotion.rememberAnimationsEnabled()
+        var showMoreTools by remember { mutableStateOf(false) }
+
         val displayHost = remember(tab.url) { BrowserUrlUtils.extractDisplayHost(tab.url) }
         val idnResult = remember(displayHost) { IdnSecurityEngine.analyzeHost(displayHost) }
         val effectiveRisk = remember(idnResult.riskLevel, tab.securityRiskLevel) {
@@ -171,7 +189,7 @@ fun NovaControlCenterSheet(
                 .padding(bottom = NovaSpacing.md),
             verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)
         ) {
-            // Compact Header with Host & Quick Navigation Controls
+            // Compact Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -196,61 +214,37 @@ fun NovaControlCenterSheet(
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { onDismiss(); onGoBack() },
-                        enabled = tab.canGoBack,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("control_center_nav_back")
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    onClick = { showMoreTools = !showMoreTools },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("control_center_more_tools_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back",
-                            modifier = Modifier.size(20.dp)
+                        Text(
+                            text = if (showMoreTools) "Less" else "More",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium
                         )
-                    }
-                    IconButton(
-                        onClick = { onDismiss(); onGoForward() },
-                        enabled = tab.canGoForward,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("control_center_nav_forward")
-                    ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = "Forward",
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onDismiss(); onReloadOrStop() },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("control_center_nav_reload")
-                    ) {
-                        Icon(
-                            imageVector = if (tab.isLoading) Icons.Outlined.Close else Icons.Outlined.Refresh,
-                            contentDescription = if (tab.isLoading) "Stop" else "Reload",
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onDismiss(); onGoHome() },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("control_center_nav_home")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Home,
-                            contentDescription = "Home",
-                            modifier = Modifier.size(20.dp)
+                            imageVector = if (showMoreTools) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            contentDescription = if (showMoreTools) "Hide extra tools" else "Show extra tools",
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
             }
 
-            // Top Row — 4 Quick Toggle Tiles (4-col or 2x2 on narrow <340.dp)
+            // TIER 1 (Top Row — 4 High-Frequency Toggles, 56.dp height):
+            // AdBlock (live badge), Translate, Reader Mode, Desktop Site
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val isNarrow = maxWidth < 340.dp
                 val adBlockTile: @Composable (Modifier) -> Unit = { mod ->
@@ -263,28 +257,6 @@ fun NovaControlCenterSheet(
                         modifier = mod
                             .semantics { contentDescription = "AdBlock" }
                             .testTag("control_center_toggle_adblock")
-                    )
-                }
-                val desktopTile: @Composable (Modifier) -> Unit = { mod ->
-                    NovaQuickToggleTile(
-                        label = if (isNarrow) "Desktop Site" else "Desktop",
-                        icon = Icons.Outlined.DesktopWindows,
-                        checked = tab.isDesktopMode,
-                        onClick = onToggleDesktopMode,
-                        modifier = mod
-                            .semantics { contentDescription = "Desktop Site" }
-                            .testTag("control_center_toggle_desktop")
-                    )
-                }
-                val readerTile: @Composable (Modifier) -> Unit = { mod ->
-                    NovaQuickToggleTile(
-                        label = if (isNarrow) "Reader Mode" else "Reader",
-                        icon = Icons.AutoMirrored.Outlined.MenuBook,
-                        checked = tab.isReaderMode,
-                        onClick = onToggleReaderMode,
-                        modifier = mod
-                            .semantics { contentDescription = "Reader Mode" }
-                            .testTag("control_center_toggle_reader")
                     )
                 }
                 val translateTile: @Composable (Modifier) -> Unit = { mod ->
@@ -305,6 +277,28 @@ fun NovaControlCenterSheet(
                             .testTag("control_center_toggle_translate")
                     )
                 }
+                val readerTile: @Composable (Modifier) -> Unit = { mod ->
+                    NovaQuickToggleTile(
+                        label = if (isNarrow) "Reader Mode" else "Reader",
+                        icon = Icons.AutoMirrored.Outlined.MenuBook,
+                        checked = tab.isReaderMode,
+                        onClick = onToggleReaderMode,
+                        modifier = mod
+                            .semantics { contentDescription = "Reader Mode" }
+                            .testTag("control_center_toggle_reader")
+                    )
+                }
+                val desktopTile: @Composable (Modifier) -> Unit = { mod ->
+                    NovaQuickToggleTile(
+                        label = if (isNarrow) "Desktop Site" else "Desktop",
+                        icon = Icons.Outlined.DesktopWindows,
+                        checked = tab.isDesktopMode,
+                        onClick = onToggleDesktopMode,
+                        modifier = mod
+                            .semantics { contentDescription = "Desktop Site" }
+                            .testTag("control_center_toggle_desktop")
+                    )
+                }
 
                 if (isNarrow) {
                     Column(
@@ -316,14 +310,14 @@ fun NovaControlCenterSheet(
                             horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
                         ) {
                             adBlockTile(Modifier.weight(1f))
-                            desktopTile(Modifier.weight(1f))
+                            translateTile(Modifier.weight(1f))
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
                         ) {
                             readerTile(Modifier.weight(1f))
-                            translateTile(Modifier.weight(1f))
+                            desktopTile(Modifier.weight(1f))
                         }
                     }
                 } else {
@@ -332,253 +326,229 @@ fun NovaControlCenterSheet(
                         horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
                     ) {
                         adBlockTile(Modifier.weight(1f))
-                        desktopTile(Modifier.weight(1f))
-                        readerTile(Modifier.weight(1f))
                         translateTile(Modifier.weight(1f))
+                        readerTile(Modifier.weight(1f))
+                        desktopTile(Modifier.weight(1f))
                     }
                 }
             }
 
-            // Middle — 6-Item Bento Tool Grid
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val columns = if (maxWidth < 340.dp) 2 else 3
-                val bentoTools = listOf<@Composable (Modifier) -> Unit>(
-                    { mod ->
-                        NovaBentoToolTile(
-                            label = "Web Automation",
-                            icon = Icons.Outlined.AutoAwesomeMotion,
-                            isActive = isAutomationActiveOnTab,
-                            statusLabel = if (isAutomationActiveOnTab) {
-                                automationExecutionState.workflowName.ifBlank {
-                                    automationExecutionState.status.label
-                                }
-                            } else {
-                                null
-                            },
-                            subtitle = if (!isAutomationActiveOnTab) "Workflows" else null,
-                            onClick = {
-                                onDismiss()
-                                onOpenAutomation()
-                            },
-                            modifier = mod.testTag("control_center_tool_automation")
-                        )
-                    },
-                    { mod ->
-                        NovaBentoToolTile(
-                            label = "Page Intel",
-                            icon = Icons.Outlined.Insights,
-                            subtitle = "Outline & Notes",
-                            onClick = {
-                                onDismiss()
-                                onOpenPageIntelligence()
-                            },
-                            modifier = mod.testTag("control_center_tool_page_intel")
-                        )
-                    },
-                    { mod ->
-                        NovaBentoToolTile(
-                            label = "Find in Page",
-                            icon = Icons.Outlined.FindInPage,
-                            subtitle = if (tab.findTotalMatches > 0) {
-                                "${tab.findTotalMatches} matches"
-                            } else {
-                                "Search text"
-                            },
-                            onClick = {
-                                onDismiss()
-                                onOpenFindInPage()
-                            },
-                            modifier = mod.testTag("control_center_tool_find")
-                        )
-                    },
-                    { mod ->
-                        NovaBentoToolTile(
-                            label = "QR Share",
-                            icon = Icons.Outlined.QrCode2,
-                            subtitle = "Share link",
-                            onClick = {
-                                onDismiss()
-                                onOpenQrShare()
-                            },
-                            modifier = mod.testTag("control_center_tool_qr_share")
-                        )
-                    },
-                    { mod ->
-                        NovaBentoToolTile(
-                            label = "Downloads",
-                            icon = Icons.Outlined.Download,
-                            subtitle = "Files & Media",
-                            onClick = {
-                                onDismiss()
-                                onOpenDownloads()
-                            },
-                            modifier = mod.testTag("control_center_tool_downloads")
-                        )
-                    },
-                    { mod ->
-                        NovaBentoToolTile(
-                            label = "Bookmarks",
-                            icon = Icons.Outlined.Bookmarks,
-                            subtitle = "Saved & History",
-                            onClick = {
-                                onDismiss()
-                                onOpenBookmarks()
-                            },
-                            modifier = mod.testTag("control_center_tool_bookmarks")
-                        )
-                    }
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
-                ) {
-                    bentoTools.chunked(columns).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
-                        ) {
-                            rowItems.forEach { itemComposable ->
-                                itemComposable(Modifier.weight(1f))
-                            }
-                            repeat(columns - rowItems.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Secondary Compact Utility Strip — all remaining wired browser actions
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .testTag("control_center_utility_strip"),
-                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically
+            // TIER 2 (Middle Section — Compact 4-Column Tool Strip + Secondary Automation/Notes Row)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
             ) {
-                ControlCenterUtilityChip(
-                    label = "New Tab",
-                    icon = Icons.Outlined.Add,
-                    onClick = { onDismiss(); onCreateNewTab(false) }
-                )
-                ControlCenterUtilityChip(
-                    label = "New Private Tab",
-                    icon = Icons.Outlined.VisibilityOff,
-                    onClick = { onDismiss(); onCreateNewTab(true) }
-                )
-                ControlCenterUtilityChip(
-                    label = if (isBookmarked) "Bookmarked" else "Bookmark",
-                    icon = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    highlighted = isBookmarked,
-                    onClick = { onToggleBookmark() }
-                )
-                ControlCenterUtilityChip(
-                    label = "History",
-                    icon = Icons.Outlined.History,
-                    onClick = { onDismiss(); onOpenHistory() },
-                    modifier = Modifier.testTag("control_center_action_history")
-                )
-                ControlCenterUtilityChip(
-                    label = "Notes",
-                    icon = Icons.Outlined.EditNote,
-                    onClick = { onDismiss(); onOpenNotes() },
-                    modifier = Modifier.testTag("control_center_action_notes")
-                )
-                ControlCenterUtilityChip(
-                    label = "Copy URL",
-                    icon = Icons.Outlined.ContentCopy,
-                    onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("URL", tab.url))
-                        onRecordCopiedText(tab.url)
-                        onShowToast("URL copied")
-                        onDismiss()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                ) {
+                    CompactControlToolTile(
+                        label = if (tab.findTotalMatches > 0) "Find (${tab.findTotalMatches})" else "Find",
+                        icon = Icons.Outlined.FindInPage,
+                        highlighted = tab.findTotalMatches > 0,
+                        onClick = { onDismiss(); onOpenFindInPage() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("control_center_tool_find")
+                    )
+                    CompactControlToolTile(
+                        label = "Share / QR",
+                        icon = Icons.Outlined.QrCode2,
+                        onClick = { onDismiss(); onOpenQrShare() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("control_center_tool_qr_share")
+                    )
+                    CompactControlToolTile(
+                        label = if (isBookmarked) "Saved" else "Bookmark",
+                        icon = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        highlighted = isBookmarked,
+                        onClick = { onToggleBookmark() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("control_center_tool_bookmarks")
+                    )
+                    CompactControlToolTile(
+                        label = "Downloads",
+                        icon = Icons.Outlined.Download,
+                        onClick = { onDismiss(); onOpenDownloads() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("control_center_tool_downloads")
+                    )
+                }
+
+                // Secondary Row: Web Automation + Page Notes & Intelligence
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                ) {
+                    NovaBentoToolTile(
+                        label = "Web Automation",
+                        icon = Icons.Outlined.AutoAwesomeMotion,
+                        isActive = isAutomationActiveOnTab,
+                        statusLabel = if (isAutomationActiveOnTab) {
+                            automationExecutionState.workflowName.ifBlank {
+                                automationExecutionState.status.label
+                            }
+                        } else {
+                            null
+                        },
+                        subtitle = if (!isAutomationActiveOnTab) "Workflows" else null,
+                        onClick = {
+                            onDismiss()
+                            onOpenAutomation()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("control_center_tool_automation")
+                    )
+                    NovaBentoToolTile(
+                        label = "Page Notes",
+                        icon = Icons.Outlined.Insights,
+                        subtitle = "Intel & Notes",
+                        onClick = {
+                            onDismiss()
+                            onOpenPageIntelligence()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("control_center_tool_page_intel")
+                    )
+                }
+
+                // Expandable Utility Strip — all remaining browser actions without cluttering default view
+                AnimatedVisibility(
+                    visible = showMoreTools,
+                    enter = if (animationsEnabled) fadeIn() + expandVertically() else EnterTransition.None,
+                    exit = if (animationsEnabled) fadeOut() + shrinkVertically() else ExitTransition.None
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("control_center_utility_strip"),
+                        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ControlCenterUtilityChip(
+                            label = "New Tab",
+                            icon = Icons.Outlined.Add,
+                            onClick = { onDismiss(); onCreateNewTab(false) }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "New Private Tab",
+                            icon = Icons.Outlined.VisibilityOff,
+                            onClick = { onDismiss(); onCreateNewTab(true) }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "All Bookmarks",
+                            icon = Icons.Outlined.Bookmarks,
+                            onClick = { onDismiss(); onOpenBookmarks() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "History",
+                            icon = Icons.Outlined.History,
+                            onClick = { onDismiss(); onOpenHistory() },
+                            modifier = Modifier.testTag("control_center_action_history")
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Notes",
+                            icon = Icons.Outlined.EditNote,
+                            onClick = { onDismiss(); onOpenNotes() },
+                            modifier = Modifier.testTag("control_center_action_notes")
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Copy URL",
+                            icon = Icons.Outlined.ContentCopy,
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("URL", tab.url))
+                                onRecordCopiedText(tab.url)
+                                onShowToast("URL copied")
+                                onDismiss()
+                            }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Share",
+                            icon = Icons.Outlined.Share,
+                            onClick = { onDismiss(); onShareCurrentUrl() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = if (isTtsSpeaking) "Stop Reading" else "Read Aloud",
+                            icon = if (isTtsSpeaking) Icons.Outlined.Stop else Icons.Outlined.RecordVoiceOver,
+                            highlighted = isTtsSpeaking,
+                            onClick = {
+                                onDismiss()
+                                if (isTtsSpeaking) onStopReading() else onReadAloud()
+                            }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Save to Reading List",
+                            icon = Icons.Outlined.BookmarkAdd,
+                            onClick = { onDismiss(); onSaveToReadingList() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Reading List",
+                            icon = Icons.AutoMirrored.Outlined.MenuBook,
+                            onClick = { onDismiss(); onOpenReadingList() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Tab Timeline",
+                            icon = Icons.Outlined.Timeline,
+                            onClick = { onDismiss(); onOpenTabTimeline() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Screenshot",
+                            icon = Icons.Outlined.CameraAlt,
+                            onClick = { onDismiss(); onCaptureFullScreenshot() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Export PDF",
+                            icon = Icons.Outlined.PictureAsPdf,
+                            onClick = { onDismiss(); onExportPdf() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Scheduled Refresh",
+                            icon = Icons.Outlined.Timer,
+                            onClick = { onDismiss(); onOpenScheduledRefresh() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Compare Pages",
+                            icon = Icons.Outlined.Compare,
+                            onClick = { onDismiss(); onOpenPageComparison() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Clipboard",
+                            icon = Icons.Outlined.ContentPaste,
+                            onClick = { onDismiss(); onOpenClipboardManager() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Image Search",
+                            icon = Icons.Outlined.Image,
+                            onClick = { onDismiss(); onOpenImageSearch(null) }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Site Compatibility",
+                            icon = Icons.Outlined.Tune,
+                            onClick = { onDismiss(); onOpenSiteCompatibility() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Security Dashboard",
+                            icon = Icons.Outlined.Security,
+                            onClick = { onDismiss(); onOpenSecurityDashboard() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Diagnostics",
+                            icon = Icons.Outlined.BugReport,
+                            onClick = { onDismiss(); onOpenDiagnostics() }
+                        )
                     }
-                )
-                ControlCenterUtilityChip(
-                    label = "Share",
-                    icon = Icons.Outlined.Share,
-                    onClick = { onDismiss(); onShareCurrentUrl() }
-                )
-                ControlCenterUtilityChip(
-                    label = if (isTtsSpeaking) "Stop Reading" else "Read Aloud",
-                    icon = if (isTtsSpeaking) Icons.Outlined.Stop else Icons.Outlined.RecordVoiceOver,
-                    highlighted = isTtsSpeaking,
-                    onClick = {
-                        onDismiss()
-                        if (isTtsSpeaking) onStopReading() else onReadAloud()
-                    }
-                )
-                ControlCenterUtilityChip(
-                    label = "Save to Reading List",
-                    icon = Icons.Outlined.BookmarkAdd,
-                    onClick = { onDismiss(); onSaveToReadingList() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Reading List",
-                    icon = Icons.AutoMirrored.Outlined.MenuBook,
-                    onClick = { onDismiss(); onOpenReadingList() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Tab Timeline",
-                    icon = Icons.Outlined.Timeline,
-                    onClick = { onDismiss(); onOpenTabTimeline() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Screenshot",
-                    icon = Icons.Outlined.CameraAlt,
-                    onClick = { onDismiss(); onCaptureFullScreenshot() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Export PDF",
-                    icon = Icons.Outlined.PictureAsPdf,
-                    onClick = { onDismiss(); onExportPdf() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Scheduled Refresh",
-                    icon = Icons.Outlined.Timer,
-                    onClick = { onDismiss(); onOpenScheduledRefresh() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Compare Pages",
-                    icon = Icons.Outlined.Compare,
-                    onClick = { onDismiss(); onOpenPageComparison() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Clipboard",
-                    icon = Icons.Outlined.ContentPaste,
-                    onClick = { onDismiss(); onOpenClipboardManager() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Image Search",
-                    icon = Icons.Outlined.Image,
-                    onClick = { onDismiss(); onOpenImageSearch(null) }
-                )
-                ControlCenterUtilityChip(
-                    label = "Site Compatibility",
-                    icon = Icons.Outlined.Tune,
-                    onClick = { onDismiss(); onOpenSiteCompatibility() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Security Dashboard",
-                    icon = Icons.Outlined.Security,
-                    onClick = { onDismiss(); onOpenSecurityDashboard() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Settings",
-                    icon = Icons.Outlined.Settings,
-                    onClick = { onDismiss(); onOpenSettings() }
-                )
-                ControlCenterUtilityChip(
-                    label = "Diagnostics",
-                    icon = Icons.Outlined.BugReport,
-                    onClick = { onDismiss(); onOpenDiagnostics() }
-                )
+                }
             }
 
-            // Bottom — Interactive IdnSecurityEngine Shield Pill
+            // TIER 3 (Bottom Ergonomic Action Row — closest to thumb):
+            // Interactive IdnSecurityEngine Site Security status bar + Back, Forward, Reload, Home, Settings
             NovaSecurityShieldPill(
                 riskLevel = effectiveRisk,
                 trackerCount = tab.trackersBlocked,
@@ -590,6 +560,87 @@ fun NovaControlCenterSheet(
                 },
                 modifier = Modifier.testTag("control_center_security_pill")
             )
+
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("control_center_bottom_action_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NovaSpacing.sm, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { onDismiss(); onGoBack() },
+                        enabled = tab.canGoBack,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("control_center_nav_back")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onDismiss(); onGoForward() },
+                        enabled = tab.canGoForward,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("control_center_nav_forward")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = "Forward",
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onDismiss(); onReloadOrStop() },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("control_center_nav_reload")
+                    ) {
+                        Icon(
+                            imageVector = if (tab.isLoading) Icons.Outlined.Close else Icons.Outlined.Refresh,
+                            contentDescription = if (tab.isLoading) "Stop" else "Reload",
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onDismiss(); onGoHome() },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("control_center_nav_home")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Home,
+                            contentDescription = "Home",
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onDismiss(); onOpenSettings() },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("control_center_nav_settings")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Settings",
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -608,6 +659,66 @@ fun NovaControlCenterSheet(
             onDismissRequest = onDismiss
         ) {
             sheetContent()
+        }
+    }
+}
+
+@Composable
+private fun CompactControlToolTile(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val containerColor = if (highlighted) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (highlighted) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val borderColor = if (highlighted) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    }
+
+    Surface(
+        modifier = modifier
+            .defaultMinSize(minHeight = 56.dp)
+            .minimumInteractiveComponentSize()
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

@@ -23,10 +23,15 @@ import com.example.ui.theme.IncognitoSolidDialogBg
 import com.example.ui.theme.LightOnSurface
 import com.example.ui.theme.LightOnSurfaceVariant
 import com.example.ui.theme.LightSolidDialogBg
+import com.example.ui.theme.PrivateOledBackground
+import com.example.ui.theme.PrivateOledSurface
+import com.example.ui.theme.PrivateOledSurfaceHigh
+import com.example.ui.theme.PrivateSecurityAccent
 import com.example.ui.theme.SecureEmeraldDark
 import com.example.ui.theme.SecureEmeraldLight
 import com.example.ui.theme.WarningAmberDark
 import com.example.ui.theme.WarningAmberLight
+import com.example.ui.theme.WarningContainerDark
 import com.example.ui.theme.blendAccentContainer
 import com.example.ui.theme.contrastOn
 import com.example.ui.theme.resolveAdaptiveAccent
@@ -111,5 +116,21 @@ class ThemeContrastTest {
         assertTrue(contrastRatio(DangerRoseLight, LightSolidDialogBg) >= 4.5f)
         assertTrue(contrastRatio(WarningAmberLight, LightSolidDialogBg) >= 4.5f)
         assertTrue(contrastRatio(SecureEmeraldLight, LightSolidDialogBg) >= 4.5f)
+    }
+
+    @Test
+    fun `private OLED #090B0E surfaces secondary labels URLs and sleeping badges meet WCAG AA`() {
+        val privateSurfaces = listOf(PrivateOledBackground, PrivateOledSurface, PrivateOledSurfaceHigh)
+        privateSurfaces.forEach { bg ->
+            assertTrue("Primary text on $bg >= 12:1", contrastRatio(AmoledOnSurface, bg) >= 12f)
+            assertTrue("Secondary label / URL on $bg >= 7:1", contrastRatio(AmoledOnSurfaceVariant, bg) >= 7f)
+            assertTrue("Tertiary metadata on $bg >= 4.5:1", contrastRatio(AmoledTertiaryText, bg) >= 4.5f)
+            assertTrue("Private accent on $bg >= 4.5:1", contrastRatio(PrivateSecurityAccent, bg) >= 4.5f)
+        }
+        // Sleeping tab badge in Private OLED mode
+        assertTrue(
+            "Sleeping tab badge text on warningContainer >= 4.5:1",
+            contrastRatio(WarningAmberDark, WarningContainerDark) >= 4.5f
+        )
     }
 }

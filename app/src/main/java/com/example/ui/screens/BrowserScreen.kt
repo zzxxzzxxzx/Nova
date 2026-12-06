@@ -18,6 +18,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -272,7 +273,9 @@ fun BrowserWebViewScreen(
     onDismissControlCenter: () -> Unit = {},
     onGetAdjacentTab: (Int) -> TabSession? = { null },
     onSwitchAdjacentTab: (Int) -> Boolean = { false },
-    onExpandOmnibox: () -> Unit = {}
+    onExpandOmnibox: () -> Unit = {},
+    showOmniboxGestureHint: Boolean = false,
+    onDismissOmniboxGestureHint: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val glass = LocalNovaGlass.current
@@ -860,7 +863,9 @@ fun BrowserWebViewScreen(
                     onOpenControlCenter = onOpenControlCenter,
                     onGetAdjacentTab = onGetAdjacentTab,
                     onSwitchAdjacentTab = onSwitchAdjacentTab,
-                    onExpandOmnibox = onExpandOmnibox
+                    onExpandOmnibox = onExpandOmnibox,
+                    showGestureHint = showOmniboxGestureHint,
+                    onDismissGestureHint = onDismissOmniboxGestureHint
                 )
             }
         }
@@ -1334,7 +1339,9 @@ fun NovaGestureOmnibox(
     onOpenControlCenter: () -> Unit,
     onGetAdjacentTab: (Int) -> TabSession? = { null },
     onSwitchAdjacentTab: (Int) -> Boolean = { false },
-    onExpandOmnibox: () -> Unit = {}
+    onExpandOmnibox: () -> Unit = {},
+    showGestureHint: Boolean = false,
+    onDismissGestureHint: () -> Unit = {}
 ) {
     val glass = LocalNovaGlass.current
     val haptic = LocalHapticFeedback.current
@@ -1342,6 +1349,7 @@ fun NovaGestureOmnibox(
     val animationsEnabled = NovaMotion.rememberAnimationsEnabled()
 
     var manualExpandOverride by remember(tab.id) { mutableStateOf(false) }
+    var hintDismissedLocally by remember { mutableStateOf(false) }
     LaunchedEffect(isOmniboxCollapsed) {
         if (!isOmniboxCollapsed) {
             manualExpandOverride = false
@@ -1365,10 +1373,15 @@ fun NovaGestureOmnibox(
     }
     val animatedHeight by animateDpAsState(
         targetValue = targetHeight,
-        animationSpec = NovaMotion.fastSpec(animationsEnabled),
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = 0.85f, stiffness = 400f)
+        } else {
+            snap()
+        },
         label = "omnibox_height"
     )
 
+    val deliberateHorizontalThresholdPx = with(density) { 18.dp.toPx() }
     val previewThresholdPx = with(density) { 24.dp.toPx() }
     val switchThresholdPx = with(density) { 56.dp.toPx() }
     val verticalOpenThresholdPx = with(density) { 36.dp.toPx() }
@@ -1377,6 +1390,7 @@ fun NovaGestureOmnibox(
     val currentOnGetAdjacentTab by rememberUpdatedState(onGetAdjacentTab)
     val currentOnSwitchAdjacentTab by rememberUpdatedState(onSwitchAdjacentTab)
     val currentOnOpenTabOverview by rememberUpdatedState(onOpenTabOverview)
+    val currentOnDismissGestureHint by rememberUpdatedState(onDismissGestureHint)
 
     var dragOffsetX by remember(tab.id) { mutableFloatStateOf(0f) }
     var isDraggingHorizontal by remember(tab.id) { mutableStateOf(false) }
@@ -1411,16 +1425,71 @@ fun NovaGestureOmnibox(
             .padding(horizontal = NovaSpacing.md, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Floating adjacent-tab preview chip shown past 24.dp horizontal drag
         val adjacentPreview = previewAdjacentTab
+
+        // One-time subtle dismissible gesture micro-hint pill
+        AnimatedVisibility(
+            visible = showGestureHint && !hintDismissedLocally && !effectiveCollapsed && adjacentPreview == null,
+            enter = if (animationsEnabled) NovaMotion.overlayFadeEnter(true) else EnterTransition.None,
+            exit = if (animationsEnabled) NovaMotion.overlayFadeExit(true) else ExitTransition.None
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (tab.isIncognito) {
+                    PrivateOledSurfaceHigh.copy(alpha = 0.94f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
+                },
+                contentColor = if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(
+                    1.dp,
+                    if (tab.isIncognito) {
+                        PrivateSecurityAccent.copy(alpha = 0.4f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    }
+                ),
+                tonalElevation = NovaElevation.level2,
+                onClick = {
+                    hintDismissedLocally = true
+                    onDismissGestureHint()
+                },
+                modifier = Modifier
+                    .padding(bottom = 6.dp)
+                    .defaultMinSize(minHeight = 32.dp)
+                    .testTag("omnibox_gesture_hint")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = NovaSpacing.md, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
+                ) {
+                    Text(
+                        text = "Swipe ↔ switch tabs • Swipe ↑ all tabs",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Dismiss gesture hint",
+                        tint = if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
+        // Floating glassmorphic/tonal adjacent-tab preview badge shown past 24.dp horizontal drag
         if (adjacentPreview != null) {
             val readyToSwitch = abs(dragOffsetX) >= switchThresholdPx
             Surface(
                 shape = CircleShape,
                 color = if (readyToSwitch) {
-                    if (tab.isIncognito) PrivateOledSurfaceHigh else MaterialTheme.colorScheme.primaryContainer
+                    if (tab.isIncognito) PrivateOledSurfaceHigh.copy(alpha = 0.96f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.96f)
                 } else {
-                    surfaceColor
+                    surfaceColor.copy(alpha = 0.92f)
                 },
                 contentColor = if (readyToSwitch) {
                     if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.onPrimaryContainer
@@ -1519,10 +1588,10 @@ fun NovaGestureOmnibox(
                         val slopChange = awaitTouchSlopOrCancellation(down.id) { change, over ->
                             val absX = abs(over.x)
                             val absY = abs(over.y)
-                            if (absX >= absY) {
+                            if (absX > absY * 1.35f) {
                                 lockedAxis = OmniboxGestureAxis.HORIZONTAL
                                 change.consume()
-                            } else if (over.y < 0f) {
+                            } else if (over.y < 0f && absY > absX) {
                                 lockedAxis = OmniboxGestureAxis.VERTICAL_UP
                                 change.consume()
                             }
@@ -1531,43 +1600,57 @@ fun NovaGestureOmnibox(
                         if (slopChange != null && lockedAxis != OmniboxGestureAxis.NONE) {
                             when (lockedAxis) {
                                 OmniboxGestureAxis.HORIZONTAL -> {
-                                    isDraggingHorizontal = true
+                                    var engagedHorizontal = false
                                     val initialDx = slopChange.position.x - down.position.x
-                                    dragOffsetX = initialDx
-                                    val initialDelta = if (initialDx < 0f) 1 else -1
-                                    previewDelta = initialDelta
-                                    val initialAdj = currentOnGetAdjacentTab(initialDelta)
-                                    previewAdjacentTab = if (abs(initialDx) >= previewThresholdPx) initialAdj else null
-                                    if (initialAdj != null && abs(initialDx) >= switchThresholdPx) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        hasFiredHorizontalHaptic = true
+                                    if (abs(initialDx) >= deliberateHorizontalThresholdPx) {
+                                        engagedHorizontal = true
+                                        isDraggingHorizontal = true
+                                        dragOffsetX = initialDx
+                                        val initialDelta = if (initialDx < 0f) 1 else -1
+                                        previewDelta = initialDelta
+                                        val initialAdj = currentOnGetAdjacentTab(initialDelta)
+                                        previewAdjacentTab = if (abs(initialDx) >= previewThresholdPx) initialAdj else null
+                                        if (initialAdj != null && abs(initialDx) >= switchThresholdPx) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            hasFiredHorizontalHaptic = true
+                                        }
                                     }
 
                                     val completed = drag(slopChange.id) { change ->
                                         change.consume()
                                         val netDx = change.position.x - down.position.x
-                                        dragOffsetX = netDx
-                                        val delta = if (netDx < 0f) 1 else -1
-                                        previewDelta = delta
-                                        val adj = currentOnGetAdjacentTab(delta)
-                                        previewAdjacentTab = if (abs(netDx) >= previewThresholdPx) adj else null
-                                        if (adj != null && abs(netDx) >= switchThresholdPx) {
-                                            if (!hasFiredHorizontalHaptic) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                hasFiredHorizontalHaptic = true
+                                        if (!engagedHorizontal && abs(netDx) >= deliberateHorizontalThresholdPx) {
+                                            engagedHorizontal = true
+                                            isDraggingHorizontal = true
+                                        }
+                                        if (engagedHorizontal) {
+                                            dragOffsetX = netDx
+                                            val delta = if (netDx < 0f) 1 else -1
+                                            previewDelta = delta
+                                            val adj = currentOnGetAdjacentTab(delta)
+                                            previewAdjacentTab = if (abs(netDx) >= previewThresholdPx) adj else null
+                                            if (adj != null && abs(netDx) >= switchThresholdPx) {
+                                                if (!hasFiredHorizontalHaptic) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    hasFiredHorizontalHaptic = true
+                                                }
+                                            } else if (abs(netDx) < switchThresholdPx * 0.85f) {
+                                                hasFiredHorizontalHaptic = false
                                             }
-                                        } else if (abs(netDx) < switchThresholdPx * 0.85f) {
-                                            hasFiredHorizontalHaptic = false
                                         }
                                     }
 
                                     val finalDx = dragOffsetX
                                     val finalDelta = if (finalDx < 0f) 1 else -1
-                                    if (completed &&
+                                    if (engagedHorizontal &&
+                                        completed &&
                                         abs(finalDx) >= switchThresholdPx &&
                                         currentOnGetAdjacentTab(finalDelta) != null
                                     ) {
-                                        currentOnSwitchAdjacentTab(finalDelta)
+                                        if (currentOnSwitchAdjacentTab(finalDelta)) {
+                                            hintDismissedLocally = true
+                                            currentOnDismissGestureHint()
+                                        }
                                     }
                                     isDraggingHorizontal = false
                                     dragOffsetX = 0f
@@ -1580,6 +1663,8 @@ fun NovaGestureOmnibox(
                                     if (initialUp >= verticalOpenThresholdPx) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         hasFiredVerticalTrigger = true
+                                        hintDismissedLocally = true
+                                        currentOnDismissGestureHint()
                                         currentOnOpenTabOverview()
                                     }
                                     drag(slopChange.id) { change ->
@@ -1588,6 +1673,8 @@ fun NovaGestureOmnibox(
                                         if (!hasFiredVerticalTrigger && upDistance >= verticalOpenThresholdPx) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             hasFiredVerticalTrigger = true
+                                            hintDismissedLocally = true
+                                            currentOnDismissGestureHint()
                                             currentOnOpenTabOverview()
                                         }
                                     }

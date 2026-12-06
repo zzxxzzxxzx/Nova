@@ -23,13 +23,7 @@ val NovaLightSurfaceContainerHighest = Color(0xFFDDE5EE)
 val NovaLightOutline = Color(0xFF94A3B8)
 val NovaLightOutlineVariant = Color(0xFFD6DFE9)
 
-// Legacy Light Glass constants (mapped to clean Material 3 neutral surfaces for compatibility)
-val LightGlassBgStart = Color(0xFFF8FAFC)
-val LightGlassBgMid = Color(0xFFF4F7FA)
-val LightGlassBgEnd = Color(0xFFEEF2F6)
-val LightGlassSurface = Color(0xFFF4F7FA)
-val LightGlassSurfaceElevated = Color(0xFFFFFFFF)
-val LightGlassBorder = Color(0xFFD6DFE9)
+// Light Neutral Typography & Dialog Surfaces
 val LightOnSurface = Color(0xFF0F172A) // Deep Navy typography
 val LightOnSurfaceVariant = Color(0xFF475569)
 val LightTertiaryText = Color(0xFF64748B)
@@ -41,9 +35,6 @@ val LightSolidDialogBg = Color(0xFFFFFFFF)
 val AmoledBlack = Color(0xFF000000)
 val AmoledSurface = Color(0xFF111827)
 val AmoledSurfaceVariant = Color(0xFF243044)
-val AmoledGlassSurface = Color(0xFF111827)
-val AmoledGlassSurfaceElevated = Color(0xFF182235)
-val AmoledGlassBorder = Color(0xFF2B384E)
 val AmoledOnSurface = Color(0xFFF8FAFC)
 val AmoledOnSurfaceVariant = Color(0xFFCBD5E1)
 val AmoledTertiaryText = Color(0xFF94A3B8)
@@ -53,15 +44,10 @@ val AmoledOutline = Color(0xFF64748B)
 val AmoledOutlineVariant = Color(0xFF334155)
 val AmoledSolidDialogBg = Color(0xFF182235)
 
-// Incognito Material 3 Dark Palette (NOVA UI 3.0 OLED-dark #090B0E base)
-val OledPrivateBackground = Color(0xFF090B0E)
-val OledPrivateSurface = Color(0xFF12151C)
-val OledPrivateSurfaceHigh = Color(0xFF1A1F2B)
+// Incognito Material 3 Dark Palette (NOVA UI 3.1 OLED-dark #090B0E base)
 val IncognitoBg = Color(0xFF090B0E)
-val IncognitoSurface = Color(0xFF12151C)
 val IncognitoOpaqueSurface = Color(0xFF12151C)
 val IncognitoAccent = Color(0xFFA78BFA)
-val IncognitoBorder = Color(0xFF332D54)
 val IncognitoSolidDialogBg = Color(0xFF1A1F2B)
 
 // NOVA UI 3.0 Private Mode OLED Tokens
@@ -112,23 +98,8 @@ fun blendAccentContainer(accent: Color, isDark: Boolean): Color {
 }
 
 /**
- * Applies a subtle site-derived tonal tint (8–12% opacity) onto a Material 3 chrome surface.
- * Preserves foreground contrast and stays neutral in Private browsing mode.
- */
-fun blendSiteTint(
-    baseSurface: Color,
-    siteColor: Color?,
-    isDark: Boolean,
-    isIncognito: Boolean
-): Color {
-    if (siteColor == null || isIncognito) return baseSurface
-    val tintFraction = if (isDark) 0.12f else 0.09f
-    return lerp(baseSurface, siteColor.copy(alpha = 1f), tintFraction)
-}
-
-/**
  * Generates an adaptive dark or light variant for a user-supplied custom HEX accent color
- * so primary highlights remain legible against both Light Glass and Dark AMOLED surfaces.
+ * so primary highlights remain legible against both Light and Dark AMOLED surfaces.
  */
 fun resolveAdaptiveAccent(rawColor: Color, isDark: Boolean): Color {
     val lum = rawColor.luminance()
