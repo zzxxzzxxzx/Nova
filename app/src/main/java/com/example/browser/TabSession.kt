@@ -210,7 +210,12 @@ object SmartDesktopResolver {
         val host = runCatching { URI(withScheme).host.orEmpty() }
             .getOrElse { "" }
             .ifBlank {
-                raw.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore(':')
+                raw.substringAfter("://")
+                    .substringBefore('/')
+                    .substringBefore('?')
+                    .substringBefore('#')
+                    .substringAfterLast('@')
+                    .substringBefore(':')
             }
         return host.lowercase().removePrefix("www.")
     }

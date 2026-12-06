@@ -97,15 +97,6 @@ import com.example.ui.theme.NovaElevation
 import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.novaOutlinedTextFieldColors
 
-data class NovaNavDestination(
-    val id: String,
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-    val badgeCount: Int? = null,
-    val testTag: String? = null
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NovaTopAppBar(
@@ -176,80 +167,6 @@ fun NovaTopAppBar(
             colors = colors,
             modifier = modifier
         )
-    }
-}
-
-@Composable
-fun NovaNavigationBar(
-    destinations: List<NovaNavDestination>,
-    selectedId: String,
-    onSelect: (NovaNavDestination) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    NavigationBar(
-        modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = NovaElevation.level2,
-        windowInsets = WindowInsets.navigationBars
-    ) {
-        destinations.forEach { dest ->
-            val selected = dest.id == selectedId
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onSelect(dest) },
-                modifier = if (!dest.testTag.isNullOrBlank()) {
-                    Modifier.testTag(dest.testTag)
-                } else {
-                    Modifier
-                },
-                icon = {
-                    val iconVector = if (selected) dest.selectedIcon else dest.unselectedIcon
-                    if (dest.badgeCount != null && dest.badgeCount > 0) {
-                        BadgedBox(
-                            badge = {
-                                Badge(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ) {
-                                    Text(
-                                        text = if (dest.badgeCount > 99) "99+" else dest.badgeCount.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = iconVector,
-                                contentDescription = dest.label
-                            )
-                        }
-                    } else {
-                        Icon(
-                            imageVector = iconVector,
-                            contentDescription = dest.label
-                        )
-                    }
-                },
-                label = {
-                    Text(
-                        text = dest.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                alwaysShowLabel = true,
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            )
-        }
     }
 }
 
@@ -378,41 +295,6 @@ fun NovaCard(
             shape = shape,
             colors = cardColors,
             elevation = cardElevation
-        ) {
-            Column(modifier = Modifier.padding(contentPadding), content = content)
-        }
-    }
-}
-
-@Composable
-fun NovaOutlinedCard(
-    modifier: Modifier = Modifier,
-    shape: Shape = MaterialTheme.shapes.medium,
-    onClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(NovaSpacing.lg),
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val colors = CardDefaults.outlinedCardColors(
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface
-    )
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    if (onClick != null) {
-        OutlinedCard(
-            onClick = onClick,
-            modifier = modifier.minimumInteractiveComponentSize(),
-            shape = shape,
-            colors = colors,
-            border = border
-        ) {
-            Column(modifier = Modifier.padding(contentPadding), content = content)
-        }
-    } else {
-        OutlinedCard(
-            modifier = modifier,
-            shape = shape,
-            colors = colors,
-            border = border
         ) {
             Column(modifier = Modifier.padding(contentPadding), content = content)
         }
@@ -591,46 +473,6 @@ fun NovaTonalIconButton(
 }
 
 @Composable
-fun NovaFab(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
-) {
-    FloatingActionButton(
-        onClick = onClick,
-        modifier = modifier.minimumInteractiveComponentSize(),
-        containerColor = containerColor,
-        contentColor = contentColor,
-        elevation = FloatingActionButtonDefaults.elevation(
-            defaultElevation = NovaElevation.level2,
-            pressedElevation = NovaElevation.level3
-        )
-    ) {
-        Icon(imageVector = icon, contentDescription = contentDescription)
-    }
-}
-
-@Composable
-fun NovaExtendedFab(
-    text: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    ExtendedFloatingActionButton(
-        onClick = onClick,
-        modifier = modifier.minimumInteractiveComponentSize(),
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        icon = { Icon(imageVector = icon, contentDescription = null) },
-        text = { Text(text = text, style = MaterialTheme.typography.labelLarge) }
-    )
-}
-
-@Composable
 fun <T> NovaSegmentedControl(
     options: List<T>,
     selectedOption: T,
@@ -728,79 +570,6 @@ fun NovaSwitchRow(
             enabled = enabled,
             onCheckedChange = onCheckedChange
         )
-    }
-}
-
-@Composable
-fun NovaSettingsItemRow(
-    title: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    valueText: String? = null,
-    icon: ImageVector? = null,
-    showChevron: Boolean = true
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .minimumInteractiveComponentSize()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
-            .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = NovaSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(NovaSpacing.md))
-            }
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!valueText.isNullOrBlank()) {
-                Text(
-                    text = valueText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            if (showChevron) {
-                Spacer(modifier = Modifier.width(NovaSpacing.xs))
-                Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
     }
 }
 
@@ -1007,54 +776,6 @@ fun NovaEmptyState(
         if (!actionLabel.isNullOrBlank() && onAction != null) {
             Spacer(modifier = Modifier.height(NovaSpacing.xs))
             NovaTonalButton(text = actionLabel, onClick = onAction)
-        }
-    }
-}
-
-@Composable
-fun NovaErrorState(
-    title: String,
-    description: String,
-    modifier: Modifier = Modifier,
-    retryLabel: String = "Retry",
-    onRetry: (() -> Unit)? = null
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = NovaSpacing.xxl, vertical = NovaSpacing.xxxl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.errorContainer,
-            modifier = Modifier.size(64.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.ErrorOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        if (onRetry != null) {
-            Spacer(modifier = Modifier.height(NovaSpacing.xs))
-            NovaPrimaryButton(text = retryLabel, onClick = onRetry)
         }
     }
 }

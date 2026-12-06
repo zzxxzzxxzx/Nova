@@ -108,6 +108,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -316,13 +317,19 @@ fun BrowserWebViewScreen(
     }
 
     if (!view.isInEditMode) {
-        LaunchedEffect(view, rootBackgroundColor, tab.isIncognito) {
+        val defaultLightIcons = !glass.isDark
+        DisposableEffect(view, rootBackgroundColor, tab.isIncognito, defaultLightIcons) {
             val window = (view.context as? Activity)?.window
-            if (window != null) {
+            val controller = if (window != null) WindowCompat.getInsetsController(window, view) else null
+            if (controller != null) {
                 val lightIcons = !tab.isIncognito && rootBackgroundColor.luminance() > 0.5f
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = lightIcons
-                    isAppearanceLightNavigationBars = lightIcons
+                controller.isAppearanceLightStatusBars = lightIcons
+                controller.isAppearanceLightNavigationBars = lightIcons
+            }
+            onDispose {
+                if (controller != null) {
+                    controller.isAppearanceLightStatusBars = defaultLightIcons
+                    controller.isAppearanceLightNavigationBars = defaultLightIcons
                 }
             }
         }
@@ -619,6 +626,44 @@ fun BrowserWebViewScreen(
 
                 else -> {
                     key(tab.id, tab.isIncognito, tab.profileId) {
+                        val longPressListener = remember(tab.id, tab.isIncognito) {
+                            android.view.View.OnLongClickListener { v ->
+                                val wv = v as? WebView ?: return@OnLongClickListener false
+                                val result = wv.hitTestResult
+                                when (result.type) {
+                                    WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                                        val anchorUrl = result.extra
+                                        if (!anchorUrl.isNullOrBlank()) {
+                                            currentOnPreviewLink(anchorUrl, null)
+                                            true
+                                        } else false
+                                    }
+                                    WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                                        val imgExtra = result.extra
+                                        val handler = Handler(Looper.getMainLooper()) { msg ->
+                                            val href = msg.data?.getString("url").orEmpty()
+                                            val src = msg.data?.getString("src").orEmpty().ifBlank { imgExtra.orEmpty() }
+                                            if (href.isNotBlank()) {
+                                                currentOnPreviewLink(href, src.ifBlank { null })
+                                            } else if (src.isNotBlank()) {
+                                                longPressedImageUrl = src
+                                            }
+                                            true
+                                        }
+                                        wv.requestFocusNodeHref(Message.obtain(handler))
+                                        true
+                                    }
+                                    WebView.HitTestResult.IMAGE_TYPE -> {
+                                        val extraUrl = result.extra
+                                        if (!extraUrl.isNullOrBlank()) {
+                                            longPressedImageUrl = extraUrl
+                                            true
+                                        } else false
+                                    }
+                                    else -> false
+                                }
+                            }
+                        }
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { viewCtx ->
@@ -627,44 +672,6 @@ fun BrowserWebViewScreen(
                                         ViewGroup.LayoutParams.MATCH_PARENT,
                                         ViewGroup.LayoutParams.MATCH_PARENT
                                     )
-                                    val configureLongPress: (WebView?) -> Unit = { webView ->
-                                        webView?.setOnLongClickListener { v ->
-                                            val wv = v as? WebView ?: return@setOnLongClickListener false
-                                            val result = wv.hitTestResult
-                                            when (result.type) {
-                                                WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
-                                                    val anchorUrl = result.extra
-                                                    if (!anchorUrl.isNullOrBlank()) {
-                                                        currentOnPreviewLink(anchorUrl, null)
-                                                        true
-                                                    } else false
-                                                }
-                                                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
-                                                    val imgExtra = result.extra
-                                                    val handler = Handler(Looper.getMainLooper()) { msg ->
-                                                        val href = msg.data?.getString("url").orEmpty()
-                                                        val src = msg.data?.getString("src").orEmpty().ifBlank { imgExtra.orEmpty() }
-                                                        if (href.isNotBlank()) {
-                                                            currentOnPreviewLink(href, src.ifBlank { null })
-                                                        } else if (src.isNotBlank()) {
-                                                            longPressedImageUrl = src
-                                                        }
-                                                        true
-                                                    }
-                                                    wv.requestFocusNodeHref(Message.obtain(handler))
-                                                    true
-                                                }
-                                                WebView.HitTestResult.IMAGE_TYPE -> {
-                                                    val extraUrl = result.extra
-                                                    if (!extraUrl.isNullOrBlank()) {
-                                                        longPressedImageUrl = extraUrl
-                                                        true
-                                                    } else false
-                                                }
-                                                else -> false
-                                            }
-                                        }
-                                    }
                                     val attached = webViewPool.attachWebViewToContainer(
                                         tabId = tab.id,
                                         isIncognito = tab.isIncognito,
@@ -674,59 +681,31 @@ fun BrowserWebViewScreen(
                                         profileId = tab.profileId
                                     )
                                     if (attached) {
-                                        configureLongPress(webViewPool.getExistingWebView(tab.id, tab.isIncognito))
+                                        webViewPool.getExistingWebView(tab.id, tab.isIncognito)
+                                            ?.setOnLongClickListener(longPressListener)
                                     }
                                 }
                             },
                             update = { container ->
-                                val attached = webViewPool.attachWebViewToContainer(
-                                    tabId = tab.id,
-                                    isIncognito = tab.isIncognito,
-                                    isDesktopMode = tab.isDesktopMode,
-                                    container = container,
-                                    hostContext = container.context,
-                                    profileId = tab.profileId
-                                )
-                                if (attached) {
-                                    webViewPool.getExistingWebView(tab.id, tab.isIncognito)?.setOnLongClickListener { v ->
-                                        val wv = v as? WebView ?: return@setOnLongClickListener false
-                                        val result = wv.hitTestResult
-                                        when (result.type) {
-                                            WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
-                                                val anchorUrl = result.extra
-                                                if (!anchorUrl.isNullOrBlank()) {
-                                                    currentOnPreviewLink(anchorUrl, null)
-                                                    true
-                                                } else false
-                                            }
-                                            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
-                                                val imgExtra = result.extra
-                                                val handler = Handler(Looper.getMainLooper()) { msg ->
-                                                    val href = msg.data?.getString("url").orEmpty()
-                                                    val src = msg.data?.getString("src").orEmpty().ifBlank { imgExtra.orEmpty() }
-                                                    if (href.isNotBlank()) {
-                                                        currentOnPreviewLink(href, src.ifBlank { null })
-                                                    } else if (src.isNotBlank()) {
-                                                        longPressedImageUrl = src
-                                                    }
-                                                    true
-                                                }
-                                                wv.requestFocusNodeHref(Message.obtain(handler))
-                                                true
-                                            }
-                                            WebView.HitTestResult.IMAGE_TYPE -> {
-                                                val extraUrl = result.extra
-                                                if (!extraUrl.isNullOrBlank()) {
-                                                    longPressedImageUrl = extraUrl
-                                                    true
-                                                } else false
-                                            }
-                                            else -> false
-                                        }
+                                val existing = webViewPool.getExistingWebView(tab.id, tab.isIncognito)
+                                if (existing == null || existing.parent !== container) {
+                                    val attached = webViewPool.attachWebViewToContainer(
+                                        tabId = tab.id,
+                                        isIncognito = tab.isIncognito,
+                                        isDesktopMode = tab.isDesktopMode,
+                                        container = container,
+                                        hostContext = container.context,
+                                        profileId = tab.profileId
+                                    )
+                                    if (attached) {
+                                        webViewPool.getExistingWebView(tab.id, tab.isIncognito)
+                                            ?.setOnLongClickListener(longPressListener)
                                     }
                                 }
                             },
                             onRelease = { container ->
+                                webViewPool.getExistingWebView(tab.id, tab.isIncognito)
+                                    ?.setOnLongClickListener(null)
                                 webViewPool.detachWebViewFromContainer(tab.id, tab.isIncognito, container)
                             }
                         )
@@ -748,7 +727,7 @@ fun BrowserWebViewScreen(
                         )
                     }
 
-                    // Edge Swipe Navigation Zones (non-intrusive 20dp edges)
+                    // Edge Swipe Navigation Zones (non-intrusive 20dp edges, <= 200dp systemGestureExclusion cap)
                     if (settings.swipeNavigationEnabled && !isInPipMode) {
                         val thresholdPx = with(density) { 64.dp.toPx() }
                         var leftDrag by remember { mutableFloatStateOf(0f) }
@@ -756,7 +735,7 @@ fun BrowserWebViewScreen(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
                                 .width(20.dp)
-                                .height(240.dp)
+                                .height(180.dp)
                                 .pointerInput(tab.id) {
                                     detectHorizontalDragGestures(
                                         onDragStart = { leftDrag = 0f },
@@ -773,7 +752,7 @@ fun BrowserWebViewScreen(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .width(20.dp)
-                                .height(240.dp)
+                                .height(180.dp)
                                 .pointerInput(tab.id) {
                                     detectHorizontalDragGestures(
                                         onDragStart = { rightDrag = 0f },
@@ -797,8 +776,7 @@ fun BrowserWebViewScreen(
                     .fillMaxWidth()
                     .windowInsetsPadding(
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                    )
-                    .imePadding(),
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 AnimatedVisibility(

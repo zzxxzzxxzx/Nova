@@ -177,7 +177,9 @@ class NovaDatabaseMigrationTest {
 
     @Test
     fun `database builder never enables destructive migration wipe fallbacks`() {
-        val dbSource = resolveProjectFile("src/main/java/com/example/data/db/NovaDatabase.kt").readText()
+        val dbSource = resolveProjectFile("src/main/java/com/example/data/db/NovaDatabase.kt")
+            .readText()
+            .replace("\r\n", "\n")
         assertFalse(dbSource.contains(".fallbackToDestructiveMigration("))
         assertFalse(dbSource.contains(".fallbackToDestructiveMigrationOnDowngrade("))
         assertTrue(dbSource.contains("version = 11"))

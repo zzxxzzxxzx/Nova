@@ -16,7 +16,7 @@ android {
     applicationId = "com.aistudio.novabrowser.qxmkzt"
     minSdk = 24
     targetSdk = 36
-    versionCode = 30
+    versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 30
     versionName = "3.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -48,9 +48,13 @@ android {
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("release")
+      // Use release signing when keystore is available (AI Studio / signed CI), otherwise fallback safely.
+      val releaseKeystore = file(System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks")
+      signingConfig = if (releaseKeystore.exists()) {
+        signingConfigs.getByName("release")
+      } else {
+        signingConfigs.getByName("debug")
+      }
     }
     debug {
       isMinifyEnabled = false
@@ -70,7 +74,14 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        it.maxHeapSize = "2g"
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true

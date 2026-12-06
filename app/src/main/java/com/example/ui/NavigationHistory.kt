@@ -111,7 +111,12 @@ class NavigationHistoryManager {
             return@synchronized stack
         }
 
-        stack = (stack + destination).takeLast(MAX_HISTORY_DEPTH)
+        val combined = stack + destination
+        stack = if (combined.size > MAX_HISTORY_DEPTH) {
+            listOf(NavDestination.Browser) + combined.takeLast(MAX_HISTORY_DEPTH - 1)
+        } else {
+            combined
+        }
         stack
     }
 

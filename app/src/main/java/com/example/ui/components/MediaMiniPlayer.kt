@@ -58,8 +58,8 @@ fun MediaMiniPlayer(
     modifier: Modifier = Modifier
 ) {
     val smoothAnimations = LocalNovaGlass.current.smoothAnimations
-    val playingTab = allTabs.firstOrNull { it.isMediaPlaying && !it.isHomePage }
-        ?: if (activeTab != null && activeTab.isMediaPlaying && !activeTab.isHomePage) activeTab else null
+    val playingTab = allTabs.firstOrNull { (it.isMediaPlaying || it.hasActiveMediaSession) && !it.isHomePage && !it.isSuspended }
+        ?: if (activeTab != null && (activeTab.isMediaPlaying || activeTab.hasActiveMediaSession) && !activeTab.isHomePage && !activeTab.isSuspended) activeTab else null
 
     val enterAnim = if (smoothAnimations) {
         slideInVertically(animationSpec = tween(180), initialOffsetY = { it / 2 }) + fadeIn(tween(180))

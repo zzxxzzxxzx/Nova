@@ -81,6 +81,14 @@ interface WebViewEventCallbacks {
     fun onSubresourceBlocked(tabId: String, url: String, reason: String, riskLevel: SecurityRiskLevel) {}
     fun onSslErrorBlocked(tabId: String, url: String, message: String)
     fun onSafeBrowsingBlocked(tabId: String, url: String, reason: String)
+    fun onMainFrameSecurityRisk(
+        tabId: String,
+        url: String,
+        reason: String,
+        riskLevel: SecurityRiskLevel,
+        decodedHost: String?,
+        originalHost: String?
+    ) {}
     fun onHttpWarningRequired(tabId: String, url: String)
     fun onNetworkError(tabId: String, description: String)
     fun onWebViewInitFailed(tabId: String, reason: String)
@@ -331,6 +339,7 @@ class WebViewPoolManager(
     private val crashCountByTab = ConcurrentHashMap<String, Int>()
     private val pausedTabIds = ConcurrentHashMap.newKeySet<String>()
     private val allowedHttpOnce = ConcurrentHashMap.newKeySet<String>()
+    private val allowedSuspiciousOnce = ConcurrentHashMap.newKeySet<String>()
     private val compatByTab = ConcurrentHashMap<String, ResolvedSiteCompatibility>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val safeBrowsingStarted = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -424,6 +433,11 @@ class WebViewPoolManager(
     fun allowHttpOnce(url: String) {
         allowedHttpOnce.add(url)
         allowedHttpOnce.add(url.trimEnd('/'))
+    }
+
+    fun allowSuspiciousOnce(url: String) {
+        allowedSuspiciousOnce.add(url)
+        allowedSuspiciousOnce.add(url.trimEnd('/'))
     }
 
     fun activeWebViewCount(): Int = normalPool.size + privatePool.size
@@ -771,7 +785,7 @@ class WebViewPoolManager(
             @Suppress("DEPRECATION")
             saveFormData = !isIncognito && !currentSettings.antiFingerprintingEnabled
             allowFileAccess = false
-            allowContentAccess = true
+            allowContentAccess = false
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = false
             builtInZoomControls = true
@@ -895,8 +909,29 @@ class WebViewPoolManager(
                 }
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                 val hostCtx = view?.context ?: appContext
+                val parentProfileId = tabProfileMap[tabId] ?: "default"
+                val destroyed = java.util.concurrent.atomic.AtomicBoolean(false)
                 val tempWebView = runCatching {
                     WebView(hostCtx).apply {
+                        if (isMultiProfileIsolationSupported()) {
+                            runCatching {
+                                val targetProfile = if (isIncognito) {
+                                    INCOGNITO_PROFILE_NAME
+                                } else {
+                                    resolveWebViewProfileName(parentProfileId)
+                                }
+                                if (targetProfile != Profile.DEFAULT_PROFILE_NAME) {
+                                    ProfileStore.getInstance().getOrCreateProfile(targetProfile)
+                                }
+                                WebViewCompat.setProfile(this, targetProfile)
+                            }
+                        }
+                        settings.apply {
+                            javaScriptEnabled = false
+                            allowFileAccess = false
+                            allowContentAccess = false
+                            setSupportMultipleWindows(false)
+                        }
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
                                 v: WebView?,
@@ -906,15 +941,33 @@ class WebViewPoolManager(
                                 if (BrowserUrlUtils.isAllowedWebUrl(target)) {
                                     callbacks.onOpenNewTabRequest(target, isIncognito)
                                 }
-                                runCatching {
-                                    v?.stopLoading()
-                                    v?.destroy()
+                                if (destroyed.compareAndSet(false, true)) {
+                                    runCatching {
+                                        v?.stopLoading()
+                                        v?.destroy()
+                                    }
                                 }
                                 return true
+                            }
+
+                            override fun onReceivedSslError(
+                                v: WebView?,
+                                handler: SslErrorHandler?,
+                                error: SslError?
+                            ) {
+                                handler?.cancel()
                             }
                         }
                     }
                 }.getOrNull() ?: return false
+                mainHandler.postDelayed({
+                    if (destroyed.compareAndSet(false, true)) {
+                        runCatching {
+                            tempWebView.stopLoading()
+                            tempWebView.destroy()
+                        }
+                    }
+                }, 5_000L)
                 transport.webView = tempWebView
                 resultMsg.sendToTarget()
                 return true
@@ -982,8 +1035,19 @@ class WebViewPoolManager(
                 val scheme = uri.scheme?.lowercase().orEmpty()
 
                 if (scheme != "http" && scheme != "https" && scheme != "about" && scheme != "data") {
+                    val safeExternalSchemes = setOf("mailto", "tel", "sms", "smsto", "geo", "market")
+                    if (!request.isForMainFrame || !request.hasGesture() || scheme !in safeExternalSchemes) {
+                        NovaDiagnostics.log(
+                            category = DiagnosticCategory.NAVIGATION_ERROR,
+                            severity = DiagnosticSeverity.WARNING,
+                            title = "Blocked external scheme launch ($scheme)",
+                            detail = "mainFrame=${request.isForMainFrame} hasGesture=${request.hasGesture()}"
+                        )
+                        return true
+                    }
                     runCatching {
                         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                            addCategory(Intent.CATEGORY_BROWSABLE)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         callbacks.onExternalIntent(intent)
@@ -997,6 +1061,42 @@ class WebViewPoolManager(
                         )
                     }
                     return true
+                }
+
+                if (request.isForMainFrame && (scheme == "http" || scheme == "https")) {
+                    val securityResult = safeBrowsingChecker.checkLocalFast(
+                        url = urlStr,
+                        safeBrowsingEnabled = currentSettings.safeBrowsingEnabled,
+                        httpsOnlyWarning = currentSettings.httpsOnlyWarning,
+                        isMainFrame = true
+                    )
+                    when (securityResult?.riskLevel) {
+                        SecurityRiskLevel.DANGEROUS -> {
+                            callbacks.onMainFrameSecurityRisk(
+                                tabId = tabId,
+                                url = urlStr,
+                                reason = securityResult.reason ?: "Blocked dangerous navigation.",
+                                riskLevel = SecurityRiskLevel.DANGEROUS,
+                                decodedHost = securityResult.decodedUnicodeHost,
+                                originalHost = securityResult.originalHost
+                            )
+                            return true
+                        }
+                        SecurityRiskLevel.SUSPICIOUS -> {
+                            if (!allowedSuspiciousOnce.remove(urlStr) && !allowedSuspiciousOnce.remove(urlStr.trimEnd('/'))) {
+                                callbacks.onMainFrameSecurityRisk(
+                                    tabId = tabId,
+                                    url = urlStr,
+                                    reason = securityResult.reason ?: "Suspicious or deceptive domain detected.",
+                                    riskLevel = SecurityRiskLevel.SUSPICIOUS,
+                                    decodedHost = securityResult.decodedUnicodeHost,
+                                    originalHost = securityResult.originalHost
+                                )
+                                return true
+                            }
+                        }
+                        else -> Unit
+                    }
                 }
 
                 if (scheme == "http" && currentSettings.httpsOnlyWarning && request.isForMainFrame) {
@@ -1040,8 +1140,34 @@ class WebViewPoolManager(
                         ?: reqUrl
                     val settingsSnapshot = currentSettings
 
-                    // 1. If this is a subresource (not main frame), evaluate IDN & threat safety
-                    if (request.isForMainFrame == false) {
+                    val isMainFrame = request.isForMainFrame
+
+                    // 1. Evaluate IDN & threat safety for both main-frame redirects and subresources
+                    if (isMainFrame) {
+                        val mainResult = safeBrowsingChecker.checkLocalFast(
+                            url = reqUrl,
+                            safeBrowsingEnabled = settingsSnapshot.safeBrowsingEnabled,
+                            httpsOnlyWarning = settingsSnapshot.httpsOnlyWarning,
+                            isMainFrame = true
+                        )
+                        if (mainResult != null && (mainResult.riskLevel == SecurityRiskLevel.DANGEROUS ||
+                            (mainResult.riskLevel == SecurityRiskLevel.SUSPICIOUS &&
+                                !allowedSuspiciousOnce.contains(reqUrl) &&
+                                !allowedSuspiciousOnce.contains(reqUrl.trimEnd('/'))))
+                        ) {
+                            mainHandler.post {
+                                callbacks.onMainFrameSecurityRisk(
+                                    tabId = tabId,
+                                    url = reqUrl,
+                                    reason = mainResult.reason ?: "Blocked potentially unsafe navigation.",
+                                    riskLevel = mainResult.riskLevel,
+                                    decodedHost = mainResult.decodedUnicodeHost,
+                                    originalHost = mainResult.originalHost
+                                )
+                            }
+                            return adBlockerEngine.emptyWebResponse()
+                        }
+                    } else {
                         val subresourceResult = safeBrowsingChecker.evaluateSubresource(
                             requestUrl = reqUrl,
                             pageUrl = pageUrl,
@@ -1066,12 +1192,18 @@ class WebViewPoolManager(
                         }
                     }
 
-                    // 2. Ad & Tracker Blocking
+                    // 2. Ad & Tracker Blocking (pass isMainFrame & resourceType to protect top-level nav & type rules)
+                    val resourceType = AdBlockerEngine.resourceTypeFromHeaders(
+                        request.requestHeaders.orEmpty(),
+                        isMainFrame
+                    )
                     val decision = adBlockerEngine.evaluateRequest(
                         requestUrl = reqUrl,
                         pageUrl = pageUrl,
                         adBlockerEnabled = settingsSnapshot.adBlockerEnabled,
-                        trackerProtectionEnabled = settingsSnapshot.trackerProtectionEnabled
+                        trackerProtectionEnabled = settingsSnapshot.trackerProtectionEnabled,
+                        resourceType = resourceType,
+                        isMainFrame = isMainFrame
                     )
                     if (decision.shouldBlock) {
                         callbacks.onResourceBlocked(tabId, decision.category)
@@ -1160,7 +1292,9 @@ class WebViewPoolManager(
                 threatType: Int,
                 callback: SafeBrowsingResponse?
             ) {
-                callback?.backToSafety(true)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    callback?.backToSafety(true)
+                }
                 val threatUrl = request?.url?.toString() ?: activeUrlByTab[tabId].orEmpty()
                 NovaDiagnostics.log(
                     category = DiagnosticCategory.NAVIGATION_ERROR,
@@ -1614,7 +1748,7 @@ class WebViewPoolManager(
                 @Suppress("DEPRECATION")
                 saveFormData = !isIncognito && !currentSettings.antiFingerprintingEnabled
                 allowFileAccess = false
-                allowContentAccess = true
+                allowContentAccess = false
                 setSupportMultipleWindows(false)
                 javaScriptCanOpenWindowsAutomatically = false
                 builtInZoomControls = true
@@ -1650,7 +1784,21 @@ class WebViewPoolManager(
                         mainHandler.post { onError("HTTPS-Only warning: $urlStr uses insecure HTTP.") }
                         return true
                     }
-                    if (request.isForMainFrame) activePaneUrlRef.set(urlStr)
+                    if (request.isForMainFrame) {
+                        val securityResult = safeBrowsingChecker.checkLocalFast(
+                            url = urlStr,
+                            safeBrowsingEnabled = currentSettings.safeBrowsingEnabled,
+                            httpsOnlyWarning = currentSettings.httpsOnlyWarning,
+                            isMainFrame = true
+                        )
+                        if (securityResult != null && (securityResult.riskLevel == SecurityRiskLevel.DANGEROUS ||
+                            securityResult.riskLevel == SecurityRiskLevel.SUSPICIOUS)
+                        ) {
+                            mainHandler.post { onError(securityResult.reason ?: "Blocked potentially unsafe navigation.") }
+                            return true
+                        }
+                        activePaneUrlRef.set(urlStr)
+                    }
                     return false
                 }
 
@@ -1659,11 +1807,43 @@ class WebViewPoolManager(
                         val reqUrl = request?.url?.toString() ?: return null
                         val pageUrl = activePaneUrlRef.get().ifBlank { reqUrl }
                         val s = currentSettings
+                        val isMainFrame = request.isForMainFrame
+                        if (isMainFrame) {
+                            val sec = safeBrowsingChecker.checkLocalFast(
+                                url = reqUrl,
+                                safeBrowsingEnabled = s.safeBrowsingEnabled,
+                                httpsOnlyWarning = s.httpsOnlyWarning,
+                                isMainFrame = true
+                            )
+                            if (sec != null && (sec.riskLevel == SecurityRiskLevel.DANGEROUS ||
+                                sec.riskLevel == SecurityRiskLevel.SUSPICIOUS)
+                            ) {
+                                mainHandler.post { onError(sec.reason ?: "Blocked potentially unsafe navigation.") }
+                                return adBlockerEngine.emptyWebResponse()
+                            }
+                        } else {
+                            val sub = safeBrowsingChecker.evaluateSubresource(
+                                requestUrl = reqUrl,
+                                pageUrl = pageUrl,
+                                safeBrowsingEnabled = s.safeBrowsingEnabled
+                            )
+                            if (sub.riskLevel == SecurityRiskLevel.DANGEROUS ||
+                                sub.riskLevel == SecurityRiskLevel.SUSPICIOUS
+                            ) {
+                                return adBlockerEngine.emptyWebResponse()
+                            }
+                        }
+                        val resourceType = AdBlockerEngine.resourceTypeFromHeaders(
+                            request.requestHeaders.orEmpty(),
+                            isMainFrame
+                        )
                         val decision = adBlockerEngine.evaluateRequest(
                             requestUrl = reqUrl,
                             pageUrl = pageUrl,
                             adBlockerEnabled = s.adBlockerEnabled,
-                            trackerProtectionEnabled = s.trackerProtectionEnabled
+                            trackerProtectionEnabled = s.trackerProtectionEnabled,
+                            resourceType = resourceType,
+                            isMainFrame = isMainFrame
                         )
                         if (decision.shouldBlock) adBlockerEngine.emptyWebResponse() else null
                     } catch (_: Throwable) {
@@ -1704,7 +1884,9 @@ class WebViewPoolManager(
                     threatType: Int,
                     callback: SafeBrowsingResponse?
                 ) {
-                    callback?.backToSafety(true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        callback?.backToSafety(true)
+                    }
                     mainHandler.post { onError("Blocked by Safe Browsing protection.") }
                 }
 
@@ -1930,9 +2112,17 @@ class WebViewPoolManager(
             runCatching {
                 val store = ProfileStore.getInstance()
                 val profile = store.getProfile(webProfileName)
-                profile?.cookieManager?.removeAllCookies(null)
-                profile?.webStorage?.deleteAllData()
-                store.deleteProfile(webProfileName)
+                if (profile != null) {
+                    profile.webStorage.deleteAllData()
+                    profile.cookieManager.removeAllCookies {
+                        runCatching {
+                            profile.cookieManager.flush()
+                            store.deleteProfile(webProfileName)
+                        }
+                    }
+                } else {
+                    store.deleteProfile(webProfileName)
+                }
             }
         }
     }
@@ -1940,10 +2130,25 @@ class WebViewPoolManager(
     fun wipeIncognitoSessionData() {
         if (isMultiProfileIsolationSupported()) {
             runCatching {
-                val profile = ProfileStore.getInstance().getProfile(INCOGNITO_PROFILE_NAME)
-                profile?.cookieManager?.removeAllCookies(null)
-                profile?.webStorage?.deleteAllData()
-                ProfileStore.getInstance().deleteProfile(INCOGNITO_PROFILE_NAME)
+                val store = ProfileStore.getInstance()
+                val profile = store.getProfile(INCOGNITO_PROFILE_NAME)
+                if (profile != null) {
+                    profile.webStorage.deleteAllData()
+                    profile.cookieManager.removeAllCookies {
+                        runCatching {
+                            profile.cookieManager.flush()
+                            store.deleteProfile(INCOGNITO_PROFILE_NAME)
+                        }
+                    }
+                } else {
+                    store.deleteProfile(INCOGNITO_PROFILE_NAME)
+                }
+            }
+        } else {
+            runCatching {
+                CookieManager.getInstance().removeSessionCookies {
+                    runCatching { CookieManager.getInstance().flush() }
+                }
             }
         }
         markIncognitoDirty(false)

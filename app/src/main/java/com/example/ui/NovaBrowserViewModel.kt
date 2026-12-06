@@ -333,9 +333,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         override suspend fun saveToRoom(
             tabs: List<TabSession>,
             activeTabId: String,
-            savedAt: Long
+            savedAt: Long,
+            profileId: String
         ): Result<Int> {
-            val pid = currentActiveProfileId()
+            val pid = profileId.trim().ifBlank { "default" }
             val entities = tabs
                 .filter { !it.isIncognito }
                 .mapIndexed { idx, tab ->
@@ -362,19 +363,20 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         override fun saveToFastBackupSync(
             tabs: List<TabSession>,
             activeTabId: String,
-            savedAt: Long
+            savedAt: Long,
+            profileId: String
         ): Boolean = normalSessionStore.saveSessionSync(
             tabs = tabs,
             activeTabId = activeTabId,
             savedAt = savedAt,
-            profileId = currentActiveProfileId()
+            profileId = profileId.trim().ifBlank { "default" }
         )
 
-        override suspend fun clearRoom(): Result<Unit> =
-            dataRepository.clearNormalSession(currentActiveProfileId())
+        override suspend fun clearRoom(profileId: String): Result<Unit> =
+            dataRepository.clearNormalSession(profileId.trim().ifBlank { "default" })
 
-        override fun clearFastBackupSync() {
-            normalSessionStore.clearSessionSync(currentActiveProfileId())
+        override fun clearFastBackupSync(profileId: String) {
+            normalSessionStore.clearSessionSync(profileId.trim().ifBlank { "default" })
         }
     }
     private val sessionPersistenceController = NormalSessionPersistenceController(
@@ -498,8 +500,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     updatedAt = System.currentTimeMillis()
                 )
             }
-            if (capturedThumb != null) {
-                persistAndTrimThumbnailIfNormal(tabId, tab?.isIncognito == true, tab?.profileId ?: currentActiveProfileId(), capturedThumb)
+            if (capturedThumb != null && tab != null && !tab.isIncognito) {
+                persistAndTrimThumbnailIfNormal(tabId, false, tab.profileId, capturedThumb)
             }
             flushSecurityStatsAsync()
             if (tab != null && !tab.isIncognito && !url.startsWith("about:")) {
@@ -612,6 +614,42 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 reason = reason
             )
             viewModelScope.launch { settingsRepository.incrementDangerousUrlsBlocked() }
+        }
+
+        override fun onMainFrameSecurityRisk(
+            tabId: String,
+            url: String,
+            reason: String,
+            riskLevel: SecurityRiskLevel,
+            decodedHost: String?,
+            originalHost: String?
+        ) {
+            val reset = MediaPlaybackPolicy.applyLifecycleReset(MediaTransitionEvent.PAGE_ERROR)
+            updateTab(tabId) {
+                it.copy(
+                    isLoading = false,
+                    pendingSafeBrowsingUrl = url,
+                    pendingSafeBrowsingReason = reason,
+                    pendingRiskLevel = riskLevel,
+                    pendingDecodedHost = decodedHost,
+                    pendingOriginalHost = originalHost,
+                    isMediaPlaying = reset.isMediaPlaying,
+                    hasActiveMediaSession = reset.hasActiveMediaSession,
+                    hasVideoElement = reset.hasVideoElement,
+                    securityCheckStatus = SecurityCheckStatus.WARNING_MALICIOUS,
+                    securityReason = reason
+                )
+            }
+            stopMediaServiceIfNothingPlaying()
+            recordSecurityEvent(
+                url = url,
+                riskLevel = riskLevel,
+                isSubresource = false,
+                reason = reason
+            )
+            if (riskLevel == SecurityRiskLevel.DANGEROUS) {
+                viewModelScope.launch { settingsRepository.incrementDangerousUrlsBlocked() }
+            }
         }
 
         override fun onSubresourceBlocked(
@@ -1153,10 +1191,14 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             dataRepository.setActiveProfileId(effectiveProfileId)
 
             webViewPool.updateSettings(initialSettings)
+            if (initialSettings.addressBarPosition != AddressBarPosition.BOTTOM) {
+                viewModelScope.launch { settingsRepository.ensureUi3DefaultsApplied() }
+            }
             _uiState.update {
+                val effectivePrivateLock = initialSettings.privateTabLockEnabled || settings.value.privateTabLockEnabled
                 it.copy(
-                    isAppLocked = initialSettings.appLockEnabled,
-                    isPrivateSessionUnlocked = !initialSettings.privateTabLockEnabled
+                    isAppLocked = initialSettings.appLockEnabled || it.isAppLocked,
+                    isPrivateSessionUnlocked = it.isPrivateSessionUnlocked && !effectivePrivateLock
                 )
             }
 
@@ -1258,6 +1300,15 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun registerOsPermissionLauncher(launcher: (permission: String) -> Unit) {
         osPermissionLauncher = launcher
         pumpNextOsPermissionRequest()
+    }
+
+    fun clearActivityLaunchers() {
+        externalIntentLauncher = null
+        fileChooserLauncher = null
+        osPermissionLauncher = null
+        val pendingCallback = activeOsPermissionCallback
+        activeOsPermissionCallback = null
+        pendingCallback?.invoke(false)
     }
 
     fun resolveOsPermissionResult(granted: Boolean) {
@@ -1664,10 +1715,6 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             dismissPermissionPrompt()
             return true
         }
-        if (state.isFindInPageVisible) {
-            closeFindInPage()
-            return true
-        }
         if (state.isOmniboxFocused) {
             _uiState.update { it.copy(isOmniboxFocused = false) }
             return true
@@ -1678,6 +1725,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (state.isTabOverviewSheetVisible) {
             dismissTabOverviewSheet()
+            return true
+        }
+        if (state.isFindInPageVisible) {
+            closeFindInPage()
             return true
         }
         val activeBeforePop = getActiveTab()
@@ -1975,6 +2026,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     fun proceedSuspiciousOnce(tabId: String, url: String) {
         val tab = sessionCoordinator.findTab(tabId) ?: return
+        if (tab.pendingRiskLevel != SecurityRiskLevel.SUSPICIOUS || tab.pendingSafeBrowsingUrl != url) {
+            return
+        }
+        webViewPool.allowSuspiciousOnce(url)
         updateTab(tabId) {
             it.copy(
                 pendingSafeBrowsingUrl = null,
@@ -2215,8 +2270,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             privateUndoTabTimerJob?.cancel()
         }
 
-        // Destroy any evicted previous undo WebView strictly within the same session
-        outcome.evictedUndoTab?.let { evicted ->
+        // Destroy any evicted previous undo WebViews strictly within the same session
+        outcome.evictedUndoTabs.forEach { evicted ->
             webViewPool.destroyTab(evicted.id, evicted.isIncognito, outcome.remainingPrivateCount)
             if (!evicted.isIncognito) {
                 normalSessionStore.deleteTabArtifacts(evicted.id, profileId = evicted.profileId)
@@ -2854,23 +2909,28 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             it.id != protectedTabId && !it.isHomePage && !it.isMediaPlaying && !it.isSuspended
         }
         val maxWarm = AdaptiveMemoryManager.recommendedMaxWarmBackgroundTabs(getApplication())
-        if (candidates.size > maxWarm) {
-            val oldest = candidates.minByOrNull { it.lastActiveAt } ?: return
+        val excessCount = candidates.size - maxWarm
+        if (excessCount > 0) {
             val reset = MediaPlaybackPolicy.applyLifecycleReset(MediaTransitionEvent.TAB_SUSPENDED)
-            if (!oldest.isIncognito) {
-                captureNormalWebViewStateAsync(oldest.id)
-            }
-            webViewPool.suspendTab(oldest.id, oldest.isIncognito)
-            updateTab(oldest.id) {
-                it.copy(
-                    isSuspended = true,
-                    isMediaPlaying = reset.isMediaPlaying,
-                    hasActiveMediaSession = reset.hasActiveMediaSession,
-                    hasVideoElement = reset.hasVideoElement,
-                    estimatedDomNodes = 0,
-                    estimatedHeapMb = 0.0
-                )
-            }
+            candidates
+                .sortedBy { it.lastActiveAt }
+                .take(excessCount)
+                .forEach { oldest ->
+                    if (!oldest.isIncognito) {
+                        captureNormalWebViewStateAsync(oldest.id, profileId = oldest.profileId)
+                    }
+                    webViewPool.suspendTab(oldest.id, oldest.isIncognito)
+                    updateTab(oldest.id) {
+                        it.copy(
+                            isSuspended = true,
+                            isMediaPlaying = reset.isMediaPlaying,
+                            hasActiveMediaSession = reset.hasActiveMediaSession,
+                            hasVideoElement = reset.hasVideoElement,
+                            estimatedDomNodes = 0,
+                            estimatedHeapMb = 0.0
+                        )
+                    }
+                }
         }
     }
 
@@ -3045,7 +3105,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             VoiceAction.OpenHistory -> navigateToScreen(NovaScreen.HISTORY)
             VoiceAction.OpenDownloads -> navigateToScreen(NovaScreen.DOWNLOADS)
             VoiceAction.OpenSettings -> navigateToScreen(NovaScreen.SETTINGS)
-            VoiceAction.OpenTabs -> navigateToScreen(NovaScreen.TAB_OVERVIEW)
+            VoiceAction.OpenTabs -> openTabOverviewSheet()
             VoiceAction.ReadPageAloud -> readActivePageAloud()
             VoiceAction.StopReading -> stopReadingAloud()
             is VoiceAction.NavigateOrSearch -> loadInputInActiveTab(action.query)
@@ -3410,31 +3470,33 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun handleMediaBroadcastCommand(cmd: String) {
-        val active = getActiveTab()
+        val snap = sessionCoordinator.currentSnapshot()
+        val target = snap.combinedTabs.firstOrNull { it.isMediaPlaying }
+            ?: snap.combinedTabs.firstOrNull { it.hasActiveMediaSession && !it.isHomePage && !it.isSuspended }
+            ?: getActiveTab()
         when (cmd) {
             MediaPlaybackService.CMD_PLAY -> {
-                if (!active.isHomePage) {
-                    webViewPool.controlActiveMedia(active.id, play = true)
-                    updateTab(active.id) { it.copy(isMediaPlaying = true) }
+                if (!target.isHomePage) {
+                    webViewPool.controlActiveMedia(target.id, play = true)
+                    updateTab(target.id) { it.copy(isMediaPlaying = true) }
                     if (settings.value.backgroundMediaPlayback) {
-                        val host = BrowserUrlUtils.extractDisplayHost(active.url)
-                        MediaPlaybackService.startOrUpdate(getApplication(), active.title, host, true)
+                        val host = BrowserUrlUtils.extractDisplayHost(target.url)
+                        MediaPlaybackService.startOrUpdate(getApplication(), target.title, host, true)
                     }
                 }
             }
             MediaPlaybackService.CMD_PAUSE -> {
-                webViewPool.controlActiveMedia(active.id, play = false)
-                updateTab(active.id) { it.copy(isMediaPlaying = false) }
-                MediaPlaybackService.stop(getApplication())
+                webViewPool.controlActiveMedia(target.id, play = false)
+                updateTab(target.id) { it.copy(isMediaPlaying = false) }
             }
             MediaPlaybackService.CMD_FORWARD -> {
-                if (!active.isHomePage) {
-                    webViewPool.seekActiveMedia(active.id, 10)
+                if (!target.isHomePage) {
+                    webViewPool.seekActiveMedia(target.id, 10)
                 }
             }
             MediaPlaybackService.CMD_REWIND -> {
-                if (!active.isHomePage) {
-                    webViewPool.seekActiveMedia(active.id, -10)
+                if (!target.isHomePage) {
+                    webViewPool.seekActiveMedia(target.id, -10)
                 }
             }
         }
@@ -3616,24 +3678,39 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    @Volatile
+    private var lastLifecycleFlushAtMs: Long = 0L
+
     fun flushNormalSessionSync(reason: String = "lifecycle") {
         if (sessionPersistenceController.restorationState != SessionRestorationState.COMPLETED) return
+        val now = System.currentTimeMillis()
+        if (reason == "lifecycle" && now - lastLifecycleFlushAtMs < 500L) return
+        lastLifecycleFlushAtMs = now
         val snap = sessionCoordinator.currentSnapshot()
         val normalList = snap.normal.tabs
         val pid = snap.normal.profileId.ifBlank { currentActiveProfileId() }
+        val capturedBundles = mutableListOf<Pair<String, android.os.Bundle>>()
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             normalList.forEach { tab ->
                 if (!tab.isIncognito && !tab.isHomePage && !tab.isSuspended) {
                     webViewPool.saveWebViewState(tab.id, isIncognito = false)?.let { bundle ->
-                        normalSessionStore.saveWebStateBundleSync(tab.id, bundle, profileId = pid)
+                        capturedBundles.add(tab.id to bundle)
                     }
+                }
+            }
+        }
+        if (capturedBundles.isNotEmpty()) {
+            sessionPersistenceScope.launch {
+                capturedBundles.forEach { (tabId, bundle) ->
+                    runCatching { normalSessionStore.saveWebStateBundleSync(tabId, bundle, profileId = pid) }
                 }
             }
         }
         sessionPersistenceController.flushSync(
             tabs = normalList,
             activeTabId = snap.normal.activeTabId,
-            reason = reason
+            reason = reason,
+            profileId = pid
         )
     }
 
@@ -3642,7 +3719,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         sessionPersistenceController.scheduleCoalescedSave(
             tabs = snap.normal.tabs,
             activeTabId = snap.normal.activeTabId,
-            reason = reason
+            reason = reason,
+            profileId = currentActiveProfileId()
         )
     }
 
@@ -3651,7 +3729,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         sessionPersistenceController.saveImmediate(
             tabs = snap.normal.tabs,
             activeTabId = snap.normal.activeTabId,
-            reason = reason
+            reason = reason,
+            profileId = currentActiveProfileId()
         )
     }
 

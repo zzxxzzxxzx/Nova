@@ -14,8 +14,12 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -40,8 +44,8 @@ jobs:
       - name: Create fallback .env file
         run: cp .env.example .env || touch .env
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Run Unit Tests, Lint & Build Debug APK
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
 
       - name: Export APK to repository root
         run: cp app/build/outputs/apk/debug/app-debug.apk ./NOVA-Browser-latest.apk
@@ -50,11 +54,22 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-Browser-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: NOVA-Browser-latest.apk
           retention-days: 14
 
+  publish-prerelease:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Debug APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: NOVA-Browser-debug-apk
+
       - name: Publish rolling pre-release on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-build

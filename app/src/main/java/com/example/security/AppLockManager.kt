@@ -8,6 +8,9 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 enum class DeviceAuthCapability(val label: String) {
     AVAILABLE("Biometric & Device Lock Ready"),
@@ -18,17 +21,59 @@ enum class DeviceAuthCapability(val label: String) {
 
 object AppLockManager {
 
-    private const val SALT = "nova_browser_lock_v1_"
+    private const val LEGACY_SALT = "nova_browser_lock_v1_"
+    private const val PBKDF2_PREFIX = "pbkdf2_sha256"
+    private const val PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256"
+    private const val PBKDF2_ITERATIONS = 120_000
+    private const val PBKDF2_KEY_BITS = 256
+    private const val SALT_BYTES = 16
+    private val secureRandom = SecureRandom()
 
     fun hashPin(pin: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256")
-            .digest((SALT + pin).toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
+        val salt = ByteArray(SALT_BYTES).also { secureRandom.nextBytes(it) }
+        val derived = derivePbkdf2(pin, salt, PBKDF2_ITERATIONS)
+        return "$PBKDF2_PREFIX\$$PBKDF2_ITERATIONS\$${salt.toHex()}\$${derived.toHex()}"
     }
 
     fun verifyPin(pin: String, storedHash: String): Boolean {
         if (storedHash.isBlank()) return false
-        return hashPin(pin) == storedHash
+        if (storedHash.startsWith("$PBKDF2_PREFIX\$")) {
+            val parts = storedHash.split('$')
+            if (parts.size != 4) return false
+            val iterations = parts[1].toIntOrNull()?.takeIf { it in 10_000..1_000_000 } ?: return false
+            val salt = parts[2].hexToBytes() ?: return false
+            val expected = parts[3].hexToBytes() ?: return false
+            val actual = derivePbkdf2(pin, salt, iterations)
+            return MessageDigest.isEqual(actual, expected)
+        }
+        // Backward-compatible constant-time verification for legacy static-salt SHA-256 PIN hashes
+        val expectedLegacy = storedHash.hexToBytes() ?: return false
+        val actualLegacy = MessageDigest.getInstance("SHA-256")
+            .digest((LEGACY_SALT + pin).toByteArray(Charsets.UTF_8))
+        return MessageDigest.isEqual(actualLegacy, expectedLegacy)
+    }
+
+    private fun derivePbkdf2(pin: String, salt: ByteArray, iterations: Int): ByteArray {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, iterations, PBKDF2_KEY_BITS)
+        return try {
+            SecretKeyFactory.getInstance(PBKDF2_ALGORITHM).generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun String.hexToBytes(): ByteArray? {
+        if (length % 2 != 0 || isEmpty()) return null
+        val out = ByteArray(length / 2)
+        for (i in out.indices) {
+            val hi = Character.digit(this[i * 2], 16)
+            val lo = Character.digit(this[i * 2 + 1], 16)
+            if (hi == -1 || lo == -1) return null
+            out[i] = ((hi shl 4) or lo).toByte()
+        }
+        return out
     }
 
     fun canUseBiometrics(context: Context): Boolean {

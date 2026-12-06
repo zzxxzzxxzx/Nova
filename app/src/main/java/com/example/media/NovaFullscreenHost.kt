@@ -104,9 +104,11 @@ fun NovaFullscreenHost(
         }
     }
 
-    // Handle system bars and restore orientation on exit
+    // Handle system bars and restore orientation + brightness on exit
     DisposableEffect(Unit) {
         val window = activity?.window
+        val initialBrightness = window?.attributes?.screenBrightness
+            ?: android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         val controller = if (window != null) WindowCompat.getInsetsController(window, localView) else null
         if (controller != null) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -115,6 +117,11 @@ fun NovaFullscreenHost(
 
         onDispose {
             controller?.show(WindowInsetsCompat.Type.systemBars())
+            if (window != null) {
+                val lp = window.attributes
+                lp.screenBrightness = initialBrightness
+                window.attributes = lp
+            }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
@@ -173,18 +180,20 @@ fun NovaFullscreenHost(
             }
     ) {
         // Embed the actual HTML5 video CustomView
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = {
-                (customView.parent as? ViewGroup)?.removeView(customView)
-                customView
-            },
-            update = { view ->
-                if (customView.parent !== view.parent) {
+        androidx.compose.runtime.key(customView) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = {
                     (customView.parent as? ViewGroup)?.removeView(customView)
+                    customView
+                },
+                update = { view ->
+                    if (customView.parent !== view.parent) {
+                        (customView.parent as? ViewGroup)?.removeView(customView)
+                    }
                 }
-            }
-        )
+            )
+        }
 
         // Gesture HUD indicator (Volume / Brightness)
         AnimatedVisibility(

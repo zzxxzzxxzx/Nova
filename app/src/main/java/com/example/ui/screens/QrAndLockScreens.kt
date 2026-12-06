@@ -273,7 +273,7 @@ fun QrScannerScreen(
                         .build()
                     boundAnalysis = analysis
 
-                    analysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                    analysis.setAnalyzer(cameraExecutor) @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class) { imageProxy ->
                         if (disposed.get() || !isActiveLifecycle.get() || scannedOnce.get()) {
                             imageProxy.close()
                             return@setAnalyzer
@@ -540,7 +540,7 @@ fun AppLockScreen(
 ) {
     val context = LocalContext.current
     val glass = LocalNovaGlass.current
-    val activity = context as? FragmentActivity
+    val activity = context.findActivity() as? FragmentActivity
     val biometricsSupported = remember(context) { AppLockManager.canUseBiometrics(context) }
 
     var pinInput by remember { mutableStateOf("") }

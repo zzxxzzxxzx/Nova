@@ -34,7 +34,7 @@ class MediaPlaybackService : Service() {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 wasPlayingBeforeTransientLoss = false
                 isPlaying = false
-                sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PAUSE))
+                sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_PAUSE))
                 updatePlaybackState()
                 updateNotification()
             }
@@ -44,7 +44,7 @@ class MediaPlaybackService : Service() {
                 if (isPlaying) {
                     wasPlayingBeforeTransientLoss = true
                     isPlaying = false
-                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PAUSE))
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_PAUSE))
                     updatePlaybackState()
                     updateNotification()
                 }
@@ -54,7 +54,7 @@ class MediaPlaybackService : Service() {
                 if (wasPlayingBeforeTransientLoss) {
                     wasPlayingBeforeTransientLoss = false
                     isPlaying = true
-                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PLAY))
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_PLAY))
                     updatePlaybackState()
                     updateNotification()
                 }
@@ -72,32 +72,32 @@ class MediaPlaybackService : Service() {
                 override fun onPlay() {
                     requestAudioFocus()
                     isPlaying = true
-                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PLAY))
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_PLAY))
                     updatePlaybackState()
                     updateNotification()
                 }
 
                 override fun onPause() {
                     isPlaying = false
-                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PAUSE))
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_PAUSE))
                     updatePlaybackState()
                     updateNotification()
                 }
 
                 override fun onFastForward() {
-                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_FORWARD))
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_FORWARD))
                 }
 
                 override fun onRewind() {
-                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_REWIND))
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_REWIND))
                 }
 
                 override fun onSkipToNext() {
-                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_FORWARD))
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_FORWARD))
                 }
 
                 override fun onSkipToPrevious() {
-                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_REWIND))
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_REWIND))
                 }
 
                 override fun onStop() {
@@ -126,20 +126,20 @@ class MediaPlaybackService : Service() {
                 isPlaying = !isPlaying
                 if (isPlaying) {
                     requestAudioFocus()
-                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PLAY))
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_PLAY))
                 } else {
-                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_PAUSE))
+                    sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_PAUSE))
                 }
                 updatePlaybackState()
                 startForeground(NOTIFICATION_ID, buildNotification())
             }
 
             ACTION_FAST_FORWARD -> {
-                sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_FORWARD))
+                sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_FORWARD))
             }
 
             ACTION_REWIND -> {
-                sendBroadcast(Intent(ACTION_MEDIA_COMMAND).putExtra(EXTRA_COMMAND, CMD_REWIND))
+                sendBroadcast(Intent(ACTION_MEDIA_COMMAND).setPackage(packageName).putExtra(EXTRA_COMMAND, CMD_REWIND))
             }
 
             ACTION_STOP -> {
