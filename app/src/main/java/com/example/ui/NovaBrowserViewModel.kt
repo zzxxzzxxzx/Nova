@@ -4892,6 +4892,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun updateThemeMode(mode: ThemeMode) = viewModelScope.launch { settingsRepository.updateThemeMode(mode) }
     fun updateDynamicColor(v: Boolean) = viewModelScope.launch { settingsRepository.updateDynamicColor(v) }
     fun updateDynamicSiteTint(enabled: Boolean) = viewModelScope.launch { settingsRepository.updateDynamicSiteTint(enabled) }
+    fun dismissOmniboxGestureHint() = viewModelScope.launch { settingsRepository.markOmniboxGestureHintSeen() }
     fun updateAccentPalette(p: AccentPalette) = viewModelScope.launch { settingsRepository.updateAccentPalette(p) }
     fun updateCustomAccentHex(hex: Long) = viewModelScope.launch { settingsRepository.updateCustomAccentHex(hex) }
     fun updateUiDensity(d: UiDensity) = viewModelScope.launch { settingsRepository.updateUiDensity(d) }

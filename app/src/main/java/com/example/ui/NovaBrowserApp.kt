@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -109,6 +110,7 @@ import com.example.ui.screens.WebNotesScreen
 import com.example.ui.screens.WorkflowManagerScreen
 import com.example.ui.theme.NovaBrowserTheme
 import com.example.ui.theme.NovaGlassBackground
+import com.example.ui.theme.NovaMotion
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.novaOutlinedTextFieldColors
 
@@ -532,7 +534,9 @@ fun NovaBrowserApp(
                                         onOpenControlCenter = viewModel::openControlCenter,
                                         onDismissControlCenter = viewModel::dismissControlCenter,
                                         onGetAdjacentTab = viewModel::getAdjacentTabInActiveSession,
-                                        onSwitchAdjacentTab = viewModel::switchToAdjacentTabInActiveSession
+                                        onSwitchAdjacentTab = viewModel::switchToAdjacentTabInActiveSession,
+                                        showOmniboxGestureHint = !settings.hasSeenOmniboxGestureHint,
+                                        onDismissOmniboxGestureHint = viewModel::dismissOmniboxGestureHint
                                     )
                                 }
                             }
@@ -869,7 +873,11 @@ fun NovaBrowserApp(
                         )
                     }
 
-                    if (uiState.isOmniboxFocused) {
+                    AnimatedVisibility(
+                        visible = uiState.isOmniboxFocused,
+                        enter = NovaMotion.overlayFadeEnter(effectiveSmoothAnimations),
+                        exit = NovaMotion.overlayFadeExit(effectiveSmoothAnimations)
+                    ) {
                         OmniboxOverlay(
                             query = uiState.omniboxQuery,
                             suggestions = uiState.suggestions,
@@ -1130,7 +1138,7 @@ fun NovaBrowserApp(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .navigationBarsPadding()
-                                .padding(bottom = if (activeTab.isHomePage) 140.dp else 82.dp),
+                                .padding(bottom = 84.dp),
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             MediaMiniPlayer(
