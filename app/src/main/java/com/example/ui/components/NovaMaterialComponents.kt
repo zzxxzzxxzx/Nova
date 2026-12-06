@@ -181,7 +181,7 @@ fun NovaSearchBarPill(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 52.dp)
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base },
@@ -195,16 +195,16 @@ fun NovaSearchBarPill(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.xs),
+                .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leadingContent != null) {
                 leadingContent()
-                Spacer(modifier = Modifier.width(NovaSpacing.md))
+                Spacer(modifier = Modifier.width(NovaSpacing.sm))
             }
             Text(
                 text = query.ifBlank { placeholder },
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 color = if (query.isBlank()) {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 } else {
@@ -216,7 +216,7 @@ fun NovaSearchBarPill(
             )
             if (trailingContent != null) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     content = trailingContent
                 )
