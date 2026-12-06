@@ -28,8 +28,8 @@ android {
     applicationId = "com.aistudio.novabrowser.qxmkzt"
     minSdk = 24
     targetSdk = 36
-    versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 32
-    versionName = "3.1.1"
+    versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 33
+    versionName = "3.1.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
