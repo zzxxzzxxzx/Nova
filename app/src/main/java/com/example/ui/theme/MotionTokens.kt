@@ -2,7 +2,6 @@ package com.example.ui.theme
 
 import android.content.Context
 import android.provider.Settings
-import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
@@ -14,11 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -58,44 +52,6 @@ object NovaMotion {
         } else {
             tween(durationMillis = 0)
         }
-
-    fun screenTransform(enabled: Boolean, forward: Boolean = true): ContentTransform {
-        if (!enabled) {
-            return fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-        }
-        val enter: EnterTransition = fadeIn(tween(220, easing = StandardDecelerate)) +
-            scaleIn(initialScale = if (forward) 0.975f else 1.015f, animationSpec = tween(220, easing = EmphasizedEasing))
-        val exit: ExitTransition = fadeOut(tween(150, easing = StandardAccelerate))
-        return enter togetherWith exit
-    }
-
-    fun slideHorizontalTransform(enabled: Boolean, forward: Boolean): ContentTransform {
-        if (!enabled) {
-            return fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-        }
-        val offsetDivisor = 6
-        return if (forward) {
-            (slideInHorizontally(tween(240, easing = EmphasizedEasing)) { it / offsetDivisor } +
-                fadeIn(tween(200))) togetherWith
-                (slideOutHorizontally(tween(180, easing = EmphasizedEasing)) { -it / offsetDivisor } +
-                    fadeOut(tween(150)))
-        } else {
-            (slideInHorizontally(tween(240, easing = EmphasizedEasing)) { -it / offsetDivisor } +
-                fadeIn(tween(200))) togetherWith
-                (slideOutHorizontally(tween(180, easing = EmphasizedEasing)) { it / offsetDivisor } +
-                    fadeOut(tween(150)))
-        }
-    }
-
-    fun panelEnter(enabled: Boolean): EnterTransition =
-        if (!enabled) fadeIn(tween(0))
-        else fadeIn(tween(200, easing = StandardDecelerate)) +
-            slideInVertically(tween(220, easing = EmphasizedEasing)) { it / 12 }
-
-    fun panelExit(enabled: Boolean): ExitTransition =
-        if (!enabled) fadeOut(tween(0))
-        else fadeOut(tween(150, easing = StandardAccelerate)) +
-            slideOutVertically(tween(160, easing = StandardAccelerate)) { it / 14 }
 
     fun overlayFadeEnter(enabled: Boolean): EnterTransition =
         if (!enabled) fadeIn(tween(0))

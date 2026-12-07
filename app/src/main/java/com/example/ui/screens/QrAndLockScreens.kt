@@ -77,8 +77,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.security.AppLockManager
 import com.example.ui.components.NovaCard
-import com.example.ui.components.NovaOutlinedButton
-import com.example.ui.components.NovaPrimaryButton
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.novaOutlinedTextFieldColors
 import com.google.mlkit.common.sdkinternal.MlKitContext

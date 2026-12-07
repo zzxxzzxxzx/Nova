@@ -58,10 +58,8 @@ val PrivateOledSurfaceHigh = Color(0xFF1B212C)
 val PrivateOledBorder = Color(0xFF2D3342)
 val PrivateSecurityAccent = Color(0xFFA78BFA)
 
-// Semantic Status Colors (legacy constants kept for compatibility; prefer LocalNovaGlass semantic tokens in UI)
-val SecureEmerald = Color(0xFF10B981)
+// Semantic Status Colors (prefer LocalNovaGlass semantic tokens in UI)
 val WarningAmber = Color(0xFFF59E0B)
-val DangerRose = Color(0xFFEF4444)
 
 // Theme-adaptive Semantic Tokens (WCAG AA >= 4.5:1 on both dark slate cards and light frosted cards)
 val SecureEmeraldDark = Color(0xFF34D399)

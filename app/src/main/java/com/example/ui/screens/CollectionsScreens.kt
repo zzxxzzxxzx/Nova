@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,15 +11,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -65,12 +60,10 @@ import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -116,9 +109,6 @@ import com.example.ui.components.NovaLinearProgress
 import com.example.ui.components.NovaSegmentedControl
 import com.example.ui.components.NovaTonalIconButton
 import com.example.ui.components.NovaTopAppBar
-import com.example.ui.theme.GlassCard
-import com.example.ui.theme.GlassIconButton
-import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.novaOutlinedTextFieldColors
@@ -1580,19 +1570,6 @@ private fun MediaItemDropdownMenu(
             onClick = { onDismiss(); onDelete() }
         )
     }
-}
-
-@Composable
-private fun EmptyCollectionState(
-    icon: ImageVector,
-    title: String,
-    subtitle: String
-) {
-    NovaEmptyState(
-        icon = icon,
-        title = title,
-        description = subtitle
-    )
 }
 
 private fun formatQueueSubtitle(

@@ -25,7 +25,6 @@ object DownloadFileResolver {
     private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "svg", "heic")
     private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "wav", "ogg", "flac")
     private val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "webm", "mov", "avi", "3gp")
-    private val WEB_OTHER_EXTENSIONS = setOf("json", "xml", "html", "css", "js", "bin")
 
     val ALL_KNOWN_EXTENSIONS: Set<String> = APP_EXTENSIONS + DOC_EXTENSIONS +
         ARCHIVE_EXTENSIONS + IMAGE_EXTENSIONS + AUDIO_EXTENSIONS + VIDEO_EXTENSIONS +

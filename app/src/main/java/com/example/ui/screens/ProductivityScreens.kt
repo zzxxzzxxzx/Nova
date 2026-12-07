@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
@@ -56,7 +55,6 @@ import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -100,8 +98,6 @@ import com.example.browser.WebHighlightEngine
 import com.example.data.db.HighlightColor
 import com.example.data.db.ReadingListEntity
 import com.example.data.db.WebNoteEntity
-import com.example.ui.theme.GlassCard
-import com.example.ui.theme.GlassIconButton
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.contrastOn
