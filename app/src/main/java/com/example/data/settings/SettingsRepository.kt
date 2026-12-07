@@ -99,6 +99,10 @@ class SettingsRepository(private val context: Context) {
         val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
         val DOWNLOAD_FOLDER_LABEL = stringPreferencesKey("download_folder_label")
 
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
+        val SKIPPED_UPDATE_BUILD = intPreferencesKey("skipped_update_build")
+
         val TOTAL_ADS_BLOCKED = longPreferencesKey("total_ads_blocked")
         val TOTAL_TRACKERS_BLOCKED = longPreferencesKey("total_trackers_blocked")
         val TOTAL_DANGEROUS_URLS = longPreferencesKey("total_dangerous_urls")
@@ -222,6 +226,9 @@ class SettingsRepository(private val context: Context) {
             wifiOnlyDownloads = prefs[Keys.WIFI_ONLY_DOWNLOADS] ?: false,
             downloadTreeUri = prefs[Keys.DOWNLOAD_TREE_URI] ?: "",
             downloadFolderLabel = prefs[Keys.DOWNLOAD_FOLDER_LABEL] ?: "Downloads (Public)",
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            lastUpdateCheckTimestamp = prefs[Keys.LAST_UPDATE_CHECK] ?: 0L,
+            skippedUpdateBuild = prefs[Keys.SKIPPED_UPDATE_BUILD] ?: 0,
             totalAdsBlocked = prefs[Keys.TOTAL_ADS_BLOCKED] ?: 0L,
             totalTrackersBlocked = prefs[Keys.TOTAL_TRACKERS_BLOCKED] ?: 0L,
             totalDangerousUrlsBlocked = prefs[Keys.TOTAL_DANGEROUS_URLS] ?: 0L,
@@ -399,6 +406,18 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateDownloadLocation(treeUri: String, folderLabel: String) = edit {
         it[Keys.DOWNLOAD_TREE_URI] = treeUri
         it[Keys.DOWNLOAD_FOLDER_LABEL] = folderLabel.ifBlank { "Downloads (Public)" }
+    }
+
+    suspend fun updateAutoCheckUpdates(enabled: Boolean) = edit {
+        it[Keys.AUTO_CHECK_UPDATES] = enabled
+    }
+
+    suspend fun updateLastUpdateCheckTimestamp(timestamp: Long) = edit {
+        it[Keys.LAST_UPDATE_CHECK] = timestamp
+    }
+
+    suspend fun updateSkippedUpdateBuild(buildCode: Int) = edit {
+        it[Keys.SKIPPED_UPDATE_BUILD] = buildCode.coerceAtLeast(0)
     }
 
     suspend fun recordSecurityStatsBatch(

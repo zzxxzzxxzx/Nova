@@ -275,7 +275,9 @@ fun BrowserWebViewScreen(
     onSwitchAdjacentTab: (Int) -> Boolean = { false },
     onExpandOmnibox: () -> Unit = {},
     showOmniboxGestureHint: Boolean = false,
-    onDismissOmniboxGestureHint: () -> Unit = {}
+    onDismissOmniboxGestureHint: () -> Unit = {},
+    hasUpdateAvailable: Boolean = false,
+    onOpenUpdateSheet: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val glass = LocalNovaGlass.current
@@ -934,7 +936,9 @@ fun BrowserWebViewScreen(
             onInspectSecurity = {
                 onRefreshSiteCookieInspection()
                 showSecurityInfoDialog = true
-            }
+            },
+            hasUpdateAvailable = hasUpdateAvailable,
+            onOpenUpdateSheet = onOpenUpdateSheet
         )
     }
 

@@ -326,6 +326,10 @@ data class BrowserSettings(
     val wifiOnlyDownloads: Boolean = false,
     val downloadTreeUri: String = "",
     val downloadFolderLabel: String = "Downloads (Public)",
+    // In-App Updates
+    val autoCheckUpdates: Boolean = true,
+    val lastUpdateCheckTimestamp: Long = 0L,
+    val skippedUpdateBuild: Int = 0,
     // Lifetime real counters
     val totalAdsBlocked: Long = 0L,
     val totalTrackersBlocked: Long = 0L,

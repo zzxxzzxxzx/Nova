@@ -100,12 +100,14 @@ import com.example.ui.screens.SmartLinkPreviewDialog
 import com.example.ui.screens.TabOverviewSheet
 import com.example.ui.screens.TabTimelineDialog
 import com.example.ui.screens.TranslatePageDialog
+import com.example.ui.screens.UpdateAvailableSheet
 import com.example.ui.screens.WallpaperStudioScreen
 import com.example.ui.screens.WebNotesScreen
 import com.example.ui.screens.WorkflowManagerScreen
 import com.example.ui.theme.NovaBrowserTheme
 import com.example.ui.theme.NovaGlassBackground
 import com.example.ui.theme.NovaMotion
+import com.example.update.UpdateState
 
 @Composable
 fun NovaBrowserApp(
@@ -119,7 +121,16 @@ fun NovaBrowserApp(
     val tabs by viewModel.tabs.collectAsStateWithLifecycle()
     val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
+    val hasUnseenUpdateAvailable = remember(updateState, settings.skippedUpdateBuild) {
+        when (val st = updateState) {
+            is UpdateState.Available ->
+                st.release.buildNumber <= 0 || st.release.buildNumber != settings.skippedUpdateBuild
+            is UpdateState.ReadyToInstall -> true
+            else -> false
+        }
+    }
     val activeTab = sessionSnapshot.activeTab
     val activeSessionTabCount = if (activeTab.isIncognito) {
         sessionSnapshot.privateSession.tabs.size
@@ -171,6 +182,12 @@ fun NovaBrowserApp(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.resolveOsPermissionResult(granted)
+    }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.onReturnedFromUnknownSourcesSettings()
     }
 
     val fragmentActivity = context as? FragmentActivity
@@ -225,6 +242,9 @@ fun NovaBrowserApp(
         viewModel.registerExternalIntentLauncher { intent ->
             runCatching { context.startActivity(intent) }
         }
+        viewModel.registerUnknownSourcesLauncher { intent ->
+            runCatching { unknownSourcesLauncher.launch(intent) }
+        }
         viewModel.registerOsPermissionLauncher { permission ->
             osPermissionLauncher.launch(permission)
         }
@@ -267,6 +287,7 @@ fun NovaBrowserApp(
             !isPrivateGateBlocking &&
             (uiState.fullscreenCustomView != null ||
                 uiState.isControlCenterVisible ||
+                uiState.isUpdateSheetVisible ||
                 uiState.isTabOverviewSheetVisible ||
                 uiState.currentScreen != NovaScreen.BROWSER ||
                 uiState.navigationDepth > 1 ||
@@ -528,7 +549,9 @@ fun NovaBrowserApp(
                                         onGetAdjacentTab = viewModel::getAdjacentTabInActiveSession,
                                         onSwitchAdjacentTab = viewModel::switchToAdjacentTabInActiveSession,
                                         showOmniboxGestureHint = !settings.hasSeenOmniboxGestureHint,
-                                        onDismissOmniboxGestureHint = viewModel::dismissOmniboxGestureHint
+                                        onDismissOmniboxGestureHint = viewModel::dismissOmniboxGestureHint,
+                                        hasUpdateAvailable = hasUnseenUpdateAvailable,
+                                        onOpenUpdateSheet = viewModel::openUpdateSheet
                                     )
                                 }
                             }
@@ -831,6 +854,16 @@ fun NovaBrowserApp(
                                 viewModel.navigateToScreen(NovaScreen.QR_SCANNER)
                             },
                             onDismiss = { viewModel.setOmniboxFocused(false) }
+                        )
+                    }
+
+                    if (uiState.isUpdateSheetVisible) {
+                        UpdateAvailableSheet(
+                            updateState = updateState,
+                            surfaceTransparency = settings.surfaceTransparency,
+                            onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
+                            onSkipVersion = viewModel::skipUpdateVersion,
+                            onDismiss = viewModel::dismissUpdateSheet
                         )
                     }
 

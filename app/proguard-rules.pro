@@ -23,6 +23,7 @@
 -keep class com.example.diagnostics.** { *; }
 -keep class com.example.security.** { *; }
 -keep class com.example.ui.** { *; }
+-keep class com.example.update.** { *; }
 -keepclassmembers class * {
     @com.squareup.moshi.* <fields>;
     @com.squareup.moshi.* <methods>;

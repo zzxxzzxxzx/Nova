@@ -78,6 +78,11 @@ class MainActivity : FragmentActivity() {
                     }
                 }, 650L)
             }
+            window?.decorView?.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    viewModel.checkForUpdates(manual = false)
+                }
+            }, 1500L)
         }
     }
 

@@ -45,11 +45,14 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -100,7 +103,9 @@ import com.example.ui.NovaBrowserViewModel
 import com.example.ui.SettingsCategory
 import com.example.ui.components.NovaCard
 import com.example.ui.components.NovaSegmentedControl
+import com.example.ui.components.NovaSwitchRow
 import com.example.ui.components.NovaTextField
+import com.example.update.UpdateState
 import com.example.ui.theme.AccentPalette
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaSpacing
@@ -188,6 +193,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("notes_clips", "Notes & Web Clips", "View integrated webpage notes and excerpts", "notes web clipper", SettingsCategory.ADVANCED),
     // About NOVA
     SettingsSearchEntry("version", "NOVA Browser Version", "Version ${BuildConfig.VERSION_NAME} release details", "about version", SettingsCategory.ABOUT),
+    SettingsSearchEntry("app_updates", "App Updates", "Check for GitHub Releases updates and auto-check preference", "update updates apk release github check version", SettingsCategory.ABOUT),
     SettingsSearchEntry("diagnostics", "NOVA Diagnostics", "7-domain system health, memory, GPU, network & privacy audit", "diagnostics logs crash gpu webview health export", SettingsCategory.ABOUT),
     SettingsSearchEntry("privacy_policy", "Privacy Policy", "How NOVA handles local storage, zero-telemetry, and private tabs", "privacy policy terms privacy", SettingsCategory.ABOUT),
     SettingsSearchEntry("licenses", "Open-Source Licenses", "Jetpack Compose, AndroidX WebKit, Room, Material 3", "open source notices licenses", SettingsCategory.ABOUT)
@@ -1438,9 +1444,174 @@ fun SettingsCategorySubpage(
         }
 
         SettingsCategory.ABOUT -> {
+            val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+
+            SettingsGroupSurface("App Updates") {
+                HighlightableSettingItem(highlightedSettingKey == "app_updates") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.sm)
+                            .testTag("settings_app_updates_card"),
+                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.md)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .padding(9.dp)
+                                        .size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "NOVA Browser v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                val lastCheckedLabel = if (settings.lastUpdateCheckTimestamp > 0L) {
+                                    "Last checked: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(settings.lastUpdateCheckTimestamp))}"
+                                } else {
+                                    "Last checked: Never"
+                                }
+                                Text(
+                                    text = lastCheckedLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        // Inline update status feedback
+                        when (val state = updateState) {
+                            is UpdateState.Checking -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Checking GitHub Releases…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            is UpdateState.UpToDate -> {
+                                Text(
+                                    text = "Up to date • You have the latest version.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("settings_update_status_uptodate")
+                                )
+                            }
+                            is UpdateState.Available -> {
+                                val buildPart = if (state.release.buildNumber > 0) " (Build ${state.release.buildNumber})" else ""
+                                Text(
+                                    text = "Update available: v${state.release.versionName}$buildPart",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("settings_update_status_available")
+                                )
+                            }
+                            is UpdateState.Downloading -> {
+                                val pct = (state.progress.coerceIn(0f, 1f) * 100f).roundToInt()
+                                Text(
+                                    text = "Downloading update… $pct%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            is UpdateState.ReadyToInstall -> {
+                                Text(
+                                    text = "Update v${state.release.versionName} is ready to install.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            is UpdateState.Error -> {
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag("settings_update_status_error")
+                                )
+                            }
+                            is UpdateState.Idle -> Unit
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val isChecking = updateState is UpdateState.Checking
+                            val isActionSheetAvailable = updateState is UpdateState.Available ||
+                                updateState is UpdateState.Downloading ||
+                                updateState is UpdateState.ReadyToInstall
+
+                            FilledTonalButton(
+                                onClick = {
+                                    if (isActionSheetAvailable) {
+                                        viewModel.openUpdateSheet()
+                                    } else {
+                                        viewModel.checkForUpdates(manual = true)
+                                    }
+                                },
+                                enabled = !isChecking,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_check_updates_button")
+                            ) {
+                                Text(
+                                    text = when (updateState) {
+                                        is UpdateState.Checking -> "Checking…"
+                                        is UpdateState.Available -> "View Update"
+                                        is UpdateState.Downloading -> "View Progress"
+                                        is UpdateState.ReadyToInstall -> "Install Update"
+                                        is UpdateState.Error -> "Retry Check"
+                                        else -> "Check for Updates"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                }
+                SettingsRowDivider()
+                NovaSwitchRow(
+                    title = "Auto-check for updates",
+                    subtitle = "Quietly check GitHub Releases in the background every 12 hours",
+                    checked = settings.autoCheckUpdates,
+                    onCheckedChange = viewModel::updateAutoCheckUpdates,
+                    modifier = Modifier.testTag("settings_auto_check_updates_switch")
+                )
+            }
+
             SettingsGroupSurface("Application") {
                 HighlightableSettingItem(highlightedSettingKey == "version") {
-                    SettingsNavRow("NOVA Browser", "Version ${BuildConfig.VERSION_NAME} • Performance, Privacy & Diagnostics", showChevron = false) {}
+                    SettingsNavRow("NOVA Browser", "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Performance, Privacy & Diagnostics", showChevron = false) {}
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "diagnostics") {
