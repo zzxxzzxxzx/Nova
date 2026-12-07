@@ -24,8 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.example.data.settings.SurfaceTransparencyDefaults
 import com.example.data.settings.ThemeMode
-import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.UiDensity
 import com.example.data.settings.WallpaperOption
 
@@ -118,7 +118,7 @@ val LocalNovaGlass = staticCompositionLocalOf {
         errorContainer = DangerContainerLight,
         compactMode = false,
         smoothAnimations = true,
-        uiOpacity = TransparencyPreset.DEFAULT.lightAlpha,
+        uiOpacity = SurfaceTransparencyDefaults.DEFAULT_ALPHA,
         wallpaperOption = WallpaperOption.AURORA
     )
 }
@@ -226,8 +226,7 @@ fun NovaBrowserTheme(
     customAccentHex: Long = 0L,
     uiDensity: UiDensity = UiDensity.COMFORTABLE,
     smoothAnimations: Boolean = true,
-    uiOpacityLight: Float = TransparencyPreset.DEFAULT.lightAlpha,
-    uiOpacityDark: Float = TransparencyPreset.DEFAULT.darkAlpha,
+    surfaceTransparency: Float = SurfaceTransparencyDefaults.DEFAULT_ALPHA,
     wallpaperOption: WallpaperOption = WallpaperOption.AURORA,
     isIncognito: Boolean = false,
     content: @Composable () -> Unit
@@ -240,11 +239,7 @@ fun NovaBrowserTheme(
         else -> systemDark
     }
 
-    val clampedAlpha = if (useDark) {
-        uiOpacityDark.coerceIn(0.65f, 1.0f)
-    } else {
-        uiOpacityLight.coerceIn(0.65f, 1.0f)
-    }
+    val clampedAlpha = SurfaceTransparencyDefaults.clamp(surfaceTransparency)
 
     val customPrimaryRaw = if (customAccentHex != 0L) Color(customAccentHex) else null
     val customPrimary = customPrimaryRaw?.let { resolveAdaptiveAccent(it, useDark) }

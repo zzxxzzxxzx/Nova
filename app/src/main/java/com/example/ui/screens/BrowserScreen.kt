@@ -303,6 +303,7 @@ fun BrowserWebViewScreen(
         }
     }
     val isDarkCapsule = glass.isDark || tab.isIncognito
+    val surfaceAlpha = settings.surfaceTransparency.coerceIn(0.35f, 1.00f)
     val rootBackgroundColor = if (tab.isIncognito) {
         PrivateOledBackground
     } else {
@@ -314,15 +315,15 @@ fun BrowserWebViewScreen(
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val omniboxSurfaceColor = when {
-        tab.isIncognito -> omniboxBaseSurface.copy(alpha = 0.88f)
-        siteTintColor != null -> computeSiteTintedContainer(omniboxBaseSurface, siteTintColor, 0.10f).copy(alpha = 0.88f)
-        else -> omniboxBaseSurface.copy(alpha = 0.88f)
+        tab.isIncognito -> omniboxBaseSurface.copy(alpha = surfaceAlpha)
+        siteTintColor != null -> computeSiteTintedContainer(omniboxBaseSurface, siteTintColor, 0.10f).copy(alpha = surfaceAlpha)
+        else -> omniboxBaseSurface.copy(alpha = surfaceAlpha)
     }
-    val omniboxContentColor = if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface
+    val omniboxContentColor = (if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface).copy(alpha = 1f)
     val omniboxBorderColor = when {
-        isDarkCapsule -> Color.White.copy(alpha = 0.14f)
-        siteTintColor != null -> lerp(MaterialTheme.colorScheme.outlineVariant, siteTintColor, 0.22f).copy(alpha = 0.45f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        isDarkCapsule -> Color.White.copy(alpha = 0.22f)
+        siteTintColor != null -> lerp(MaterialTheme.colorScheme.outlineVariant, siteTintColor, 0.22f).copy(alpha = 0.65f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
     }
 
     if (!view.isInEditMode) {
@@ -1341,15 +1342,15 @@ fun NovaGestureOmnibox(
     isFindInPageVisible: Boolean = false,
     isControlCenterVisible: Boolean = false,
     surfaceColor: Color = if (LocalNovaGlass.current.isDark || tab.isIncognito) {
-        Color(0xFF1E2025).copy(alpha = 0.88f)
+        Color(0xFF1E2025).copy(alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f))
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f))
     },
-    contentColor: Color = if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface,
+    contentColor: Color = (if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface).copy(alpha = 1f),
     borderColor: Color = if (LocalNovaGlass.current.isDark || tab.isIncognito) {
-        Color.White.copy(alpha = 0.14f)
+        Color.White.copy(alpha = 0.22f)
     } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
     },
     onFocusAddressBar: () -> Unit,
     onOpenSecurityInfo: () -> Unit,

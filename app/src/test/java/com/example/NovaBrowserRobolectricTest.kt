@@ -52,7 +52,7 @@ import com.example.data.settings.SearchEngine
 import com.example.data.settings.SettingsRepository
 import com.example.data.settings.TabOverviewLayout
 import com.example.data.settings.ThemeMode
-import com.example.data.settings.ToolbarAction
+import com.example.data.settings.SurfaceTransparencyDefaults
 import com.example.data.settings.WallpaperAlignment
 import com.example.data.settings.WallpaperScaleMode
 import com.example.diagnostics.CheckHealthStatus
@@ -78,7 +78,7 @@ import com.example.ui.NovaBrowserViewModel
 import com.example.ui.screens.DiagnosticsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.TabOverviewScreen
+import com.example.ui.screens.TabOverviewSheet
 import com.example.ui.screens.WallpaperStudioScreen
 import com.example.ui.theme.AccentPalette
 import com.example.ui.theme.GlassCard
@@ -397,7 +397,7 @@ class NovaBrowserRobolectricTest {
 
         composeTestRule.setContent {
             NovaBrowserTheme(themeMode = ThemeMode.DARK_AMOLED) {
-                TabOverviewScreen(
+                TabOverviewSheet(
                     tabs = vm.tabs.value,
                     activeTabId = vm.activeTabId.value,
                     layout = TabOverviewLayout.GRID,
@@ -413,7 +413,7 @@ class NovaBrowserRobolectricTest {
                     onCloseTab = {},
                     onCloseAllTabs = {},
                     onNewTab = {},
-                    onBack = {}
+                    onDismiss = {}
                 )
             }
         }
@@ -890,32 +890,24 @@ class NovaBrowserRobolectricTest {
     }
 
     @Test
-    fun `settings repository enforces toolbar quick action bounds of 1 to 3`() {
+    fun `settings repository persists and clamps surface transparency from 35 to 100 percent`() {
         runBlocking {
             val context = ApplicationProvider.getApplicationContext<Context>()
             val settingsRepo = SettingsRepository(context)
             val initial = settingsRepo.settingsFlow.first()
-            assertTrue(initial.toolbarActions.size in 1..3)
+            assertEquals(SurfaceTransparencyDefaults.DEFAULT_ALPHA, initial.surfaceTransparency, 0.001f)
 
-            // Adding beyond 3 should stay capped at 3
-            ToolbarAction.entries.forEach { action ->
-                val current = settingsRepo.settingsFlow.first().toolbarActions
-                if (action !in current) {
-                    settingsRepo.toggleToolbarAction(action)
-                }
-            }
-            val afterAddingAll = settingsRepo.settingsFlow.first().toolbarActions
-            assertTrue(afterAddingAll.size <= 3)
+            settingsRepo.updateSurfaceTransparency(0.10f)
+            assertEquals(SurfaceTransparencyDefaults.MIN_ALPHA, settingsRepo.settingsFlow.first().surfaceTransparency, 0.001f)
 
-            // Removing all actions should never drop below 1
-            ToolbarAction.entries.forEach { action ->
-                val current = settingsRepo.settingsFlow.first().toolbarActions
-                if (action in current) {
-                    settingsRepo.toggleToolbarAction(action)
-                }
-            }
-            val afterRemovingAll = settingsRepo.settingsFlow.first().toolbarActions
-            assertEquals(1, afterRemovingAll.size)
+            settingsRepo.updateSurfaceTransparency(1.40f)
+            assertEquals(SurfaceTransparencyDefaults.MAX_ALPHA, settingsRepo.settingsFlow.first().surfaceTransparency, 0.001f)
+
+            settingsRepo.updateSurfaceTransparency(0.60f)
+            assertEquals(0.60f, settingsRepo.settingsFlow.first().surfaceTransparency, 0.001f)
+
+            settingsRepo.updateSurfaceTransparency(SurfaceTransparencyDefaults.DEFAULT_ALPHA)
+            assertEquals(SurfaceTransparencyDefaults.DEFAULT_ALPHA, settingsRepo.settingsFlow.first().surfaceTransparency, 0.001f)
         }
     }
 
@@ -995,8 +987,7 @@ class NovaBrowserRobolectricTest {
                     onCustomWallpaperImported = {},
                     onUpdateAdjustments = { _, _, _, _, _, _, _ -> },
                     onApplyDraft = { appliedDraft.set(it) },
-                    onApplyTransparencyPreset = {},
-                    onUpdateTransparency = { _, _ -> },
+                    onUpdateSurfaceTransparency = {},
                     onResetWallpaperDefaults = {},
                     onShowToast = {},
                     onBack = {}

@@ -97,7 +97,6 @@ import com.example.ui.screens.SecurityDashboardScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SiteDesktopRulesDialog
 import com.example.ui.screens.SmartLinkPreviewDialog
-import com.example.ui.screens.TabOverviewScreen
 import com.example.ui.screens.TabOverviewSheet
 import com.example.ui.screens.TabTimelineDialog
 import com.example.ui.screens.TranslatePageDialog
@@ -312,8 +311,7 @@ fun NovaBrowserApp(
         customAccentHex = settings.customAccentHex,
         uiDensity = settings.uiDensity,
         smoothAnimations = effectiveSmoothAnimations,
-        uiOpacityLight = settings.uiOpacityLight,
-        uiOpacityDark = settings.uiOpacityDark,
+        surfaceTransparency = settings.surfaceTransparency,
         wallpaperOption = settings.wallpaperOption,
         isIncognito = activeTab.isIncognito
     ) {
@@ -536,58 +534,10 @@ fun NovaBrowserApp(
                             }
 
                             NovaScreen.TAB_OVERVIEW -> {
-                                val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
-                                val favorites by viewModel.favorites.collectAsStateWithLifecycle()
-                                TabOverviewScreen(
-                                    tabs = tabs,
-                                    activeTabId = activeTabId,
-                                    layout = settings.tabOverviewLayout,
-                                    isTopicGroupingActive = uiState.isTopicGroupingActive,
-                                    workspaces = workspaces,
-                                    favorites = favorites,
-                                    onOpenFavoriteUrl = { url, incog ->
-                                        viewModel.createNewTab(isIncognito = incog, initialUrl = url, switchToTab = true)
-                                    },
-                                    isPrivateSessionUnlocked = uiState.isPrivateSessionUnlocked,
-                                    privateTabLockEnabled = settings.privateTabLockEnabled,
-                                    hasConfiguredPin = settings.appLockPinHash.isNotBlank(),
-                                    recentlyClosedTab = uiState.recentlyClosedTab,
-                                    normalTabs = sessionSnapshot.normal.tabs,
-                                    privateTabs = sessionSnapshot.privateSession.tabs,
-                                    activeNormalTabId = sessionSnapshot.normal.activeTabId,
-                                    activePrivateTabId = sessionSnapshot.privateSession.activeTabId,
-                                    initialShowingIncognito = uiState.isViewingPrivateTabOverview,
-                                    normalRecentlyClosedTab = uiState.normalRecentlyClosedTab,
-                                    privateRecentlyClosedTab = uiState.privateRecentlyClosedTab,
-                                    isNormalTopicGroupingActive = uiState.isNormalTopicGroupingActive,
-                                    isPrivateTopicGroupingActive = uiState.isPrivateTopicGroupingActive,
-                                    onUnlockPrivateSession = authenticatePrivateTabs,
-                                    onVerifyPrivatePin = viewModel::verifyPrivatePin,
-                                    onPrivateSegmentChanged = viewModel::setViewingPrivateTabOverview,
-                                    onUndoCloseTab = { viewModel.undoCloseTab() },
-                                    onUndoCloseTabForSession = { incog -> viewModel.undoCloseTab(incog) },
-                                    onToggleLayout = {
-                                        val next = if (settings.tabOverviewLayout == TabOverviewLayout.GRID) {
-                                            TabOverviewLayout.COMPACT_LIST
-                                        } else TabOverviewLayout.GRID
-                                        viewModel.updateTabOverviewLayout(next)
-                                    },
-                                    onToggleTopicGrouping = { viewModel.toggleSmartTopicGrouping() },
-                                    onToggleTopicGroupingForSession = { incog -> viewModel.toggleSmartTopicGrouping(incog) },
-                                    onSuspendInactive = { viewModel.suspendInactiveTabsManual() },
-                                    onSuspendInactiveForSession = { incog -> viewModel.suspendInactiveTabsManual(incog) },
-                                    onSaveWorkspace = viewModel::saveWorkspace,
-                                    onRestoreWorkspace = viewModel::restoreWorkspace,
-                                    onDeleteWorkspace = viewModel::deleteWorkspace,
-                                    onSelectTab = viewModel::switchToTab,
-                                    onCloseTab = viewModel::closeTab,
-                                    onCloseAllTabs = viewModel::closeAllTabs,
-                                    onCloseOtherTabs = viewModel::closeOtherTabs,
-                                    onNewTab = { incog -> viewModel.createNewTab(isIncognito = incog) },
-                                    onBack = { viewModel.navigateBackInApp() },
-                                    activeProfile = activeProfile,
-                                    onOpenProfiles = viewModel::openProfilesDialog
-                                )
+                                // Legacy full-screen route superseded by TabOverviewSheet overlay
+                                LaunchedEffect(Unit) {
+                                    viewModel.openTabOverviewSheet()
+                                }
                             }
 
                             NovaScreen.SETTINGS -> {
@@ -770,10 +720,7 @@ fun NovaBrowserApp(
                                     },
                                     onApplyDraft = viewModel::applyWallpaperDraft,
                                     onClearCustomWallpaper = viewModel::clearCustomWallpaper,
-                                    onApplyTransparencyPreset = viewModel::applyTransparencyPreset,
-                                    onUpdateTransparency = { light, dark ->
-                                        viewModel.updateUiTransparency(light, dark)
-                                    },
+                                    onUpdateSurfaceTransparency = viewModel::updateSurfaceTransparency,
                                     onResetWallpaperDefaults = viewModel::resetWallpaperDefaults,
                                     onShowToast = viewModel::showMessage,
                                     onBack = { viewModel.navigateBackInApp() }
@@ -863,7 +810,8 @@ fun NovaBrowserApp(
                             onNewTab = { incog -> viewModel.createNewTab(isIncognito = incog) },
                             onDismiss = viewModel::dismissTabOverviewSheet,
                             activeProfile = activeProfile,
-                            onOpenProfiles = viewModel::openProfilesDialog
+                            onOpenProfiles = viewModel::openProfilesDialog,
+                            surfaceTransparency = settings.surfaceTransparency
                         )
                     }
 

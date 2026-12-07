@@ -16,11 +16,6 @@ enum class UiDensity(val label: String) {
     COMPACT("Compact")
 }
 
-enum class AddressBarPosition(val label: String) {
-    TOP("Top"),
-    BOTTOM("Bottom (One-Handed)")
-}
-
 enum class WallpaperOption(val label: String) {
     AURORA("Aurora Lavender"),
     OCEAN("Ocean Mist"),
@@ -39,14 +34,13 @@ enum class WallpaperAlignment(val label: String) {
     BOTTOM("Bottom")
 }
 
-enum class TransparencyPreset(
-    val label: String,
-    val lightAlpha: Float,
-    val darkAlpha: Float
-) {
-    DEFAULT("Default", 0.84f, 0.82f),
-    BALANCED("Balanced", 0.68f, 0.66f),
-    TRANSPARENT("Transparent", 0.50f, 0.48f)
+object SurfaceTransparencyDefaults {
+    const val MIN_ALPHA: Float = 0.35f
+    const val MAX_ALPHA: Float = 1.00f
+    const val DEFAULT_ALPHA: Float = 0.84f
+
+    fun clamp(alpha: Float): Float =
+        alpha.takeIf { it.isFinite() }?.coerceIn(MIN_ALPHA, MAX_ALPHA) ?: DEFAULT_ALPHA
 }
 
 enum class DisplayRefreshMode(
@@ -64,30 +58,6 @@ enum class DisplayRefreshMode(
 enum class TabOverviewLayout(val label: String) {
     GRID("Visual Grid"),
     COMPACT_LIST("Compact List")
-}
-
-enum class ToolbarLayoutStyle(
-    val label: String,
-    val description: String,
-    val maxQuickActions: Int
-) {
-    STANDARD("Standard", "Address pill with up to 3 quick actions", 3),
-    COMPACT("Compact Focus", "Wider URL pill with up to 2 quick actions", 2),
-    SPLIT_BAR("Split Action Bar", "Clean URL bar with dedicated quick-action bar below", 3)
-}
-
-enum class ToolbarAction(val label: String) {
-    RELOAD("Reload / Stop"),
-    READER_MODE("Reader Mode"),
-    VOICE_CONTROL("Voice Control"),
-    BOOKMARK("Bookmark"),
-    SHARE("Share"),
-    TAB_HISTORY("Tab Timeline"),
-    DESKTOP_MODE("Desktop Site"),
-    FIND_IN_PAGE("Find in Page"),
-    TRANSLATE("Translate"),
-    NEW_TAB("New Tab"),
-    DOWNLOADS("Downloads")
 }
 
 @JsonClass(generateAdapter = true)
@@ -287,15 +257,6 @@ enum class QuickLinkItem(val label: String) {
     SETTINGS("Settings")
 }
 
-object ToolbarConfigDefaults {
-    val DEFAULT_ORDER: List<ToolbarAction> = listOf(
-        ToolbarAction.RELOAD,
-        ToolbarAction.BOOKMARK
-    )
-    const val MAX_QUICK_ACTIONS = 3
-    const val MIN_QUICK_ACTIONS = 1
-}
-
 data class BrowserSettings(
     // Profile
     val activeProfileId: String = "default",
@@ -308,8 +269,6 @@ data class BrowserSettings(
     val uiDensity: UiDensity = UiDensity.COMFORTABLE,
     val smoothAnimations: Boolean = true,
     val displayRefreshMode: DisplayRefreshMode = DisplayRefreshMode.SYSTEM_DEFAULT,
-    val addressBarPosition: AddressBarPosition = AddressBarPosition.BOTTOM,
-    val toolbarLayoutStyle: ToolbarLayoutStyle = ToolbarLayoutStyle.STANDARD,
     val wallpaperOption: WallpaperOption = WallpaperOption.AURORA,
     val wallpaperPresetId: String = "AURORA_LAVENDER",
     val wallpaperCustomPath: String = "",
@@ -322,11 +281,8 @@ data class BrowserSettings(
     val wallpaperDimAlpha: Float = 0.14f,
     val wallpaperBlurDp: Float = 0.0f,
     val wallpaperOverlayOpacity: Float = 0.18f,
-    val uiOpacityLight: Float = TransparencyPreset.DEFAULT.lightAlpha,
-    val uiOpacityDark: Float = TransparencyPreset.DEFAULT.darkAlpha,
+    val surfaceTransparency: Float = SurfaceTransparencyDefaults.DEFAULT_ALPHA,
     val tabOverviewLayout: TabOverviewLayout = TabOverviewLayout.GRID,
-    val toolbarActionOrder: List<ToolbarAction> = ToolbarConfigDefaults.DEFAULT_ORDER,
-    val toolbarActions: Set<ToolbarAction> = ToolbarConfigDefaults.DEFAULT_ORDER.toSet(),
     val swipeNavigationEnabled: Boolean = true,
     val textZoomPercent: Int = 100,
     val forceDarkWebContent: Boolean = false,

@@ -644,19 +644,24 @@ fun NovaControlCenterSheet(
         }
     }
 
+    val sheetAlpha = (settings.surfaceTransparency.coerceIn(0.35f, 1.00f) + 0.08f).coerceAtMost(1.0f)
+
     if (tab.isIncognito) {
         NovaPrivateOledTheme {
             NovaModalBottomSheet(
                 onDismissRequest = onDismiss,
-                containerColor = PrivateOledSurfaceLow,
-                contentColor = AmoledOnSurface
+                containerColor = PrivateOledSurfaceLow.copy(alpha = sheetAlpha),
+                contentColor = AmoledOnSurface,
+                surfaceTransparency = settings.surfaceTransparency
             ) {
                 sheetContent()
             }
         }
     } else {
         NovaModalBottomSheet(
-            onDismissRequest = onDismiss
+            onDismissRequest = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = sheetAlpha),
+            surfaceTransparency = settings.surfaceTransparency
         ) {
             sheetContent()
         }

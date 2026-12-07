@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,6 +69,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -165,14 +167,14 @@ fun NovaSearchBarPill(
     query: String = "",
     isPrivate: Boolean = false,
     containerColor: Color = if (LocalNovaGlass.current.isDark || isPrivate) {
-        Color(0xFF1E2025).copy(alpha = 0.88f)
+        Color(0xFF1E2025).copy(alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f))
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f))
     },
     borderColor: Color = if (LocalNovaGlass.current.isDark || isPrivate) {
-        Color.White.copy(alpha = 0.14f)
+        Color.White.copy(alpha = 0.22f)
     } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
     },
     onClick: (() -> Unit)? = null,
     leadingContent: @Composable (() -> Unit)? = null,
@@ -601,9 +603,12 @@ fun NovaModalBottomSheet(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    surfaceTransparency: Float = LocalNovaGlass.current.uiOpacity,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val shouldApplyBackdropBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        surfaceTransparency < 0.95f
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
@@ -612,14 +617,24 @@ fun NovaModalBottomSheet(
         contentColor = contentColor,
         modifier = modifier
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .navigationBarsPadding()
-                .padding(horizontal = NovaSpacing.xl, vertical = NovaSpacing.sm),
-            content = content
-        )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (shouldApplyBackdropBlur) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(containerColor.copy(alpha = (containerColor.alpha * 0.35f).coerceIn(0.12f, 0.45f)))
+                        .blur(12.dp)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .navigationBarsPadding()
+                    .padding(horizontal = NovaSpacing.xl, vertical = NovaSpacing.sm),
+                content = content
+            )
+        }
     }
 }
 

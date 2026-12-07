@@ -743,9 +743,21 @@ fun HomeScreen(
                         )
                     }
 
+                    val homeSearchAlpha = settings.surfaceTransparency.coerceIn(0.35f, 1.00f)
+                    val homeSearchBaseColor = if (glass.isDark || isIncognito) {
+                        Color(0xFF1E2025)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
                     NovaSearchBarPill(
                         placeholder = if (isIncognito) "Search privately" else "Search or URL",
                         isPrivate = isIncognito,
+                        containerColor = homeSearchBaseColor.copy(alpha = homeSearchAlpha),
+                        borderColor = if (glass.isDark || isIncognito) {
+                            Color.White.copy(alpha = 0.22f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                        },
                         onClick = onOpenSearchFocus,
                         modifier = Modifier
                             .weight(1f)

@@ -38,9 +38,6 @@ class SettingsRepository(private val context: Context) {
         val UI_DENSITY = stringPreferencesKey("ui_density")
         val SMOOTH_ANIMATIONS = booleanPreferencesKey("smooth_animations")
         val DISPLAY_REFRESH_MODE = stringPreferencesKey("display_refresh_mode")
-        val ADDRESS_BAR_POSITION = stringPreferencesKey("address_bar_position")
-        val UI_3_BOTTOM_BAR_MIGRATED = booleanPreferencesKey("ui_3_bottom_bar_migrated")
-        val TOOLBAR_LAYOUT_STYLE = stringPreferencesKey("toolbar_layout_style")
         val WALLPAPER_OPTION = stringPreferencesKey("wallpaper_option")
         val WALLPAPER_PRESET_ID = stringPreferencesKey("wallpaper_preset_id")
         val WALLPAPER_CUSTOM_PATH = stringPreferencesKey("wallpaper_custom_path")
@@ -53,11 +50,11 @@ class SettingsRepository(private val context: Context) {
         val WALLPAPER_DIM_ALPHA = floatPreferencesKey("wallpaper_dim_alpha")
         val WALLPAPER_BLUR_DP = floatPreferencesKey("wallpaper_blur_dp")
         val WALLPAPER_OVERLAY_OPACITY = floatPreferencesKey("wallpaper_overlay_opacity")
-        val UI_OPACITY_LIGHT = floatPreferencesKey("ui_opacity_light")
-        val UI_OPACITY_DARK = floatPreferencesKey("ui_opacity_dark")
+        val SURFACE_TRANSPARENCY = floatPreferencesKey("surface_transparency")
+        // Legacy read-only fallback keys for safe upgrades from older preferences
+        val LEGACY_UI_OPACITY_LIGHT = floatPreferencesKey("ui_opacity_light")
+        val LEGACY_UI_OPACITY_DARK = floatPreferencesKey("ui_opacity_dark")
         val TAB_OVERVIEW_LAYOUT = stringPreferencesKey("tab_overview_layout")
-        val TOOLBAR_ACTIONS = stringSetPreferencesKey("toolbar_actions")
-        val TOOLBAR_ACTIONS_ORDERED = stringPreferencesKey("toolbar_actions_ordered")
         val SWIPE_NAVIGATION = booleanPreferencesKey("swipe_navigation")
         val TEXT_ZOOM_PERCENT = intPreferencesKey("text_zoom_percent")
         val FORCE_DARK_WEB = booleanPreferencesKey("force_dark_web")
@@ -130,9 +127,6 @@ class SettingsRepository(private val context: Context) {
             WallpaperOption.PURE_GRADIENT -> "PURE_SKY_GRADIENT"
         }
 
-        val resolvedToolbarOrder = resolveToolbarOrder(prefs)
-        val resolvedToolbarSet = resolvedToolbarOrder.toSet()
-
         val resolvedRefreshMode = when (val raw = prefs[Keys.DISPLAY_REFRESH_MODE]) {
             "POWER_SAVING" -> DisplayRefreshMode.STANDARD_60
             "HIGH_REFRESH" -> DisplayRefreshMode.MAXIMUM
@@ -140,6 +134,13 @@ class SettingsRepository(private val context: Context) {
             else -> runCatching { DisplayRefreshMode.valueOf(raw) }.getOrNull()
                 ?: DisplayRefreshMode.SYSTEM_DEFAULT
         }
+
+        val resolvedSurfaceTransparency = SurfaceTransparencyDefaults.clamp(
+            prefs[Keys.SURFACE_TRANSPARENCY]
+                ?: prefs[Keys.LEGACY_UI_OPACITY_LIGHT]
+                ?: prefs[Keys.LEGACY_UI_OPACITY_DARK]
+                ?: SurfaceTransparencyDefaults.DEFAULT_ALPHA
+        )
 
         val resolvedShortcuts = SearchShortcutRegistry.decodeShortcuts(prefs[Keys.SEARCH_SHORTCUTS_JSON])
 
@@ -157,12 +158,6 @@ class SettingsRepository(private val context: Context) {
                 ?: UiDensity.COMFORTABLE,
             smoothAnimations = prefs[Keys.SMOOTH_ANIMATIONS] ?: true,
             displayRefreshMode = resolvedRefreshMode,
-            addressBarPosition = prefs[Keys.ADDRESS_BAR_POSITION]?.let {
-                runCatching { AddressBarPosition.valueOf(it) }.getOrNull()
-            } ?: AddressBarPosition.BOTTOM,
-            toolbarLayoutStyle = prefs[Keys.TOOLBAR_LAYOUT_STYLE]?.let {
-                runCatching { ToolbarLayoutStyle.valueOf(it) }.getOrNull()
-            } ?: ToolbarLayoutStyle.STANDARD,
             wallpaperOption = legacyWallpaper,
             wallpaperPresetId = prefs[Keys.WALLPAPER_PRESET_ID] ?: defaultPresetFromLegacy,
             wallpaperCustomPath = prefs[Keys.WALLPAPER_CUSTOM_PATH] ?: "",
@@ -179,13 +174,10 @@ class SettingsRepository(private val context: Context) {
             wallpaperDimAlpha = (prefs[Keys.WALLPAPER_DIM_ALPHA] ?: 0.14f).coerceIn(0.0f, 0.75f),
             wallpaperBlurDp = (prefs[Keys.WALLPAPER_BLUR_DP] ?: 0.0f).coerceIn(0.0f, 24.0f),
             wallpaperOverlayOpacity = (prefs[Keys.WALLPAPER_OVERLAY_OPACITY] ?: 0.18f).coerceIn(0.0f, 0.65f),
-            uiOpacityLight = (prefs[Keys.UI_OPACITY_LIGHT] ?: TransparencyPreset.DEFAULT.lightAlpha).coerceIn(0.45f, 0.98f),
-            uiOpacityDark = (prefs[Keys.UI_OPACITY_DARK] ?: TransparencyPreset.DEFAULT.darkAlpha).coerceIn(0.42f, 0.98f),
+            surfaceTransparency = resolvedSurfaceTransparency,
             tabOverviewLayout = prefs[Keys.TAB_OVERVIEW_LAYOUT]?.let {
                 runCatching { TabOverviewLayout.valueOf(it) }.getOrNull()
             } ?: TabOverviewLayout.GRID,
-            toolbarActionOrder = resolvedToolbarOrder,
-            toolbarActions = resolvedToolbarSet,
             swipeNavigationEnabled = prefs[Keys.SWIPE_NAVIGATION] ?: true,
             textZoomPercent = (prefs[Keys.TEXT_ZOOM_PERCENT] ?: 100).coerceIn(75, 180),
             forceDarkWebContent = prefs[Keys.FORCE_DARK_WEB] ?: false,
@@ -239,30 +231,6 @@ class SettingsRepository(private val context: Context) {
         )
     }
 
-    private fun resolveToolbarOrder(prefs: Preferences): List<ToolbarAction> {
-        val orderedRaw = prefs[Keys.TOOLBAR_ACTIONS_ORDERED]
-        if (!orderedRaw.isNullOrBlank()) {
-            val parsed = orderedRaw.split(',')
-                .mapNotNull { token -> runCatching { ToolbarAction.valueOf(token.trim()) }.getOrNull() }
-                .distinct()
-                .take(ToolbarConfigDefaults.MAX_QUICK_ACTIONS)
-            if (parsed.isNotEmpty()) return parsed
-        }
-        val legacySet = prefs[Keys.TOOLBAR_ACTIONS]
-            ?.mapNotNull { runCatching { ToolbarAction.valueOf(it) }.getOrNull() }
-            ?.distinct()
-            ?.take(ToolbarConfigDefaults.MAX_QUICK_ACTIONS)
-            ?.takeIf { it.isNotEmpty() }
-        return legacySet ?: ToolbarConfigDefaults.DEFAULT_ORDER
-    }
-
-    private fun writeToolbarOrder(prefs: MutablePreferences, order: List<ToolbarAction>) {
-        val sanitized = order.distinct().take(ToolbarConfigDefaults.MAX_QUICK_ACTIONS)
-            .ifEmpty { ToolbarConfigDefaults.DEFAULT_ORDER }
-        prefs[Keys.TOOLBAR_ACTIONS_ORDERED] = sanitized.joinToString(",") { it.name }
-        prefs[Keys.TOOLBAR_ACTIONS] = sanitized.map { it.name }.toSet()
-    }
-
     suspend fun updateActiveProfileId(profileId: String) = edit {
         it[Keys.ACTIVE_PROFILE_ID] = profileId.trim().ifBlank { "default" }
     }
@@ -282,17 +250,6 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateUiDensity(density: UiDensity) = edit { it[Keys.UI_DENSITY] = density.name }
     suspend fun updateSmoothAnimations(enabled: Boolean) = edit { it[Keys.SMOOTH_ANIMATIONS] = enabled }
     suspend fun updateDisplayRefreshMode(mode: DisplayRefreshMode) = edit { it[Keys.DISPLAY_REFRESH_MODE] = mode.name }
-    suspend fun updateAddressBarPosition(pos: AddressBarPosition) = edit {
-        it[Keys.UI_3_BOTTOM_BAR_MIGRATED] = true
-        it[Keys.ADDRESS_BAR_POSITION] = pos.name
-    }
-    suspend fun ensureUi3DefaultsApplied() = edit { prefs ->
-        if (prefs[Keys.UI_3_BOTTOM_BAR_MIGRATED] != true) {
-            prefs[Keys.UI_3_BOTTOM_BAR_MIGRATED] = true
-            prefs[Keys.ADDRESS_BAR_POSITION] = AddressBarPosition.BOTTOM.name
-        }
-    }
-    suspend fun updateToolbarLayoutStyle(style: ToolbarLayoutStyle) = edit { it[Keys.TOOLBAR_LAYOUT_STYLE] = style.name }
 
     suspend fun updateWallpaper(option: WallpaperOption) = edit {
         it[Keys.WALLPAPER_OPTION] = option.name
@@ -366,54 +323,11 @@ class SettingsRepository(private val context: Context) {
         prefs[Keys.WALLPAPER_OVERLAY_OPACITY] = 0.18f
     }
 
-    suspend fun updateUiTransparency(lightAlpha: Float? = null, darkAlpha: Float? = null) = edit { prefs ->
-        lightAlpha?.let { prefs[Keys.UI_OPACITY_LIGHT] = it.coerceIn(0.45f, 0.98f) }
-        darkAlpha?.let { prefs[Keys.UI_OPACITY_DARK] = it.coerceIn(0.42f, 0.98f) }
-    }
-
-    suspend fun applyTransparencyPreset(preset: TransparencyPreset) = edit { prefs ->
-        prefs[Keys.UI_OPACITY_LIGHT] = preset.lightAlpha
-        prefs[Keys.UI_OPACITY_DARK] = preset.darkAlpha
+    suspend fun updateSurfaceTransparency(alpha: Float) = edit { prefs ->
+        prefs[Keys.SURFACE_TRANSPARENCY] = SurfaceTransparencyDefaults.clamp(alpha)
     }
 
     suspend fun updateTabOverviewLayout(layout: TabOverviewLayout) = edit { it[Keys.TAB_OVERVIEW_LAYOUT] = layout.name }
-
-    suspend fun toggleToolbarAction(action: ToolbarAction) {
-        edit { prefs ->
-            val current = resolveToolbarOrder(prefs).toMutableList()
-            if (action in current) {
-                if (current.size > ToolbarConfigDefaults.MIN_QUICK_ACTIONS) {
-                    current.remove(action)
-                }
-            } else {
-                if (current.size < ToolbarConfigDefaults.MAX_QUICK_ACTIONS) {
-                    current.add(action)
-                }
-            }
-            writeToolbarOrder(prefs, current)
-        }
-    }
-
-    suspend fun moveToolbarAction(action: ToolbarAction, direction: Int) {
-        edit { prefs ->
-            val current = resolveToolbarOrder(prefs).toMutableList()
-            val idx = current.indexOf(action)
-            if (idx < 0) return@edit
-            val targetIdx = (idx + direction).coerceIn(0, current.lastIndex)
-            if (targetIdx != idx) {
-                val item = current.removeAt(idx)
-                current.add(targetIdx, item)
-                writeToolbarOrder(prefs, current)
-            }
-        }
-    }
-
-    suspend fun resetToolbarDefaults() {
-        edit { prefs ->
-            writeToolbarOrder(prefs, ToolbarConfigDefaults.DEFAULT_ORDER)
-            prefs[Keys.TOOLBAR_LAYOUT_STYLE] = ToolbarLayoutStyle.STANDARD.name
-        }
-    }
 
     suspend fun updateSwipeNavigation(enabled: Boolean) = edit { it[Keys.SWIPE_NAVIGATION] = enabled }
     suspend fun updateTextZoom(percent: Int) = edit { it[Keys.TEXT_ZOOM_PERCENT] = percent.coerceIn(75, 180) }

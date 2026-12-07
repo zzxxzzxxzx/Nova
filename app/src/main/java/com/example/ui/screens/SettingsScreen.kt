@@ -603,7 +603,7 @@ private fun categoryLiveSummary(
     SettingsCategory.PERFORMANCE ->
         "${settings.displayRefreshMode.label} • ${if (settings.autoSuspendInactiveTabs) "Auto-suspend On" else "Auto-suspend Off"}"
     SettingsCategory.ADVANCED ->
-        "${settings.addressBarPosition.label} bar • ${settings.textZoomPercent}% zoom"
+        "${settings.tabOverviewLayout.label} • ${settings.textZoomPercent}% zoom"
     SettingsCategory.ABOUT ->
         "Version ${BuildConfig.VERSION_NAME}"
 }

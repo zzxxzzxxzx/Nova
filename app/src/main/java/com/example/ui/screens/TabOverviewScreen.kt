@@ -177,7 +177,8 @@ fun TabOverviewSheet(
     onNewTab: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     activeProfile: BrowserProfileEntity? = null,
-    onOpenProfiles: () -> Unit = {}
+    onOpenProfiles: () -> Unit = {},
+    surfaceTransparency: Float = LocalNovaGlass.current.uiOpacity
 ) {
     val activeTab = tabs.firstOrNull { it.id == activeTabId }
     var showingIncognito by remember {
@@ -191,6 +192,7 @@ fun TabOverviewSheet(
     val sheetScheme = remember(showingIncognito, outerScheme) {
         if (showingIncognito) privateOledColorScheme() else outerScheme
     }
+    val sheetAlpha = (surfaceTransparency.coerceIn(0.35f, 1.00f) + 0.08f).coerceAtMost(1.0f)
 
     MaterialTheme(
         colorScheme = sheetScheme,
@@ -199,8 +201,9 @@ fun TabOverviewSheet(
     ) {
         NovaModalBottomSheet(
             onDismissRequest = onDismiss,
-            containerColor = if (showingIncognito) PrivateOledBackground else outerScheme.surfaceContainerLow,
+            containerColor = (if (showingIncognito) PrivateOledBackground else outerScheme.surfaceContainerLow).copy(alpha = sheetAlpha),
             contentColor = if (showingIncognito) AmoledOnSurface else outerScheme.onSurface,
+            surfaceTransparency = surfaceTransparency,
             modifier = Modifier.testTag("tab_overview_sheet")
         ) {
             SpatialTabOverviewContent(
@@ -255,119 +258,6 @@ fun TabOverviewSheet(
                     .fillMaxHeight(0.86f)
             )
         }
-    }
-}
-
-@Composable
-fun TabOverviewScreen(
-    tabs: List<TabSession>,
-    activeTabId: String,
-    layout: TabOverviewLayout,
-    isTopicGroupingActive: Boolean,
-    workspaces: List<WorkspaceEntity>,
-    isPrivateSessionUnlocked: Boolean = true,
-    privateTabLockEnabled: Boolean = false,
-    hasConfiguredPin: Boolean = false,
-    recentlyClosedTab: RecentlyClosedTab? = null,
-    normalTabs: List<TabSession> = tabs.filter { !it.isIncognito },
-    privateTabs: List<TabSession> = tabs.filter { it.isIncognito },
-    activeNormalTabId: String = normalTabs.firstOrNull { it.id == activeTabId }?.id
-        ?: normalTabs.firstOrNull()?.id.orEmpty(),
-    activePrivateTabId: String? = privateTabs.firstOrNull { it.id == activeTabId }?.id
-        ?: privateTabs.lastOrNull()?.id,
-    initialShowingIncognito: Boolean? = null,
-    normalRecentlyClosedTab: RecentlyClosedTab? = recentlyClosedTab?.takeIf { !it.tab.isIncognito },
-    privateRecentlyClosedTab: RecentlyClosedTab? = recentlyClosedTab?.takeIf { it.tab.isIncognito },
-    isNormalTopicGroupingActive: Boolean = isTopicGroupingActive,
-    isPrivateTopicGroupingActive: Boolean = isTopicGroupingActive,
-    onUnlockPrivateSession: () -> Unit = {},
-    onVerifyPrivatePin: (String) -> Boolean = { false },
-    onPrivateSegmentChanged: (Boolean) -> Unit = {},
-    onUndoCloseTab: () -> Unit = {},
-    onUndoCloseTabForSession: ((Boolean) -> Unit)? = null,
-    onToggleLayout: () -> Unit,
-    onToggleTopicGrouping: () -> Unit,
-    onToggleTopicGroupingForSession: ((Boolean) -> Unit)? = null,
-    onSuspendInactive: () -> Unit,
-    onSuspendInactiveForSession: ((Boolean) -> Unit)? = null,
-    onSaveWorkspace: (String) -> Unit,
-    onRestoreWorkspace: (WorkspaceEntity) -> Unit,
-    onDeleteWorkspace: (Long) -> Unit,
-    onSelectTab: (String) -> Unit,
-    onCloseTab: (String) -> Unit,
-    onCloseAllTabs: (Boolean) -> Unit,
-    onCloseOtherTabs: (String) -> Unit = {},
-    onNewTab: (Boolean) -> Unit,
-    onBack: () -> Unit,
-    activeProfile: BrowserProfileEntity? = null,
-    onOpenProfiles: () -> Unit = {},
-    favorites: List<FavoriteEntity> = emptyList(),
-    onOpenFavoriteUrl: (String, Boolean) -> Unit = { _, _ -> }
-) {
-    val activeTab = tabs.firstOrNull { it.id == activeTabId }
-    var showingIncognito by remember {
-        mutableStateOf(initialShowingIncognito ?: (activeTab?.isIncognito ?: false))
-    }
-    LaunchedEffect(showingIncognito) {
-        onPrivateSegmentChanged(showingIncognito)
-    }
-
-    Scaffold(
-        containerColor = if (showingIncognito) PrivateOledBackground else MaterialTheme.colorScheme.background,
-        contentColor = if (showingIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onBackground,
-        contentWindowInsets = WindowInsets.safeDrawing
-    ) { innerPadding ->
-        SpatialTabOverviewContent(
-            tabs = tabs,
-            activeTabId = activeTabId,
-            layout = layout,
-            isTopicGroupingActive = isTopicGroupingActive,
-            workspaces = workspaces,
-            favorites = favorites,
-            onOpenFavoriteUrl = onOpenFavoriteUrl,
-            isPrivateSessionUnlocked = isPrivateSessionUnlocked,
-            privateTabLockEnabled = privateTabLockEnabled,
-            hasConfiguredPin = hasConfiguredPin,
-            recentlyClosedTab = recentlyClosedTab,
-            normalTabs = normalTabs,
-            privateTabs = privateTabs,
-            activeNormalTabId = activeNormalTabId,
-            activePrivateTabId = activePrivateTabId,
-            showingIncognito = showingIncognito,
-            onShowingIncognitoChange = { next ->
-                showingIncognito = next
-                onPrivateSegmentChanged(next)
-            },
-            normalRecentlyClosedTab = normalRecentlyClosedTab,
-            privateRecentlyClosedTab = privateRecentlyClosedTab,
-            isNormalTopicGroupingActive = isNormalTopicGroupingActive,
-            isPrivateTopicGroupingActive = isPrivateTopicGroupingActive,
-            onUnlockPrivateSession = onUnlockPrivateSession,
-            onVerifyPrivatePin = onVerifyPrivatePin,
-            onUndoCloseTab = onUndoCloseTab,
-            onUndoCloseTabForSession = onUndoCloseTabForSession,
-            onToggleLayout = onToggleLayout,
-            onToggleTopicGrouping = onToggleTopicGrouping,
-            onToggleTopicGroupingForSession = onToggleTopicGroupingForSession,
-            onSuspendInactive = onSuspendInactive,
-            onSuspendInactiveForSession = onSuspendInactiveForSession,
-            onSaveWorkspace = onSaveWorkspace,
-            onRestoreWorkspace = onRestoreWorkspace,
-            onDeleteWorkspace = onDeleteWorkspace,
-            onSelectTab = onSelectTab,
-            onCloseTab = onCloseTab,
-            onCloseAllTabs = onCloseAllTabs,
-            onCloseOtherTabs = onCloseOtherTabs,
-            onNewTab = onNewTab,
-            onBack = onBack,
-            backButtonContentDescription = "Back to browser",
-            activeProfile = activeProfile,
-            onOpenProfiles = onOpenProfiles,
-            horizontalPadding = NovaSpacing.lg,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        )
     }
 }
 

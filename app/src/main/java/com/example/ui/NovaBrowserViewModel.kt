@@ -77,7 +77,6 @@ import com.example.data.db.SiteDesktopPreferenceEntity
 import com.example.data.db.TabSessionEntity
 import com.example.data.db.WebNoteEntity
 import com.example.data.db.WorkspaceEntity
-import com.example.data.settings.AddressBarPosition
 import com.example.data.settings.BrowserSettings
 import com.example.data.settings.DisplayRefreshMode
 import com.example.data.settings.QuickLinkItem
@@ -88,10 +87,6 @@ import com.example.data.settings.SearchShortcutValidationResult
 import com.example.data.settings.SettingsRepository
 import com.example.data.settings.TabOverviewLayout
 import com.example.data.settings.ThemeMode
-import com.example.data.settings.ToolbarAction
-import com.example.data.settings.ToolbarConfigDefaults
-import com.example.data.settings.ToolbarLayoutStyle
-import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.UiDensity
 import com.example.data.settings.WallpaperOption
 import com.example.diagnostics.DiagnosticCategory
@@ -1185,9 +1180,6 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             dataRepository.setActiveProfileId(effectiveProfileId)
 
             webViewPool.updateSettings(initialSettings)
-            if (initialSettings.addressBarPosition != AddressBarPosition.BOTTOM) {
-                viewModelScope.launch { settingsRepository.ensureUi3DefaultsApplied() }
-            }
             _uiState.update {
                 val effectivePrivateLock = initialSettings.privateTabLockEnabled || settings.value.privateTabLockEnabled
                 it.copy(
@@ -2339,14 +2331,11 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                         }
                         syncUiSessionMirrors(snap)
                     } else {
-                        // Stay in Private empty overview until user explicitly navigates out of Private mode
-                        navigationHistory.push(NavDestination.TabOverview)
+                        // Stay in Private empty overview sheet until user explicitly navigates out of Private mode
                         _uiState.update {
                             it.copy(
-                                currentScreen = NovaScreen.TAB_OVERVIEW,
-                                navigationDepth = navigationHistory.depth(),
-                                selectedSettingsCategory = null,
-                                highlightedSettingKey = null,
+                                isTabOverviewSheetVisible = true,
+                                isControlCenterVisible = false,
                                 omniboxQuery = "",
                                 isOmniboxCollapsed = false,
                                 isViewingPrivateTabOverview = true
@@ -2504,13 +2493,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     syncUiSessionMirrors(outcome.snapshot)
                 } else {
-                    navigationHistory.push(NavDestination.TabOverview)
                     _uiState.update {
                         it.copy(
-                            currentScreen = NovaScreen.TAB_OVERVIEW,
-                            navigationDepth = navigationHistory.depth(),
-                            selectedSettingsCategory = null,
-                            highlightedSettingKey = null,
+                            isTabOverviewSheetVisible = true,
+                            isControlCenterVisible = false,
                             omniboxQuery = "",
                             isOmniboxCollapsed = false,
                             isViewingPrivateTabOverview = true
@@ -4151,22 +4137,6 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    // Phase 1B: Custom Toolbar
-    fun updateToolbarLayoutStyle(style: ToolbarLayoutStyle) {
-        viewModelScope.launch { settingsRepository.updateToolbarLayoutStyle(style) }
-    }
-
-    fun moveToolbarAction(action: ToolbarAction, direction: Int) {
-        viewModelScope.launch { settingsRepository.moveToolbarAction(action, direction) }
-    }
-
-    fun resetToolbarDefaults() {
-        viewModelScope.launch {
-            settingsRepository.resetToolbarDefaults()
-            showMessage("Toolbar restored to defaults")
-        }
-    }
-
     // Phase 1C: Search Engine Shortcuts
     fun openSearchShortcutsDialog() {
         _uiState.update { it.copy(isSearchShortcutsDialogVisible = true) }
@@ -4891,21 +4861,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun updateCustomAccentHex(hex: Long) = viewModelScope.launch { settingsRepository.updateCustomAccentHex(hex) }
     fun updateUiDensity(d: UiDensity) = viewModelScope.launch { settingsRepository.updateUiDensity(d) }
     fun updateSmoothAnimations(v: Boolean) = viewModelScope.launch { settingsRepository.updateSmoothAnimations(v) }
-    fun updateAddressBarPosition(p: AddressBarPosition) = viewModelScope.launch { settingsRepository.updateAddressBarPosition(p) }
     fun updateWallpaper(w: WallpaperOption) = viewModelScope.launch { settingsRepository.updateWallpaper(w) }
     fun updateTabOverviewLayout(l: TabOverviewLayout) = viewModelScope.launch { settingsRepository.updateTabOverviewLayout(l) }
-    fun toggleToolbarAction(a: ToolbarAction) {
-        val current = settings.value.toolbarActions
-        if (a in current && current.size <= ToolbarConfigDefaults.MIN_QUICK_ACTIONS) {
-            showMessage("At least ${ToolbarConfigDefaults.MIN_QUICK_ACTIONS} quick action must remain on the toolbar")
-            return
-        }
-        if (a !in current && current.size >= ToolbarConfigDefaults.MAX_QUICK_ACTIONS) {
-            showMessage("Up to ${ToolbarConfigDefaults.MAX_QUICK_ACTIONS} quick actions allowed — deselect one first")
-            return
-        }
-        viewModelScope.launch { settingsRepository.toggleToolbarAction(a) }
-    }
     fun updateSwipeNavigation(v: Boolean) = viewModelScope.launch { settingsRepository.updateSwipeNavigation(v) }
     fun updateTextZoom(pct: Int) = viewModelScope.launch { settingsRepository.updateTextZoom(pct) }
     fun updateForceDarkWebContent(v: Boolean) = viewModelScope.launch { settingsRepository.updateForceDarkWebContent(v) }
@@ -5090,11 +5047,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun resetWallpaperDefaults() =
         viewModelScope.launch { settingsRepository.resetWallpaperDefaults() }
 
-    fun updateUiTransparency(lightAlpha: Float? = null, darkAlpha: Float? = null) =
-        viewModelScope.launch { settingsRepository.updateUiTransparency(lightAlpha, darkAlpha) }
-
-    fun applyTransparencyPreset(preset: TransparencyPreset) =
-        viewModelScope.launch { settingsRepository.applyTransparencyPreset(preset) }
+    fun updateSurfaceTransparency(alpha: Float) =
+        viewModelScope.launch { settingsRepository.updateSurfaceTransparency(alpha) }
 
     fun viewModelScopeAddRule(domain: String, isException: Boolean) =
         viewModelScope.launch { dataRepository.addBlockRule(domain, isException) }
