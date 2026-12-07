@@ -1,7 +1,6 @@
 package com.example.diagnostics
 
 import android.Manifest
-import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager

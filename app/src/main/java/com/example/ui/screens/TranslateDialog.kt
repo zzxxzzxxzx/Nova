@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import com.example.browser.QuickTranslationEngine
 import com.example.browser.QuickTranslationState
 import com.example.ui.theme.LocalNovaGlass
-import com.example.ui.theme.contrastOn
 
 @Composable
 fun TranslatePageDialog(

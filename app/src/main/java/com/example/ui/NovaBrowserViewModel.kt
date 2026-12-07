@@ -14,8 +14,6 @@ import android.webkit.WebChromeClient
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import com.example.automation.AutomationExecutionState
 import com.example.automation.AutomationSafetyPolicy
 import com.example.automation.AutomationStep
@@ -28,7 +26,6 @@ import com.example.browser.ClipboardFilterDecision
 import com.example.browser.ClipboardPrivacyFilter
 import com.example.browser.FullPageCaptureEngine
 import com.example.browser.FullPageCaptureProgress
-import com.example.browser.FullPageCaptureResult
 import com.example.browser.LinkPreviewFetcher
 import com.example.browser.NormalSessionBackend
 import com.example.browser.NormalSessionCodec
@@ -148,12 +145,10 @@ import kotlinx.coroutines.withContext
 import com.example.data.db.PermissionPolicy
 import com.example.data.db.SitePermissionEntity
 import com.example.data.db.SitePermissionType
-import com.example.media.NovaMediaLifecycleManager
 import com.example.performance.AdaptiveMemoryManager
 import com.example.security.PrivacyUrlCleaner
 import com.example.security.SitePermissionManager
 import java.io.File
-import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -189,7 +184,6 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     private val suggestionsClient = SearchSuggestionsClient()
     val downloadManager = NovaDownloadManager(application, dataRepository, safeBrowsingChecker)
     val sitePermissionManager = SitePermissionManager(application, dataRepository, viewModelScope)
-    val mediaLifecycleManager = NovaMediaLifecycleManager(application)
     val mediaLibraryManager = MediaLibraryManager(application, dataRepository)
 
     val settings: StateFlow<BrowserSettings> = settingsRepository.settingsFlow
@@ -4389,7 +4383,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             val updatedSiteMap = siteDesktopPreferences.value
                 .associateBy { it.domain }
                 .toMutableMap()
-            if (!nextExempt && existing != null &&
+            if (!nextExempt &&
                 existing.compatProfile == "DEFAULT" &&
                 !existing.desktopEnabled &&
                 !existing.forceZoom &&

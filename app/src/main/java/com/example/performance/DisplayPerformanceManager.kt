@@ -280,13 +280,10 @@ object DisplayPerformanceManager {
         val targetModeId = chosenMode?.modeId ?: 0
         val targetRate = when (effectiveMode) {
             DisplayRefreshMode.SYSTEM_DEFAULT -> 0f
-            else -> chosenMode?.refreshRate ?: when (effectiveMode) {
-                DisplayRefreshMode.STANDARD_60 -> 60f
-                DisplayRefreshMode.HIGH_90 -> 90f
-                DisplayRefreshMode.ULTRA_120 -> 120f
-                DisplayRefreshMode.MAXIMUM -> snapshot.maxSupportedRefreshRateHz
-                else -> 0f
-            }
+            DisplayRefreshMode.STANDARD_60 -> chosenMode?.refreshRate ?: 60f
+            DisplayRefreshMode.HIGH_90 -> chosenMode?.refreshRate ?: 90f
+            DisplayRefreshMode.ULTRA_120 -> chosenMode?.refreshRate ?: 120f
+            DisplayRefreshMode.MAXIMUM -> chosenMode?.refreshRate ?: snapshot.maxSupportedRefreshRateHz
         }
 
         val currentParams = window.attributes

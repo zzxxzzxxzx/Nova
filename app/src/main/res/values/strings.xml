@@ -1,24 +1,5 @@
 <resources>
     <string name="app_name">NOVA Browser</string>
-    <string name="nova_wordmark">NOVA</string>
-    <string name="search_hint">Search or type URL</string>
-    <string name="incognito">Incognito</string>
-    <string name="bookmarks">Bookmarks</string>
-    <string name="history">History</string>
-    <string name="adblock">AdBlock</string>
-    <string name="settings">Settings</string>
-    <string name="new_tab">New Tab</string>
-    <string name="all_tabs">All Tabs</string>
-    <string name="favorites">Favorites</string>
-    <string name="add_favorite">Add</string>
-    <string name="normal_tabs">Normal Tabs</string>
-    <string name="incognito_tabs">Incognito Tabs</string>
-    <string name="close_all">Close all</string>
-    <string name="search_tabs">Search tabs</string>
-    <string name="security_dashboard">Security Dashboard</string>
-    <string name="downloads">Downloads</string>
-    <string name="qr_scanner">Scan QR Code</string>
-    <string name="voice_search">Voice Search</string>
     <string name="privacy_policy_text">NOVA Browser processes browsing history, bookmarks, notes, and download records locally on your device. Private Incognito tabs use isolated WebView storage that is wiped immediately when closed and can be protected by biometric/device credential lock.</string>
     <string name="open_source_licenses_text">NOVA Browser is built with Android Jetpack Compose, Material 3, AndroidX WebKit, Room, DataStore, OkHttp, Coil, CameraX, ML Kit Barcode Scanning, ZXing Core, and AndroidX Biometric.</string>
 </resources>

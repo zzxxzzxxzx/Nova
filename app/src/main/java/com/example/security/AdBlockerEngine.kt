@@ -1,6 +1,5 @@
 package com.example.security
 
-import android.net.Uri
 import android.webkit.WebResourceResponse
 import com.example.data.db.CustomBlockRuleEntity
 import kotlinx.coroutines.flow.MutableStateFlow
