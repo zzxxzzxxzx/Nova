@@ -338,14 +338,16 @@ fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
+            .minimumInteractiveComponentSize()
             .clip(MaterialTheme.shapes.small)
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(vertical = NovaSpacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -360,7 +362,7 @@ fun SettingsSwitchRow(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = subtitle,
@@ -368,7 +370,7 @@ fun SettingsSwitchRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -544,10 +546,16 @@ fun SettingsCategorySubpage(
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "dynamic_color") {
+                    val supportsDynamicColor = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
                     SettingsSwitchRow(
-                        title = "Dynamic Color (Android 12+)",
-                        subtitle = "Adapt accent palette to device wallpaper",
-                        checked = settings.dynamicColor,
+                        title = "Material You Dynamic Color",
+                        subtitle = if (supportsDynamicColor) {
+                            "Adapt palette & surface tones to your device wallpaper (Android 12+)"
+                        } else {
+                            "Requires Android 12+ • Using NOVA Oceanic Blue brand palette"
+                        },
+                        checked = settings.useDynamicMaterialYouColor,
+                        enabled = supportsDynamicColor,
                         onCheckedChange = viewModel::updateDynamicColor
                     )
                 }
@@ -626,6 +634,7 @@ fun SettingsCategorySubpage(
                             Surface(
                                 modifier = Modifier
                                     .size(40.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .clickable { showCustomColorDialog = true }
                                     .testTag("accent_custom_picker_button"),
@@ -680,16 +689,10 @@ fun SettingsCategorySubpage(
                     val displayPercent = (sliderAlpha * 100f).roundToInt()
                     val isNonDefault = abs(sliderAlpha - SurfaceTransparencyDefaults.DEFAULT_ALPHA) > 0.005f
                     val isDarkSurface = LocalNovaGlass.current.isDark
-                    val previewBaseColor = if (isDarkSurface) {
-                        Color(0xFF1E2025)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    }
-                    val previewBorderColor = if (isDarkSurface) {
-                        Color.White.copy(alpha = 0.22f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                    }
+                    val previewBaseColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    val previewBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(
+                        alpha = if (isDarkSurface) 0.72f else 0.65f
+                    )
 
                     Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Row(
@@ -752,19 +755,11 @@ fun SettingsCategorySubpage(
                                 .clip(MaterialTheme.shapes.medium)
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = if (isDarkSurface) {
-                                            listOf(
-                                                Color(0xFF1D4ED8),
-                                                Color(0xFF7C3AED),
-                                                Color(0xFF0F766E)
-                                            )
-                                        } else {
-                                            listOf(
-                                                Color(0xFF60A5FA),
-                                                Color(0xFFA78BFA),
-                                                Color(0xFF34D399)
-                                            )
-                                        }
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            MaterialTheme.colorScheme.tertiary,
+                                            MaterialTheme.colorScheme.secondary
+                                        )
                                     )
                                 )
                                 .padding(horizontal = NovaSpacing.md)
@@ -1660,6 +1655,10 @@ fun SettingsCategorySubpage(
         )
         AlertDialog(
             onDismissRequest = { showCustomAdBlockListDialog = false },
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Custom filter list") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
@@ -1761,7 +1760,10 @@ private fun CustomAccentColorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text("Custom Accent Color", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {

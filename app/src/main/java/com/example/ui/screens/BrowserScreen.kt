@@ -311,8 +311,8 @@ fun BrowserWebViewScreen(
     } else {
         MaterialTheme.colorScheme.background
     }
-    val omniboxBaseSurface = if (isDarkCapsule) {
-        Color(0xFF1E2025)
+    val omniboxBaseSurface = if (tab.isIncognito) {
+        PrivateOledSurfaceHigh
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
@@ -323,7 +323,7 @@ fun BrowserWebViewScreen(
     }
     val omniboxContentColor = (if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface).copy(alpha = 1f)
     val omniboxBorderColor = when {
-        isDarkCapsule -> Color.White.copy(alpha = 0.22f)
+        isDarkCapsule -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
         siteTintColor != null -> lerp(MaterialTheme.colorScheme.outlineVariant, siteTintColor, 0.22f).copy(alpha = 0.65f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
     }
@@ -947,6 +947,7 @@ fun BrowserWebViewScreen(
         val host = BrowserUrlUtils.extractDisplayHost(tab.url)
         AlertDialog(
             onDismissRequest = { showSecurityInfoDialog = false },
+            shape = MaterialTheme.shapes.extraLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1261,6 +1262,7 @@ fun BrowserWebViewScreen(
     longPressedImageUrl?.let { imageUrl ->
         AlertDialog(
             onDismissRequest = { longPressedImageUrl = null },
+            shape = MaterialTheme.shapes.extraLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1345,17 +1347,15 @@ fun NovaGestureOmnibox(
     isOmniboxCollapsed: Boolean = false,
     isFindInPageVisible: Boolean = false,
     isControlCenterVisible: Boolean = false,
-    surfaceColor: Color = if (LocalNovaGlass.current.isDark || tab.isIncognito) {
-        Color(0xFF1E2025).copy(alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f))
+    surfaceColor: Color = (if (tab.isIncognito) {
+        PrivateOledSurfaceHigh
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f))
-    },
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }).copy(alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f)),
     contentColor: Color = (if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface).copy(alpha = 1f),
-    borderColor: Color = if (LocalNovaGlass.current.isDark || tab.isIncognito) {
-        Color.White.copy(alpha = 0.22f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-    },
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(
+        alpha = if (LocalNovaGlass.current.isDark || tab.isIncognito) 0.72f else 0.65f
+    ),
     onFocusAddressBar: () -> Unit,
     onOpenSecurityInfo: () -> Unit,
     onOpenScheduledRefresh: () -> Unit = {},

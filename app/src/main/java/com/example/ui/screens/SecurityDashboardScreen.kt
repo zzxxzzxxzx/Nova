@@ -37,7 +37,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
-import androidx.compose.material.icons.outlined.Rule
+import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -50,7 +50,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -100,7 +103,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SecurityDashboardScreen(
     settings: BrowserSettings,
@@ -177,7 +180,10 @@ fun SecurityDashboardScreen(
         )
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
@@ -185,6 +191,7 @@ fun SecurityDashboardScreen(
                 title = "Security Dashboard",
                 subtitle = activeSessionLabel,
                 navigationIconModifier = Modifier.testTag("security_back_button"),
+                scrollBehavior = scrollBehavior,
                 onNavigateBack = onBack
             )
         }
@@ -961,7 +968,7 @@ fun SecurityDashboardScreen(
                 NovaSectionCard(
                     title = "Custom Blocklist & Exceptions",
                     subtitle = "User-defined domain allow/block rules",
-                    icon = Icons.Outlined.Rule
+                    icon = Icons.AutoMirrored.Outlined.Rule
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.md)) {
                         NovaTextField(

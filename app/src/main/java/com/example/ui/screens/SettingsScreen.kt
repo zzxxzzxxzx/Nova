@@ -43,7 +43,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -80,6 +83,7 @@ import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.novaOutlinedTextFieldColors
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: BrowserSettings,
@@ -155,7 +159,11 @@ fun SettingsScreen(
         }
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val animationsEnabled = com.example.ui.theme.NovaMotion.rememberAnimationsEnabled()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
@@ -164,6 +172,7 @@ fun SettingsScreen(
                 subtitle = if (activeCategory != null) "Settings" else null,
                 navigationContentDescription = if (activeCategory != null) "Back to Settings" else "Back",
                 navigationIconModifier = Modifier.testTag("settings_back_button"),
+                scrollBehavior = scrollBehavior,
                 onNavigateBack = {
                     if (activeCategory != null) {
                         if (onSelectCategory != null) {
@@ -196,7 +205,7 @@ fun SettingsScreen(
                     .testTag("settings_scroll_container"),
                 verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)
             ) {
-                val animMs = if (settings.smoothAnimations) 180 else 0
+                val animMs = if (animationsEnabled) 180 else 0
                 AnimatedContent(
                     targetState = activeCategory,
                     transitionSpec = {

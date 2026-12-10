@@ -338,4 +338,8 @@ data class BrowserSettings(
     val lastSecurityCheckTimestamp: Long = 0L,
     // Session restore JSON
     val savedSessionJson: String = ""
-)
+) {
+    /** Semantic alias for Material You Android 12+ dynamic color toggle. */
+    val useDynamicMaterialYouColor: Boolean
+        get() = dynamicColor
+}

@@ -244,6 +244,7 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun updateThemeMode(mode: ThemeMode) = edit { it[Keys.THEME_MODE] = mode.name }
     suspend fun updateDynamicColor(enabled: Boolean) = edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    suspend fun updateUseDynamicMaterialYouColor(enabled: Boolean) = updateDynamicColor(enabled)
     suspend fun updateDynamicSiteTint(enabled: Boolean) = edit { it[Keys.DYNAMIC_SITE_TINT_ENABLED] = enabled }
     suspend fun updateAccentPalette(palette: AccentPalette) = edit {
         it[Keys.ACCENT_PALETTE] = palette.name

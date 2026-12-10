@@ -44,7 +44,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -90,7 +93,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun WallpaperStudioScreen(
     settings: BrowserSettings,
@@ -203,7 +206,10 @@ fun WallpaperStudioScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> handleImportedUri(uri) }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             NovaTopAppBar(
@@ -211,6 +217,7 @@ fun WallpaperStudioScreen(
                 subtitle = "${WallpaperCatalog.presets.size} wallpapers • ${WallpaperCategory.entries.size - 1} categories",
                 onNavigateBack = onBack,
                 navigationIconModifier = Modifier.testTag("wallpaper_studio_back_button"),
+                scrollBehavior = scrollBehavior,
                 actions = {
                     TextButton(
                         onClick = {
@@ -330,7 +337,7 @@ fun WallpaperStudioScreen(
                                             text = "NOVA",
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 shadow = if (glass.isDark) {
-                                                    Shadow(Color(0xCC000000), Offset(0f, 1.5f), 5f)
+                                                    Shadow(MaterialTheme.colorScheme.scrim.copy(alpha = 0.8f), Offset(0f, 1.5f), 5f)
                                                 } else null
                                             ),
                                             color = MaterialTheme.colorScheme.onBackground,

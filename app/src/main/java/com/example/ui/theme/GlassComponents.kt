@@ -85,7 +85,7 @@ fun NovaOrbLogo(
     accent: Color = MaterialTheme.colorScheme.primary
 ) {
     val isIncognito = LocalNovaGlass.current.isIncognito
-    val secondaryTone = if (isIncognito) Color(0xFF7C3AED) else Color(0xFF38BDF8)
+    val secondaryTone = if (isIncognito) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height

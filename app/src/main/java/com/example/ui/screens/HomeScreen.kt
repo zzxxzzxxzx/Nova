@@ -182,10 +182,11 @@ fun HomeScreen(
         }
     }
 
-    val wallpaperTextShadow = remember(glass.isDark) {
+    val scrimShadowColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.6f)
+    val wallpaperTextShadow = remember(glass.isDark, scrimShadowColor) {
         if (glass.isDark) {
             Shadow(
-                color = Color(0x99000000),
+                color = scrimShadowColor,
                 offset = Offset(0f, 1.5f),
                 blurRadius = 4f
             )
@@ -729,7 +730,7 @@ fun HomeScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 38.dp, height = 48.dp)
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
                             .clickable(onClick = onOpenBookmarks)
                             .testTag("home_bookmarks_button"),
@@ -744,8 +745,8 @@ fun HomeScreen(
                     }
 
                     val homeSearchAlpha = settings.surfaceTransparency.coerceIn(0.35f, 1.00f)
-                    val homeSearchBaseColor = if (glass.isDark || isIncognito) {
-                        Color(0xFF1E2025)
+                    val homeSearchBaseColor = if (isIncognito) {
+                        PrivateOledSurfaceHigh
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHigh
                     }
@@ -753,11 +754,9 @@ fun HomeScreen(
                         placeholder = if (isIncognito) "Search privately" else "Search or URL",
                         isPrivate = isIncognito,
                         containerColor = homeSearchBaseColor.copy(alpha = homeSearchAlpha),
-                        borderColor = if (glass.isDark || isIncognito) {
-                            Color.White.copy(alpha = 0.22f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                        },
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(
+                            alpha = if (glass.isDark || isIncognito) 0.72f else 0.65f
+                        ),
                         onClick = onOpenSearchFocus,
                         modifier = Modifier
                             .weight(1f)
@@ -767,6 +766,7 @@ fun HomeScreen(
                                 Surface(
                                     modifier = Modifier
                                         .height(38.dp)
+                                        .minimumInteractiveComponentSize()
                                         .clip(CircleShape)
                                         .clickable { showEngineMenu = true }
                                         .testTag("search_engine_selector"),
@@ -843,7 +843,7 @@ fun HomeScreen(
                         trailingContent = {
                             Box(
                                 modifier = Modifier
-                                    .size(width = 34.dp, height = 44.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .clickable(onClick = onOpenQrScanner)
                                     .testTag("home_qr_button"),
@@ -858,7 +858,7 @@ fun HomeScreen(
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(width = 34.dp, height = 44.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .clickable(onClick = onOpenVoiceSearch)
                                     .testTag("home_voice_button"),
@@ -877,7 +877,7 @@ fun HomeScreen(
                     // Tabs Counter Button (matching NovaGestureOmnibox tab badge)
                     Box(
                         modifier = Modifier
-                            .size(width = 38.dp, height = 48.dp)
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
                             .clickable(onClick = onOpenTabOverview)
                             .testTag("home_tabs_button"),
@@ -910,7 +910,7 @@ fun HomeScreen(
                     Box {
                         Box(
                             modifier = Modifier
-                                .size(width = 38.dp, height = 48.dp)
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
                                 .clickable { showMoreMenu = true }
                                 .testTag("home_more_button"),

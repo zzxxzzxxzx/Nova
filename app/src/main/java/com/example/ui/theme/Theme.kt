@@ -155,7 +155,7 @@ fun privateOledColorScheme(): ColorScheme {
         surfaceContainerLow = PrivateOledSurfaceLow,
         surfaceContainer = PrivateOledSurface,
         surfaceContainerHigh = PrivateOledSurfaceHigh,
-        surfaceContainerHighest = Color(0xFF232B39),
+        surfaceContainerHighest = PrivateOledSurfaceHighest,
         surfaceVariant = PrivateOledSurfaceHigh,
         onBackground = AmoledOnSurface,
         onSurface = AmoledOnSurface,
@@ -274,7 +274,7 @@ fun NovaBrowserTheme(
                 surfaceContainerLow = PrivateOledSurfaceLow,
                 surfaceContainer = PrivateOledSurface,
                 surfaceContainerHigh = PrivateOledSurfaceHigh,
-                surfaceContainerHighest = Color(0xFF232B39),
+                surfaceContainerHighest = PrivateOledSurfaceHighest,
                 surfaceVariant = PrivateOledSurfaceHigh,
                 onBackground = AmoledOnSurface,
                 onSurface = AmoledOnSurface,
@@ -295,36 +295,14 @@ fun NovaBrowserTheme(
             if (useDark) {
                 val dyn = dynamicDarkColorScheme(context)
                 val resolvedPrimary = resolveAdaptiveAccent(dyn.primary, isDark = true)
-                val resolvedContainer = lerp(Color(0xFF0B111E), dyn.primaryContainer, 0.62f)
-                val resolvedSecContainer = lerp(Color(0xFF0B111E), dyn.secondaryContainer, 0.62f)
                 dyn.copy(
                     primary = resolvedPrimary,
                     onPrimary = contrastOn(resolvedPrimary),
-                    primaryContainer = resolvedContainer,
-                    onPrimaryContainer = contrastOn(resolvedContainer),
+                    onPrimaryContainer = contrastOn(dyn.primaryContainer),
                     onSecondary = contrastOn(dyn.secondary),
-                    secondaryContainer = resolvedSecContainer,
-                    onSecondaryContainer = contrastOn(resolvedSecContainer),
+                    onSecondaryContainer = contrastOn(dyn.secondaryContainer),
                     onTertiary = contrastOn(dyn.tertiary),
-                    background = AmoledBlack,
-                    surface = AmoledSurface,
-                    surfaceContainerLowest = Color(0xFF060911),
-                    surfaceContainerLow = Color(0xFF0F1623),
-                    surfaceContainer = Color(0xFF151E2E),
-                    surfaceContainerHigh = AmoledSolidDialogBg,
-                    surfaceContainerHighest = Color(0xFF222E45),
-                    surfaceVariant = AmoledSurfaceVariant,
-                    onBackground = AmoledOnSurface,
-                    onSurface = AmoledOnSurface,
-                    onSurfaceVariant = AmoledOnSurfaceVariant,
-                    outline = AmoledOutline,
-                    outlineVariant = AmoledOutlineVariant,
-                    error = DangerRoseDark,
-                    onError = Color(0xFF0F172A),
-                    errorContainer = DangerContainerDark,
-                    onErrorContainer = Color(0xFFFEE2E2),
-                    inverseSurface = Color(0xFFF8FAFC),
-                    inverseOnSurface = Color(0xFF0F172A)
+                    onTertiaryContainer = contrastOn(dyn.tertiaryContainer)
                 )
             } else {
                 val dyn = dynamicLightColorScheme(context)
@@ -333,22 +311,8 @@ fun NovaBrowserTheme(
                     onPrimaryContainer = contrastOn(dyn.primaryContainer),
                     onSecondary = contrastOn(dyn.secondary),
                     onSecondaryContainer = contrastOn(dyn.secondaryContainer),
-                    background = NovaLightBackground,
-                    surface = NovaLightSurface,
-                    surfaceContainerLowest = NovaLightSurfaceContainerLowest,
-                    surfaceContainerLow = NovaLightSurfaceContainerLow,
-                    surfaceContainer = NovaLightSurfaceContainer,
-                    surfaceContainerHigh = NovaLightSurfaceContainerHigh,
-                    surfaceContainerHighest = NovaLightSurfaceContainerHighest,
-                    onBackground = LightOnSurface,
-                    onSurface = LightOnSurface,
-                    onSurfaceVariant = LightOnSurfaceVariant,
-                    outline = NovaLightOutline,
-                    outlineVariant = NovaLightOutlineVariant,
-                    error = DangerRoseLight,
-                    onError = Color.White,
-                    errorContainer = DangerContainerLight,
-                    onErrorContainer = Color(0xFF7F1D1D)
+                    onTertiary = contrastOn(dyn.tertiary),
+                    onTertiaryContainer = contrastOn(dyn.tertiaryContainer)
                 )
             }
         }
@@ -373,11 +337,11 @@ fun NovaBrowserTheme(
                 onTertiaryContainer = Color(0xFFD1FAE5),
                 background = AmoledBlack,
                 surface = AmoledSurface,
-                surfaceContainerLowest = Color(0xFF060911),
-                surfaceContainerLow = Color(0xFF0F1623),
-                surfaceContainer = Color(0xFF151E2E),
-                surfaceContainerHigh = AmoledSolidDialogBg,
-                surfaceContainerHighest = Color(0xFF222E45),
+                surfaceContainerLowest = AmoledSurfaceContainerLowest,
+                surfaceContainerLow = AmoledSurfaceContainerLow,
+                surfaceContainer = AmoledSurfaceContainer,
+                surfaceContainerHigh = AmoledSurfaceContainerHigh,
+                surfaceContainerHighest = AmoledSurfaceContainerHighest,
                 surfaceVariant = AmoledSurfaceVariant,
                 onBackground = AmoledOnSurface,
                 onSurface = AmoledOnSurface,
@@ -448,11 +412,7 @@ fun NovaBrowserTheme(
         onAccent = contrastOn(resolvedAccent),
         accentSoft = resolvedAccentSoft,
         onAccentSoft = baseScheme.onPrimaryContainer,
-        solidDialogBg = when {
-            isIncognito -> IncognitoSolidDialogBg
-            useDark -> AmoledSolidDialogBg
-            else -> LightSolidDialogBg
-        },
+        solidDialogBg = baseScheme.surfaceContainerHigh,
         surfaceElevated = baseScheme.surfaceContainerHigh,
         secondaryText = baseScheme.onSurfaceVariant,
         tertiaryText = if (useDark) AmoledTertiaryText else LightTertiaryText,

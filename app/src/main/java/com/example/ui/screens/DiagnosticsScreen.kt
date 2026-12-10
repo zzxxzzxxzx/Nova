@@ -45,7 +45,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,6 +83,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiagnosticsScreen(
     report: FullDiagnosticReport?,
@@ -113,13 +117,17 @@ fun DiagnosticsScreen(
         if (selectedCategory == null) entries else entries.filter { it.category == selectedCategory }
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             NovaTopAppBar(
                 title = "NOVA Diagnostics",
                 onNavigateBack = onBack,
                 navigationIconModifier = Modifier.testTag("diagnostics_back_button"),
+                scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(
                         onClick = onRunDiagnostics,
@@ -400,6 +408,7 @@ fun DiagnosticsScreen(
         }
         AlertDialog(
             onDismissRequest = { showExportConfirmDialog = false },
+            shape = MaterialTheme.shapes.extraLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,

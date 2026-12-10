@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -64,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -97,6 +99,7 @@ fun NovaTopAppBar(
     onNavigateBack: (() -> Unit)? = null,
     navigationContentDescription: String = "Back",
     navigationIconModifier: Modifier = Modifier,
+    scrollBehavior: TopAppBarScrollBehavior? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val colors = TopAppBarDefaults.topAppBarColors(
@@ -147,6 +150,7 @@ fun NovaTopAppBar(
             navigationIcon = navIcon,
             actions = actions,
             colors = colors,
+            scrollBehavior = scrollBehavior,
             modifier = modifier
         )
     } else {
@@ -155,6 +159,7 @@ fun NovaTopAppBar(
             navigationIcon = navIcon,
             actions = actions,
             colors = colors,
+            scrollBehavior = scrollBehavior,
             modifier = modifier
         )
     }
@@ -166,16 +171,12 @@ fun NovaSearchBarPill(
     placeholder: String = "Search or type URL",
     query: String = "",
     isPrivate: Boolean = false,
-    containerColor: Color = if (LocalNovaGlass.current.isDark || isPrivate) {
-        Color(0xFF1E2025).copy(alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f))
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f))
-    },
-    borderColor: Color = if (LocalNovaGlass.current.isDark || isPrivate) {
-        Color.White.copy(alpha = 0.22f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-    },
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f)
+    ),
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(
+        alpha = if (LocalNovaGlass.current.isDark || isPrivate) 0.72f else 0.65f
+    ),
     onClick: (() -> Unit)? = null,
     leadingContent: @Composable (() -> Unit)? = null,
     trailingContent: @Composable (RowScope.() -> Unit)? = null
@@ -631,6 +632,7 @@ fun NovaModalBottomSheet(
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .navigationBarsPadding()
+                    .imePadding()
                     .padding(horizontal = NovaSpacing.xl, vertical = NovaSpacing.sm),
                 content = content
             )
@@ -655,6 +657,7 @@ fun NovaAlertDialog(
     AlertDialog(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
