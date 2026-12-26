@@ -66,18 +66,17 @@ class MainActivity : FragmentActivity() {
 
         window?.decorView?.post {
             NovaDiagnostics.markFirstFrameReady()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                window?.decorView?.postDelayed({
-                    if (!isFinishing && !isDestroyed &&
-                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                        != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        runCatching {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    }
-                }, 650L)
-            }
+        }
+    }
+
+    /** Ask for notification permission in context (e.g. when a download starts), not on cold launch. */
+    fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !isFinishing && !isDestroyed &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
         }
     }
 

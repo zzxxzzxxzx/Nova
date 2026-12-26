@@ -138,6 +138,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -162,6 +166,8 @@ import com.example.data.settings.SearchShortcut
 import com.example.data.settings.SearchShortcutRegistry
 import com.example.security.SecurityCheckStatus
 import com.example.security.SecurityRiskLevel
+import com.example.ui.components.NovaModalBottomSheet
+import com.example.ui.components.NovaSegmentedControl
 import com.example.ui.theme.AmoledOnSurface
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaDimensions
@@ -176,6 +182,7 @@ import com.example.ui.theme.PrivateSecurityAccent
 import com.example.ui.theme.computeSiteTintedContainer
 import com.example.ui.theme.contrastOn
 import com.example.ui.theme.novaOutlinedTextFieldColors
+import com.example.ui.theme.reportBottomChrome
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -308,15 +315,11 @@ fun BrowserWebViewScreen(
     } else {
         MaterialTheme.colorScheme.background
     }
-    val omniboxBaseSurface = if (isDarkCapsule) {
-        Color(0xFF1E2025)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
+    val omniboxBaseSurface = MaterialTheme.colorScheme.surfaceContainerHigh
     val omniboxSurfaceColor = when {
-        tab.isIncognito -> omniboxBaseSurface.copy(alpha = 0.88f)
-        siteTintColor != null -> computeSiteTintedContainer(omniboxBaseSurface, siteTintColor, 0.10f).copy(alpha = 0.88f)
-        else -> omniboxBaseSurface.copy(alpha = 0.88f)
+        tab.isIncognito -> omniboxBaseSurface.copy(alpha = glass.uiOpacity)
+        siteTintColor != null -> computeSiteTintedContainer(omniboxBaseSurface, siteTintColor, 0.10f).copy(alpha = glass.uiOpacity)
+        else -> omniboxBaseSurface.copy(alpha = glass.uiOpacity)
     }
     val omniboxContentColor = if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface
     val omniboxBorderColor = when {
@@ -739,10 +742,15 @@ fun BrowserWebViewScreen(
                     // Edge Swipe Navigation Zones (non-intrusive 20dp edges, <= 200dp systemGestureExclusion cap)
                     if (settings.swipeNavigationEnabled && !isInPipMode) {
                         val thresholdPx = with(density) { 64.dp.toPx() }
+                        val layoutDirection = LocalLayoutDirection.current
+                        // Start the swipe zones inside the OS back-gesture region so they never fight system Back.
+                        val gestureLeft = with(density) { WindowInsets.systemGestures.getLeft(density, layoutDirection).toDp() }
+                        val gestureRight = with(density) { WindowInsets.systemGestures.getRight(density, layoutDirection).toDp() }
                         var leftDrag by remember { mutableFloatStateOf(0f) }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
+                                .padding(start = gestureLeft)
                                 .width(20.dp)
                                 .height(180.dp)
                                 .pointerInput(tab.id) {
@@ -760,6 +768,7 @@ fun BrowserWebViewScreen(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
+                                .padding(end = gestureRight)
                                 .width(20.dp)
                                 .height(180.dp)
                                 .pointerInput(tab.id) {
@@ -784,6 +793,7 @@ fun BrowserWebViewScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .reportBottomChrome()
                     .fillMaxWidth()
                     .background(Color.Transparent)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -937,27 +947,50 @@ fun BrowserWebViewScreen(
         )
     }
 
-    // Site Security & TLS Certificate Inspector Dialog
+    // Site Security & TLS Certificate Inspector Sheet
     if (showSecurityInfoDialog) {
         val host = BrowserUrlUtils.extractDisplayHost(tab.url)
-        AlertDialog(
-            onDismissRequest = { showSecurityInfoDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            icon = {
+        val normalizedDomain = remember(tab.url) { SmartDesktopResolver.normalizeDomain(tab.url) }
+        val siteRule = remember(siteDesktopPreferences, normalizedDomain) {
+            siteDesktopPreferences.firstOrNull { it.domain == normalizedDomain }
+        }
+        var selectedInspectorTab by remember(tab.url) { mutableIntStateOf(0) }
+        NovaModalBottomSheet(onDismissRequest = { showSecurityInfoDialog = false }) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(bottom = 12.dp)
+            ) {
                 Icon(
                     imageVector = if (tab.isSecureHttps && tab.sslErrorMessage == null) Icons.Outlined.Lock else Icons.Outlined.WarningAmber,
                     contentDescription = null,
                     tint = if (tab.isSecureHttps) MaterialTheme.colorScheme.primary else glass.warningColor
                 )
-            },
-            title = { Text(host.ifBlank { "Site Security" }, style = MaterialTheme.typography.headlineSmall) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Text(
+                    text = host.ifBlank { "Site Security" },
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (normalizedDomain.isNotBlank()) {
+                NovaSegmentedControl(
+                    options = listOf(0, 1),
+                    selectedOption = selectedInspectorTab,
+                    onOptionSelected = { selectedInspectorTab = it },
+                    labelProvider = { if (it == 0) "Security" else "Site Settings" },
+                    modifier = Modifier
+                        .padding(bottom = 12.dp)
+                        .testTag("site_inspector_tabs")
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (selectedInspectorTab == 0 || normalizedDomain.isBlank()) {
                     Text(
                         text = if (tab.isSecureHttps) "Connection is encrypted (HTTPS)" else "Connection is NOT encrypted (HTTP)",
                         color = if (tab.isSecureHttps) glass.successColor else glass.warningColor,
@@ -1008,199 +1041,36 @@ fun BrowserWebViewScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Ad & Tracker Blocker")
-                        Switch(checked = !isSiteAdBlockExcepted, onCheckedChange = { onToggleSiteAdBlockException(tab.url) })
-                    }
-                    val normalizedDomain = remember(tab.url) { SmartDesktopResolver.normalizeDomain(tab.url) }
-                    val siteRule = remember(siteDesktopPreferences, normalizedDomain) {
-                        siteDesktopPreferences.firstOrNull { it.domain == normalizedDomain }
-                    }
-                    if (normalizedDomain.isNotBlank()) {
+                    if (normalizedDomain.isNotBlank() && siteCookieInspection != null && siteCookieInspection.isSupportedSiteUrl) {
+                        HorizontalDivider()
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Anti-Fingerprinting")
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = when {
-                                        !settings.antiFingerprintingEnabled -> "Disabled globally in Settings"
-                                        siteRule?.antiFingerprintException == true -> "Site exception active"
-                                        else -> "Reduced WebView User-Agent active"
-                                    },
+                                    text = "Site Cookies (${siteCookieInspection.cookieCount} visible)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "${siteCookieInspection.profileLabel} • Non-HttpOnly cookies",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Switch(
-                                checked = settings.antiFingerprintingEnabled && !(siteRule?.antiFingerprintException ?: false),
-                                enabled = settings.antiFingerprintingEnabled,
-                                onCheckedChange = { onToggleSiteAntiFingerprintException(normalizedDomain) }
-                            )
-                        }
-                        if (siteCookieInspection != null && siteCookieInspection.isSupportedSiteUrl) {
-                            HorizontalDivider()
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Site Cookies (${siteCookieInspection.cookieCount} visible)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        text = "${siteCookieInspection.profileLabel} • Non-HttpOnly cookies",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                TextButton(
-                                    onClick = onClearSiteCookies,
-                                    enabled = siteCookieInspection.cookieCount > 0,
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Text("Clear")
-                                }
-                            }
-                        }
-                    }
-                    if (normalizedDomain.isNotBlank()) {
-                        HorizontalDivider()
-                        val defaultDesktop = activeProfile?.desktopModeDefault ?: settings.desktopModeDefault
-                        val resolvedCompat = remember(tab.url, tab.desktopOverride, siteRule, defaultDesktop) {
-                            WebCompatibilityResolver.resolveForUrl(
-                                url = tab.url,
-                                tabDesktopOverride = tab.desktopOverride,
-                                sitePrefsByDomain = siteRule?.let { mapOf(normalizedDomain to it) } ?: emptyMap(),
-                                defaultDesktopMode = defaultDesktop
-                            )
-                        }
-                        val activeProfileMode = siteRule?.let {
-                            WebCompatibilityProfile.fromStored(it.compatProfile, it.desktopEnabled)
-                        }
-                        Text(
-                            text = "Website Compatibility: ${resolvedCompat.profile.label}" +
-                                if (resolvedCompat.isTabOverrideActive) " (Tab override)" else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        @OptIn(ExperimentalLayoutApi::class)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            listOf(
-                                WebCompatibilityProfile.MOBILE,
-                                WebCompatibilityProfile.DESKTOP,
-                                WebCompatibilityProfile.ANDROID_LEGACY_COMPAT,
-                                WebCompatibilityProfile.MOBILE_WIDE_VIEWPORT
-                            ).forEach { profileOption ->
-                                val selected = activeProfileMode == profileOption ||
-                                    (activeProfileMode == null && resolvedCompat.profile == profileOption && siteRule != null)
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        onSaveSiteCompatibility(
-                                            normalizedDomain,
-                                            profileOption,
-                                            siteRule?.forceZoom ?: false,
-                                            siteRule?.applyViewportShim ?: false
-                                        )
-                                    },
-                                    label = { Text(profileOption.shortLabel) }
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Force Pinch-Zoom", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            Switch(
-                                checked = siteRule?.forceZoom ?: false,
-                                onCheckedChange = { enabled ->
-                                    val baseProfile = activeProfileMode ?: resolvedCompat.profile
-                                    onSaveSiteCompatibility(
-                                        normalizedDomain,
-                                        baseProfile,
-                                        enabled,
-                                        siteRule?.applyViewportShim ?: false
-                                    )
-                                }
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Viewport Reflow Fix", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            Switch(
-                                checked = siteRule?.applyViewportShim ?: false,
-                                onCheckedChange = { enabled ->
-                                    val baseProfile = activeProfileMode ?: resolvedCompat.profile
-                                    onSaveSiteCompatibility(
-                                        normalizedDomain,
-                                        baseProfile,
-                                        siteRule?.forceZoom ?: false,
-                                        enabled
-                                    )
-                                }
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (siteRule != null) {
-                                TextButton(
-                                    onClick = { onResetSiteCompatibility(normalizedDomain) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Reset Site")
-                                }
-                            }
                             TextButton(
-                                onClick = {
-                                    showSecurityInfoDialog = false
-                                    onOpenSiteCompatibility()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
+                                onClick = onClearSiteCookies,
+                                enabled = siteCookieInspection.cookieCount > 0,
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("All Rules")
-                            }
-                        }
-                        if (tab.desktopOverride != null) {
-                            TextButton(
-                                onClick = onClearTabDesktopOverride,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                            ) {
-                                Text("Reset Tab Override to Site/Profile Rule")
+                                Text("Clear")
                             }
                         }
                     }
                     if (tab.url.isNotBlank()) {
+                        HorizontalDivider()
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1242,15 +1112,172 @@ fun BrowserWebViewScreen(
                             }
                         }
                     }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Ad & Tracker Blocker")
+                        Switch(checked = !isSiteAdBlockExcepted, onCheckedChange = { onToggleSiteAdBlockException(tab.url) })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Anti-Fingerprinting")
+                            Text(
+                                text = when {
+                                    !settings.antiFingerprintingEnabled -> "Disabled globally in Settings"
+                                    siteRule?.antiFingerprintException == true -> "Site exception active"
+                                    else -> "Reduced WebView User-Agent active"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.antiFingerprintingEnabled && !(siteRule?.antiFingerprintException ?: false),
+                            enabled = settings.antiFingerprintingEnabled,
+                            onCheckedChange = { onToggleSiteAntiFingerprintException(normalizedDomain) }
+                        )
+                    }
+                    HorizontalDivider()
+                    val defaultDesktop = activeProfile?.desktopModeDefault ?: settings.desktopModeDefault
+                    val resolvedCompat = remember(tab.url, tab.desktopOverride, siteRule, defaultDesktop) {
+                        WebCompatibilityResolver.resolveForUrl(
+                            url = tab.url,
+                            tabDesktopOverride = tab.desktopOverride,
+                            sitePrefsByDomain = siteRule?.let { mapOf(normalizedDomain to it) } ?: emptyMap(),
+                            defaultDesktopMode = defaultDesktop
+                        )
+                    }
+                    val activeProfileMode = siteRule?.let {
+                        WebCompatibilityProfile.fromStored(it.compatProfile, it.desktopEnabled)
+                    }
+                    Text(
+                        text = "Website Compatibility: ${resolvedCompat.profile.label}" +
+                            if (resolvedCompat.isTabOverrideActive) " (Tab override)" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            WebCompatibilityProfile.MOBILE,
+                            WebCompatibilityProfile.DESKTOP,
+                            WebCompatibilityProfile.ANDROID_LEGACY_COMPAT,
+                            WebCompatibilityProfile.MOBILE_WIDE_VIEWPORT
+                        ).forEach { profileOption ->
+                            val selected = activeProfileMode == profileOption ||
+                                (activeProfileMode == null && resolvedCompat.profile == profileOption && siteRule != null)
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    onSaveSiteCompatibility(
+                                        normalizedDomain,
+                                        profileOption,
+                                        siteRule?.forceZoom ?: false,
+                                        siteRule?.applyViewportShim ?: false
+                                    )
+                                },
+                                label = { Text(profileOption.shortLabel) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Force Pinch-Zoom", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = siteRule?.forceZoom ?: false,
+                            onCheckedChange = { enabled ->
+                                val baseProfile = activeProfileMode ?: resolvedCompat.profile
+                                onSaveSiteCompatibility(
+                                    normalizedDomain,
+                                    baseProfile,
+                                    enabled,
+                                    siteRule?.applyViewportShim ?: false
+                                )
+                            }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Viewport Reflow Fix", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = siteRule?.applyViewportShim ?: false,
+                            onCheckedChange = { enabled ->
+                                val baseProfile = activeProfileMode ?: resolvedCompat.profile
+                                onSaveSiteCompatibility(
+                                    normalizedDomain,
+                                    baseProfile,
+                                    siteRule?.forceZoom ?: false,
+                                    enabled
+                                )
+                            }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (siteRule != null) {
+                            TextButton(
+                                onClick = { onResetSiteCompatibility(normalizedDomain) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Reset Site")
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                showSecurityInfoDialog = false
+                                onOpenSiteCompatibility()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("All Rules")
+                        }
+                    }
+                    if (tab.desktopOverride != null) {
+                        TextButton(
+                            onClick = onClearTabDesktopOverride,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Text("Reset Tab Override to Site/Profile Rule")
+                        }
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { showSecurityInfoDialog = false },
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) { Text("Close") }
             }
-        )
+            TextButton(
+                onClick = { showSecurityInfoDialog = false },
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .minimumInteractiveComponentSize()
+            ) { Text("Close") }
+        }
     }
 
     longPressedImageUrl?.let { imageUrl ->
@@ -1340,11 +1367,7 @@ fun NovaGestureOmnibox(
     isOmniboxCollapsed: Boolean = false,
     isFindInPageVisible: Boolean = false,
     isControlCenterVisible: Boolean = false,
-    surfaceColor: Color = if (LocalNovaGlass.current.isDark || tab.isIncognito) {
-        Color(0xFF1E2025).copy(alpha = 0.88f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
-    },
+    surfaceColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = LocalNovaGlass.current.uiOpacity),
     contentColor: Color = if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface,
     borderColor: Color = if (LocalNovaGlass.current.isDark || tab.isIncognito) {
         Color.White.copy(alpha = 0.14f)
@@ -1476,6 +1499,7 @@ fun NovaGestureOmnibox(
                 modifier = Modifier
                     .padding(bottom = 6.dp)
                     .defaultMinSize(minHeight = 32.dp)
+                    .minimumInteractiveComponentSize()
                     .testTag("omnibox_gesture_hint")
             ) {
                 Row(
@@ -1882,6 +1906,7 @@ fun NovaGestureOmnibox(
                                     .clip(CircleShape)
                                     .clickable(onClick = onOpenTabOverview)
                                     .padding(6.dp)
+                                    .semantics { contentDescription = "Tabs, $tabCount open" }
                                     .testTag("browser_tabs_button"),
                                 contentAlignment = Alignment.Center
                             ) {

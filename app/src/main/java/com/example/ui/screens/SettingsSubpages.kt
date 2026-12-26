@@ -86,7 +86,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.db.PermissionPolicy
 import com.example.data.db.SitePermissionType
-import com.example.data.settings.AddressBarPosition
 import com.example.data.settings.BrowserSettings
 import com.example.data.settings.DisplayRefreshMode
 import com.example.data.settings.QuickLinkItem
@@ -94,7 +93,6 @@ import com.example.data.settings.TabOverviewLayout
 import com.example.data.settings.ThemeMode
 import com.example.data.settings.ToolbarAction
 import com.example.data.settings.ToolbarConfigDefaults
-import com.example.data.settings.ToolbarLayoutStyle
 import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.UiDensity
 import com.example.performance.DisplayPerformanceManager
@@ -181,8 +179,6 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("suspend_now", "Suspend Inactive Tabs Now", "Free memory held by background WebView tabs", "memory cleanup performance", SettingsCategory.PERFORMANCE),
     SettingsSearchEntry("background_media", "Background Media Playback", "Keep audio playback and notification active", "audio video background pip media", SettingsCategory.PERFORMANCE),
     // Advanced Settings
-    SettingsSearchEntry("address_bar", "Address Bar Position (Legacy)", "Legacy setting superseded by NOVA UI 3.0 bottom gesture chrome", "omnibox url bar top bottom legacy", SettingsCategory.ADVANCED),
-    SettingsSearchEntry("toolbar_layout", "Toolbar Layout Style (Legacy)", "Legacy setting superseded by NOVA UI 3.0 Control Center", "toolbar layout compact split bar style legacy", SettingsCategory.ADVANCED),
     SettingsSearchEntry("tab_layout", "Tab Overview Layout", "Visual Grid or Compact List switcher", "tabs overview grid list", SettingsCategory.ADVANCED),
     SettingsSearchEntry("toolbar_actions", "Toolbar Quick Actions (Legacy)", "Legacy shortcuts superseded by NOVA UI 3.0 Control Center", "toolbar reload reader bookmark share reorder legacy", SettingsCategory.ADVANCED),
     SettingsSearchEntry("swipe_nav", "Edge Swipe Back / Forward", "Swipe from screen edges to navigate pages", "gestures swipe back forward", SettingsCategory.ADVANCED),
@@ -216,13 +212,15 @@ fun SettingsCategoryRow(
     category: SettingsCategory,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    liveBadge: String? = null
+    liveBadge: String? = null,
+    selected: Boolean = false
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 64.dp)
             .clip(MaterialTheme.shapes.medium)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.md)
             .testTag("settings_category_${category.name.lowercase()}"),
@@ -1218,40 +1216,6 @@ fun SettingsCategorySubpage(
 
         SettingsCategory.ADVANCED -> {
             SettingsGroupSurface("Toolbar & Gestures") {
-                HighlightableSettingItem(highlightedSettingKey == "address_bar") {
-                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
-                        Text("Address Bar Position (Legacy)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        Text(
-                            text = "Superseded by NOVA UI 3.0 bottom gesture omnibox; preserved for compatibility.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        NovaSegmentedControl(
-                            options = AddressBarPosition.entries,
-                            selectedOption = settings.addressBarPosition,
-                            onOptionSelected = viewModel::updateAddressBarPosition,
-                            labelProvider = { it.label }
-                        )
-                    }
-                }
-                SettingsRowDivider()
-                HighlightableSettingItem(highlightedSettingKey == "toolbar_layout") {
-                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
-                        Text("Toolbar Layout Style (Legacy)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        NovaSegmentedControl(
-                            options = ToolbarLayoutStyle.entries,
-                            selectedOption = settings.toolbarLayoutStyle,
-                            onOptionSelected = viewModel::updateToolbarLayoutStyle,
-                            labelProvider = { it.label }
-                        )
-                        Text(
-                            text = "${settings.toolbarLayoutStyle.description} (Legacy — superseded by NOVA UI 3.0 Control Center)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "tab_layout") {
                     Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Text("Tab Overview Layout", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
