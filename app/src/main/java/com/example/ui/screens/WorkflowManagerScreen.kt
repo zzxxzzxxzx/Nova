@@ -59,6 +59,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -96,7 +98,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun WorkflowManagerScreen(
     workflows: List<AutomationWorkflowEntity>,
@@ -136,7 +138,10 @@ fun WorkflowManagerScreen(
     val cardBg = MaterialTheme.colorScheme.surface
     val borderColor = MaterialTheme.colorScheme.outlineVariant
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             NovaTopAppBar(
@@ -144,6 +149,7 @@ fun WorkflowManagerScreen(
                 subtitle = if (isIncognito) "Private Mode • Manual run only" else "Profile: $activeProfileName",
                 onNavigateBack = onBack,
                 navigationIconModifier = Modifier.testTag("automation_back_button"),
+                scrollBehavior = scrollBehavior,
                 actions = {
                     Button(
                         onClick = {
@@ -349,6 +355,7 @@ fun WorkflowManagerScreen(
     pendingDeleteWorkflow?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDeleteWorkflow = null },
+            shape = MaterialTheme.shapes.extraLarge,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -815,6 +822,7 @@ private fun WorkflowEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1081,6 +1089,7 @@ private fun AutomationStepEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -121,6 +121,7 @@ fun ScheduledRefreshDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -281,6 +282,7 @@ fun HighlightComposerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -398,6 +400,7 @@ fun ScreenshotCaptureOverlay(
 
     AlertDialog(
         onDismissRequest = onCancel,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -453,6 +456,7 @@ fun ScreenshotPreviewDialog(
 
     AlertDialog(
         onDismissRequest = onDiscard,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -589,7 +593,6 @@ fun ClipboardManagerSheet(
     onDismiss: () -> Unit
 ) {
     val glass = LocalNovaGlass.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(ClipboardFilter.ALL) }
     var showNewClipDialog by remember { mutableStateOf(false) }
@@ -611,19 +614,15 @@ fun ClipboardManagerSheet(
         }
     }
 
-    ModalBottomSheet(
+    com.example.ui.components.NovaModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle() },
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.82f)
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp),
+                .fillMaxHeight(0.82f),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -643,7 +642,10 @@ fun ClipboardManagerSheet(
                         color = if (isPrivateMode) glass.accent else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close clipboard manager")
                 }
             }
@@ -857,7 +859,10 @@ fun ClipboardManagerSheet(
         var clipText by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNewClipDialog = false },
-            containerColor = glass.solidDialogBg,
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Add Clipboard Clip") },
             text = {
                 OutlinedTextField(

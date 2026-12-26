@@ -102,6 +102,7 @@ data class BrowserUiState(
     val isViewingPrivateTabOverview: Boolean = false,
     val isControlCenterVisible: Boolean = false,
     val isTabOverviewSheetVisible: Boolean = false,
+    val isUpdateSheetVisible: Boolean = false,
     val isOmniboxCollapsed: Boolean = false,
     val isEditingFavorites: Boolean = false,
     val isOmniboxFocused: Boolean = false,

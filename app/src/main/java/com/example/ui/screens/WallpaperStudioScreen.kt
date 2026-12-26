@@ -44,7 +44,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,7 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.settings.BrowserSettings
-import com.example.data.settings.TransparencyPreset
+import com.example.data.settings.SurfaceTransparencyDefaults
 import com.example.data.settings.WallpaperAlignment
 import com.example.data.settings.WallpaperScaleMode
 import com.example.ui.components.NovaCard
@@ -90,7 +93,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun WallpaperStudioScreen(
     settings: BrowserSettings,
@@ -107,8 +110,7 @@ fun WallpaperStudioScreen(
     ) -> Unit,
     onApplyDraft: (BrowserSettings) -> Unit = {},
     onClearCustomWallpaper: () -> Unit = {},
-    onApplyTransparencyPreset: (TransparencyPreset) -> Unit,
-    onUpdateTransparency: (lightAlpha: Float?, darkAlpha: Float?) -> Unit,
+    onUpdateSurfaceTransparency: (Float) -> Unit,
     onResetWallpaperDefaults: () -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit
@@ -150,10 +152,9 @@ fun WallpaperStudioScreen(
             abs(draftSettings.wallpaperOverlayOpacity - settings.wallpaperOverlayOpacity) > 0.005f
     }
 
-    val effectivePreviewSettings = remember(draftSettings, settings.uiOpacityLight, settings.uiOpacityDark) {
+    val effectivePreviewSettings = remember(draftSettings, settings.surfaceTransparency) {
         draftSettings.copy(
-            uiOpacityLight = settings.uiOpacityLight,
-            uiOpacityDark = settings.uiOpacityDark
+            surfaceTransparency = settings.surfaceTransparency
         )
     }
 
@@ -205,7 +206,10 @@ fun WallpaperStudioScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> handleImportedUri(uri) }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             NovaTopAppBar(
@@ -213,11 +217,12 @@ fun WallpaperStudioScreen(
                 subtitle = "${WallpaperCatalog.presets.size} wallpapers • ${WallpaperCategory.entries.size - 1} categories",
                 onNavigateBack = onBack,
                 navigationIconModifier = Modifier.testTag("wallpaper_studio_back_button"),
+                scrollBehavior = scrollBehavior,
                 actions = {
                     TextButton(
                         onClick = {
                             onResetWallpaperDefaults()
-                            onApplyTransparencyPreset(TransparencyPreset.DEFAULT)
+                            onUpdateSurfaceTransparency(SurfaceTransparencyDefaults.DEFAULT_ALPHA)
                             draftSettings = settings.copy(
                                 wallpaperPresetId = "AURORA_LAVENDER",
                                 wallpaperScale = 1.0f,
@@ -332,7 +337,7 @@ fun WallpaperStudioScreen(
                                             text = "NOVA",
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 shadow = if (glass.isDark) {
-                                                    Shadow(Color(0xCC000000), Offset(0f, 1.5f), 5f)
+                                                    Shadow(MaterialTheme.colorScheme.scrim.copy(alpha = 0.8f), Offset(0f, 1.5f), 5f)
                                                 } else null
                                             ),
                                             color = MaterialTheme.colorScheme.onBackground,
@@ -814,47 +819,26 @@ fun WallpaperStudioScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Adjusts glass opacity across NOVA surfaces while preserving crisp text, icons, and webpage content.",
+                            text = "Adjusts glass opacity across NOVA UI 3.0 capsules and sheets while preserving crisp text, icons, and webpage content.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TransparencyPreset.entries.forEach { preset ->
-                                val isPresetActive =
-                                    abs(settings.uiOpacityLight - preset.lightAlpha) < 0.02f &&
-                                        abs(settings.uiOpacityDark - preset.darkAlpha) < 0.02f
-                                FilterChip(
-                                    selected = isPresetActive,
-                                    onClick = { onApplyTransparencyPreset(preset) },
-                                    label = { Text(preset.label) },
-                                    modifier = Modifier.testTag("transparency_preset_${preset.name.lowercase()}")
-                                )
-                            }
-                        }
-
                         StudioSliderRow(
-                            label = "Light Theme Surface Opacity",
-                            valueLabel = "${(settings.uiOpacityLight * 100f).roundToInt()}%",
-                            value = settings.uiOpacityLight,
-                            range = 0.45f..0.96f,
-                            onValueChange = { onUpdateTransparency(it, null) }
-                        )
-                        StudioSliderRow(
-                            label = "Dark Theme Surface Opacity",
-                            valueLabel = "${(settings.uiOpacityDark * 100f).roundToInt()}%",
-                            value = settings.uiOpacityDark,
-                            range = 0.42f..0.96f,
-                            onValueChange = { onUpdateTransparency(null, it) }
+                            label = "UI Surface Transparency",
+                            valueLabel = "${(settings.surfaceTransparency * 100f).roundToInt()}%",
+                            value = settings.surfaceTransparency,
+                            range = SurfaceTransparencyDefaults.MIN_ALPHA..SurfaceTransparencyDefaults.MAX_ALPHA,
+                            onValueChange = { onUpdateSurfaceTransparency(it) }
                         )
 
                         OutlinedButton(
-                            onClick = { onApplyTransparencyPreset(TransparencyPreset.DEFAULT) },
+                            onClick = { onUpdateSurfaceTransparency(SurfaceTransparencyDefaults.DEFAULT_ALPHA) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text("Reset UI Transparency to Default")
+                            Text("Reset UI Transparency to Default (84%)")
                         }
                     }
                 }

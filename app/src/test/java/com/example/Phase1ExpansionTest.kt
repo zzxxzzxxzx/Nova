@@ -9,9 +9,7 @@ import com.example.browser.TabTimelineHelper
 import com.example.data.settings.SearchEngine
 import com.example.data.settings.SearchShortcut
 import com.example.data.settings.SearchShortcutRegistry
-import com.example.data.settings.ToolbarAction
-import com.example.data.settings.ToolbarConfigDefaults
-import com.example.data.settings.ToolbarLayoutStyle
+import com.example.data.settings.SurfaceTransparencyDefaults
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -72,16 +70,15 @@ class Phase1ExpansionTest {
         assertTrue(freshSnap.normal.activeTab.isDesktopMode)
     }
 
-    // B. Custom Toolbar Defaults, Bounds & Layout Styles
+    // B. UI Surface Transparency Bounds & Safe Clamping
     @Test
-    fun `toolbar configuration enforces defaults and layout limits`() {
-        assertEquals(1, ToolbarConfigDefaults.MIN_QUICK_ACTIONS)
-        assertEquals(3, ToolbarConfigDefaults.MAX_QUICK_ACTIONS)
-        assertTrue(ToolbarConfigDefaults.DEFAULT_ORDER.size in ToolbarConfigDefaults.MIN_QUICK_ACTIONS..ToolbarConfigDefaults.MAX_QUICK_ACTIONS)
-        assertEquals(2, ToolbarLayoutStyle.COMPACT.maxQuickActions)
-        assertEquals(3, ToolbarLayoutStyle.STANDARD.maxQuickActions)
-        assertEquals(3, ToolbarLayoutStyle.SPLIT_BAR.maxQuickActions)
-        assertTrue(ToolbarAction.entries.containsAll(listOf(ToolbarAction.TAB_HISTORY, ToolbarAction.DESKTOP_MODE, ToolbarAction.TRANSLATE)))
+    fun `surface transparency enforces default and safe clamping bounds`() {
+        assertEquals(0.84f, SurfaceTransparencyDefaults.DEFAULT_ALPHA, 0.0001f)
+        assertEquals(0.35f, SurfaceTransparencyDefaults.clamp(0.10f), 0.0001f)
+        assertEquals(1.00f, SurfaceTransparencyDefaults.clamp(1.50f), 0.0001f)
+        assertEquals(0.84f, SurfaceTransparencyDefaults.clamp(Float.NaN), 0.0001f)
+        assertEquals(0.84f, SurfaceTransparencyDefaults.clamp(Float.POSITIVE_INFINITY), 0.0001f)
+        assertEquals(0.65f, SurfaceTransparencyDefaults.clamp(0.65f), 0.0001f)
     }
 
     // C. Search Engine Shortcuts

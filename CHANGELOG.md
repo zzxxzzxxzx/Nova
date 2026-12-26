@@ -2,6 +2,11 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v3.1.4 (Build 35) — Pure Material 3 Standardization (2026-12-10)
+- **Material You Dynamic Color & Semantic Surface Tokens**: Added `useDynamicMaterialYouColor` support preserving Android 12+ dynamic tonal surface containers (`surfaceContainerLowest..Highest`), gated the Dynamic Color toggle in Settings on Android 12+, defined named dark/OLED surface container tokens in `Color.kt`, and replaced remaining hardcoded hex colors in UI composables with `MaterialTheme.colorScheme.*` tokens.
+- **Unified M3 Sheets, Dialogs & Scroll Behaviors**: Standardized `ClipboardManagerSheet` and `PageIntelligenceSheet` onto `NovaModalBottomSheet` (with `imePadding()`, `navigationBarsPadding()`, and `WindowInsets.safeDrawing`), enforced `28.dp` (`MaterialTheme.shapes.extraLarge`) corners and `surfaceContainerHigh` on all `AlertDialog` instances, added `TopAppBarDefaults.pinnedScrollBehavior()` + `nestedScroll` across all secondary screens, and upgraded `QrScannerScreen` to M3 `Scaffold` + `TopAppBar`.
+- **Edge-to-Edge, Motion, Accessibility & Warning Cleanup**: Configured explicit transparent `SystemBarStyle.auto` edge-to-edge bars in `MainActivity`, gated Settings transitions on `NovaMotion.rememberAnimationsEnabled()`, enforced `48.dp` `minimumInteractiveComponentSize()` on dock/action controls, and migrated all deprecated Material icons to `Icons.AutoMirrored.Outlined.*` (0 Kotlin compiler warnings, 0 Lint errors).
+
 ## v3.0.0 (Build 30) — NOVA UI 3.0 (2026-12-06)
 - **Gesture-First Bottom Omnibox (`NovaGestureOmnibox`)**: Replaced legacy split browser chrome with a unified, bottom-anchored floating pill (`56.dp` expanded) in `BrowserScreen` that smoothly collapses to a `28.dp` status pill (SSL lock icon, domain name, and linear progress indicator) on downward WebView scroll and expands on upward scroll or reaching page top/bottom.
 - **Session-Isolated Swipe Gestures & Dynamic Site Tint**: Added `pointerInput` horizontal drag gestures with haptic feedback (`HapticFeedbackType.TextHandleMove`) and an adjacent-tab preview to switch tabs within the active isolated session (Normal or Private), vertical swipe-up to open `TabOverviewSheet`, and 8–12% dynamic tonal tinting from the active page's theme color or favicon dominant color.

@@ -64,6 +64,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -103,6 +105,7 @@ import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.contrastOn
 import com.example.ui.theme.novaOutlinedTextFieldColors
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReadingListScreen(
     items: List<ReadingListEntity>,
@@ -116,7 +119,10 @@ fun ReadingListScreen(
         if (showUnreadOnly) items.filter { !it.isRead } else items
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.safeDrawing,
@@ -126,6 +132,7 @@ fun ReadingListScreen(
                 subtitle = if (items.isNotEmpty()) "${items.size} articles" else null,
                 onNavigateBack = onBack,
                 navigationIconModifier = Modifier.testTag("reading_list_back_button"),
+                scrollBehavior = scrollBehavior,
                 actions = {
                     FilterChip(
                         selected = showUnreadOnly,
@@ -237,7 +244,7 @@ private enum class NotesFilter(val label: String) {
     NOTES("Notes")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun WebNotesScreen(
     notes: List<WebNoteEntity>,
@@ -276,7 +283,10 @@ fun WebNotesScreen(
         }
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.safeDrawing,
@@ -286,6 +296,7 @@ fun WebNotesScreen(
                 subtitle = if (notes.isNotEmpty()) "${notes.size} entries" else null,
                 onNavigateBack = onBack,
                 navigationIconModifier = Modifier.testTag("notes_back_button"),
+                scrollBehavior = scrollBehavior,
                 actions = {
                     com.example.ui.components.NovaTonalIconButton(
                         icon = Icons.Outlined.Add,
@@ -629,6 +640,7 @@ private fun NoteEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -977,14 +989,11 @@ fun PageIntelligenceSheet(
     onDismiss: () -> Unit
 ) {
     val glass = LocalNovaGlass.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Outline", "Tables (${result.tables.size})", "Units (${result.unitConversions.size})", "Insights")
 
-    ModalBottomSheet(
+    com.example.ui.components.NovaModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
@@ -992,8 +1001,6 @@ fun PageIntelligenceSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.78f)
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

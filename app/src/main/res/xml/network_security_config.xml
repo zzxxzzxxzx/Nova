@@ -18,6 +18,8 @@
         <domain includeSubdomains="true">startpage.com</domain>
         <domain includeSubdomains="true">wikipedia.org</domain>
         <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">objects.githubusercontent.com</domain>
+        <domain includeSubdomains="true">release-assets.githubusercontent.com</domain>
         <domain includeSubdomains="true">news.ycombinator.com</domain>
         <domain includeSubdomains="true">developer.mozilla.org</domain>
         <trust-anchors>

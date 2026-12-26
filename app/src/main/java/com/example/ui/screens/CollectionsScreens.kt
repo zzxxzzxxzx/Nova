@@ -47,7 +47,9 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LowPriority
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PauseCircleOutline
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -55,9 +57,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.DropdownMenu
@@ -70,6 +70,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -116,6 +118,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookmarksScreen(
     bookmarks: List<BookmarkEntity>,
@@ -135,7 +138,10 @@ fun BookmarksScreen(
         }
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -145,6 +151,7 @@ fun BookmarksScreen(
                 subtitle = if (bookmarks.isNotEmpty()) "${bookmarks.size} saved" else null,
                 onNavigateBack = onBack,
                 navigationIconModifier = Modifier.testTag("bookmarks_back_button"),
+                scrollBehavior = scrollBehavior,
                 actions = {
                     NovaTonalIconButton(
                         icon = Icons.Outlined.Add,
@@ -309,6 +316,7 @@ fun BookmarksScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
     history: List<HistoryEntity>,
@@ -328,7 +336,10 @@ fun HistoryScreen(
     }
     val formatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -338,6 +349,7 @@ fun HistoryScreen(
                 subtitle = if (history.isNotEmpty()) "${history.size} visits" else null,
                 onNavigateBack = onBack,
                 navigationIconModifier = Modifier.testTag("history_back_button"),
+                scrollBehavior = scrollBehavior,
                 actions = {
                     if (history.isNotEmpty()) {
                         NovaTonalIconButton(
@@ -553,7 +565,10 @@ fun DownloadsScreen(
         downloads.count { it.status == "RUNNING" || it.status == "PENDING" || it.status == "PAUSED" }
     }
 
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
@@ -565,6 +580,7 @@ fun DownloadsScreen(
                     "${mediaItems.size} media item${if (mediaItems.size == 1) "" else "s"}"
                 },
                 navigationIconModifier = Modifier.testTag("downloads_back_button"),
+                scrollBehavior = scrollBehavior,
                 onNavigateBack = onBack,
                 actions = {
                     if (downloads.isNotEmpty() && selectedScreenTab == 0) {
@@ -834,14 +850,14 @@ fun DownloadsScreen(
                         )
 
                         NovaTonalIconButton(
-                            icon = if (isGridView) Icons.Outlined.ViewList else Icons.Outlined.GridView,
+                            icon = if (isGridView) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
                             contentDescription = "Toggle Grid or List view",
                             onClick = { isGridView = !isGridView }
                         )
 
                         Box {
                             NovaTonalIconButton(
-                                icon = Icons.Outlined.Sort,
+                                icon = Icons.AutoMirrored.Outlined.Sort,
                                 contentDescription = "Sort media",
                                 onClick = { showSortMenu = true }
                             )
@@ -1138,7 +1154,7 @@ private fun DownloadQueueItemCard(
                                 onClick = onOpenFile,
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Icon(Icons.Outlined.OpenInNew, contentDescription = "Open file", tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open file", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                         DownloadStatus.CANCELLED -> {
@@ -1166,7 +1182,7 @@ private fun DownloadQueueItemCard(
                                 if (status == DownloadStatus.COMPLETED) {
                                     DropdownMenuItem(
                                         text = { Text("Open file") },
-                                        leadingIcon = { Icon(Icons.Outlined.OpenInNew, contentDescription = null) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
                                         onClick = { menuExpanded = false; onOpenFile() }
                                     )
                                     DropdownMenuItem(

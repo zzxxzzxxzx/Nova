@@ -13,9 +13,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -68,6 +70,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Translate
@@ -161,7 +164,9 @@ fun NovaControlCenterSheet(
     onOpenSecurityDashboard: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDiagnostics: () -> Unit,
-    onInspectSecurity: () -> Unit
+    onInspectSecurity: () -> Unit,
+    hasUpdateAvailable: Boolean = false,
+    onOpenUpdateSheet: () -> Unit = {}
 ) {
     val sheetContent: @Composable () -> Unit = {
         val context = LocalContext.current
@@ -572,6 +577,15 @@ fun NovaControlCenterSheet(
                             icon = Icons.Outlined.Security,
                             onClick = { onDismiss(); onOpenSecurityDashboard() }
                         )
+                        if (hasUpdateAvailable) {
+                            ControlCenterUtilityChip(
+                                label = "Update Available",
+                                icon = Icons.Outlined.SystemUpdate,
+                                highlighted = true,
+                                onClick = { onDismiss(); onOpenUpdateSheet() },
+                                modifier = Modifier.testTag("control_center_action_update")
+                            )
+                        }
                         ControlCenterUtilityChip(
                             label = "Diagnostics",
                             icon = Icons.Outlined.BugReport,
@@ -668,30 +682,52 @@ fun NovaControlCenterSheet(
                             .minimumInteractiveComponentSize()
                             .testTag("control_center_nav_settings")
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Settings",
-                            modifier = Modifier.size(21.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = if (hasUpdateAvailable) "Settings (Update available)" else "Settings",
+                                modifier = Modifier.size(21.dp)
+                            )
+                            if (hasUpdateAvailable) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .border(
+                                            width = 1.5.dp,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            shape = CircleShape
+                                        )
+                                        .testTag("control_center_settings_update_dot")
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
+    val sheetAlpha = (settings.surfaceTransparency.coerceIn(0.35f, 1.00f) + 0.08f).coerceAtMost(1.0f)
+
     if (tab.isIncognito) {
         NovaPrivateOledTheme {
             NovaModalBottomSheet(
                 onDismissRequest = onDismiss,
-                containerColor = PrivateOledSurfaceLow,
-                contentColor = AmoledOnSurface
+                containerColor = PrivateOledSurfaceLow.copy(alpha = sheetAlpha),
+                contentColor = AmoledOnSurface,
+                surfaceTransparency = settings.surfaceTransparency
             ) {
                 sheetContent()
             }
         }
     } else {
         NovaModalBottomSheet(
-            onDismissRequest = onDismiss
+            onDismissRequest = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = sheetAlpha),
+            surfaceTransparency = settings.surfaceTransparency
         ) {
             sheetContent()
         }

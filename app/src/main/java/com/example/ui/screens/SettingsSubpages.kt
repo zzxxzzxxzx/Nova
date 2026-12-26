@@ -21,24 +21,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -46,11 +45,14 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,10 +76,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,18 +94,18 @@ import com.example.data.db.SitePermissionType
 import com.example.data.settings.BrowserSettings
 import com.example.data.settings.DisplayRefreshMode
 import com.example.data.settings.QuickLinkItem
+import com.example.data.settings.SurfaceTransparencyDefaults
 import com.example.data.settings.TabOverviewLayout
 import com.example.data.settings.ThemeMode
-import com.example.data.settings.ToolbarAction
-import com.example.data.settings.ToolbarConfigDefaults
-import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.UiDensity
 import com.example.performance.DisplayPerformanceManager
 import com.example.ui.NovaBrowserViewModel
 import com.example.ui.SettingsCategory
 import com.example.ui.components.NovaCard
 import com.example.ui.components.NovaSegmentedControl
+import com.example.ui.components.NovaSwitchRow
 import com.example.ui.components.NovaTextField
+import com.example.update.UpdateState
 import com.example.ui.theme.AccentPalette
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaSpacing
@@ -111,6 +116,7 @@ import com.example.ui.wallpaper.WallpaperCatalog
 import com.example.ui.wallpaper.WallpaperCategory
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 data class SettingsSearchEntry(
@@ -134,7 +140,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("dynamic_site_tint", "Dynamic Site-Tinted Chrome", "Tint address pill and system bars 8-12% from active website color", "site tint chrome dynamic theme color favicon", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("accent", "Accent Color & Custom HEX", "21 curated presets or custom HSV/HEX color picker", "color blue cyan purple lavender violet indigo pink rose coral red orange amber yellow lime green emerald mint teal graphite hex custom", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("density", "UI Density", "Comfortable or Compact interface spacing", "layout compact comfortable", SettingsCategory.APPEARANCE),
-    SettingsSearchEntry("ui_transparency", "UI Surface Transparency", "Default (84%), Balanced (68%), or Transparent (50%) preset", "opacity transparency glass alpha preset surfaces", SettingsCategory.APPEARANCE),
+    SettingsSearchEntry("ui_transparency", "UI Surface Transparency", "Adjust floating capsule and sheet opacity (35%–100%)", "opacity transparency glass alpha slider surfaces", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("force_dark", "Darken Web Content", "Algorithmic darkening for bright websites", "dark web pages invert", SettingsCategory.APPEARANCE),
     SettingsSearchEntry("wallpaper_studio", "Homepage Wallpaper & Studio", "57 wallpapers across 18 categories, custom photo import, framing & blur", "wallpaper photo studio custom blur dim transparency background nature ocean mountains futuristic space texture monochrome japanese urban", SettingsCategory.APPEARANCE),
     // Homepage & Search
@@ -180,7 +186,6 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("background_media", "Background Media Playback", "Keep audio playback and notification active", "audio video background pip media", SettingsCategory.PERFORMANCE),
     // Advanced Settings
     SettingsSearchEntry("tab_layout", "Tab Overview Layout", "Visual Grid or Compact List switcher", "tabs overview grid list", SettingsCategory.ADVANCED),
-    SettingsSearchEntry("toolbar_actions", "Toolbar Quick Actions (Legacy)", "Legacy shortcuts superseded by NOVA UI 3.0 Control Center", "toolbar reload reader bookmark share reorder legacy", SettingsCategory.ADVANCED),
     SettingsSearchEntry("swipe_nav", "Edge Swipe Back / Forward", "Swipe from screen edges to navigate pages", "gestures swipe back forward", SettingsCategory.ADVANCED),
     SettingsSearchEntry("text_zoom", "Webpage Text Zoom", "Scale webpage font size from 75% to 180%", "accessibility font size zoom scale", SettingsCategory.ADVANCED),
     SettingsSearchEntry("animations", "Smooth Animations", "Enable motion transitions across screens", "reduce motion animations", SettingsCategory.ADVANCED),
@@ -188,6 +193,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("notes_clips", "Notes & Web Clips", "View integrated webpage notes and excerpts", "notes web clipper", SettingsCategory.ADVANCED),
     // About NOVA
     SettingsSearchEntry("version", "NOVA Browser Version", "Version ${BuildConfig.VERSION_NAME} release details", "about version", SettingsCategory.ABOUT),
+    SettingsSearchEntry("app_updates", "App Updates", "Check for GitHub Releases updates and auto-check preference", "update updates apk release github check version", SettingsCategory.ABOUT),
     SettingsSearchEntry("diagnostics", "NOVA Diagnostics", "7-domain system health, memory, GPU, network & privacy audit", "diagnostics logs crash gpu webview health export", SettingsCategory.ABOUT),
     SettingsSearchEntry("privacy_policy", "Privacy Policy", "How NOVA handles local storage, zero-telemetry, and private tabs", "privacy policy terms privacy", SettingsCategory.ABOUT),
     SettingsSearchEntry("licenses", "Open-Source Licenses", "Jetpack Compose, AndroidX WebKit, Room, Material 3", "open source notices licenses", SettingsCategory.ABOUT)
@@ -334,14 +340,16 @@ fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
+            .minimumInteractiveComponentSize()
             .clip(MaterialTheme.shapes.small)
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(vertical = NovaSpacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -356,7 +364,7 @@ fun SettingsSwitchRow(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = subtitle,
@@ -364,7 +372,7 @@ fun SettingsSwitchRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -540,10 +548,16 @@ fun SettingsCategorySubpage(
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "dynamic_color") {
+                    val supportsDynamicColor = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
                     SettingsSwitchRow(
-                        title = "Dynamic Color (Android 12+)",
-                        subtitle = "Adapt accent palette to device wallpaper",
-                        checked = settings.dynamicColor,
+                        title = "Material You Dynamic Color",
+                        subtitle = if (supportsDynamicColor) {
+                            "Adapt palette & surface tones to your device wallpaper (Android 12+)"
+                        } else {
+                            "Requires Android 12+ • Using NOVA Oceanic Blue brand palette"
+                        },
+                        checked = settings.useDynamicMaterialYouColor,
+                        enabled = supportsDynamicColor,
                         onCheckedChange = viewModel::updateDynamicColor
                     )
                 }
@@ -622,6 +636,7 @@ fun SettingsCategorySubpage(
                             Surface(
                                 modifier = Modifier
                                     .size(40.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .clickable { showCustomColorDialog = true }
                                     .testTag("accent_custom_picker_button"),
@@ -666,18 +681,160 @@ fun SettingsCategorySubpage(
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "ui_transparency") {
+                    val haptic = LocalHapticFeedback.current
+                    var sliderAlpha by remember(settings.surfaceTransparency) {
+                        mutableFloatStateOf(settings.surfaceTransparency)
+                    }
+                    var lastHapticPercent by remember {
+                        mutableStateOf((settings.surfaceTransparency * 100f).roundToInt())
+                    }
+                    val displayPercent = (sliderAlpha * 100f).roundToInt()
+                    val isNonDefault = abs(sliderAlpha - SurfaceTransparencyDefaults.DEFAULT_ALPHA) > 0.005f
+                    val isDarkSurface = LocalNovaGlass.current.isDark
+                    val previewBaseColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    val previewBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(
+                        alpha = if (isDarkSurface) 0.72f else 0.65f
+                    )
+
                     Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
-                        Text("UI Surface Transparency", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
-                            TransparencyPreset.entries.forEach { preset ->
-                                val selected = settings.uiOpacityLight == preset.lightAlpha
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { viewModel.applyTransparencyPreset(preset) },
-                                    label = { Text("${preset.label} (${(preset.lightAlpha * 100).roundToInt()}%)") }
-                                )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "UI Surface Transparency",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
+                            ) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.testTag("surface_transparency_badge")
+                                ) {
+                                    Text(
+                                        text = "$displayPercent%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = NovaSpacing.sm, vertical = NovaSpacing.xs)
+                                    )
+                                }
+                                if (isNonDefault) {
+                                    IconButton(
+                                        onClick = {
+                                            sliderAlpha = SurfaceTransparencyDefaults.DEFAULT_ALPHA
+                                            lastHapticPercent = (SurfaceTransparencyDefaults.DEFAULT_ALPHA * 100f).roundToInt()
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            viewModel.updateSurfaceTransparency(SurfaceTransparencyDefaults.DEFAULT_ALPHA)
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("surface_transparency_reset_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.RestartAlt,
+                                            contentDescription = "Reset UI surface transparency to 84%",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
+
+                        // Compact live translucent capsule preview swatch
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            MaterialTheme.colorScheme.tertiary,
+                                            MaterialTheme.colorScheme.secondary
+                                        )
+                                    )
+                                )
+                                .padding(horizontal = NovaSpacing.md)
+                                .testTag("surface_transparency_preview"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = previewBaseColor.copy(alpha = sliderAlpha),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                border = BorderStroke(1.dp, previewBorderColor),
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(38.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = NovaSpacing.md),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = null,
+                                        tint = LocalNovaGlass.current.successColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "nova.browser",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "$displayPercent%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+
+                        Slider(
+                            value = sliderAlpha,
+                            onValueChange = { raw ->
+                                val stepped = ((raw / 0.05f).roundToInt() * 0.05f)
+                                    .coerceIn(
+                                        SurfaceTransparencyDefaults.MIN_ALPHA,
+                                        SurfaceTransparencyDefaults.MAX_ALPHA
+                                    )
+                                sliderAlpha = stepped
+                                val pct = (stepped * 100f).roundToInt()
+                                if (pct != lastHapticPercent) {
+                                    lastHapticPercent = pct
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                viewModel.updateSurfaceTransparency(stepped)
+                            },
+                            valueRange = SurfaceTransparencyDefaults.MIN_ALPHA..SurfaceTransparencyDefaults.MAX_ALPHA,
+                            steps = 12,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("surface_transparency_slider")
+                        )
                     }
                 }
                 SettingsRowDivider()
@@ -1215,7 +1372,7 @@ fun SettingsCategorySubpage(
         }
 
         SettingsCategory.ADVANCED -> {
-            SettingsGroupSurface("Toolbar & Gestures") {
+            SettingsGroupSurface("Tabs & Gestures") {
                 HighlightableSettingItem(highlightedSettingKey == "tab_layout") {
                     Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                         Text("Tab Overview Layout", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -1225,95 +1382,6 @@ fun SettingsCategorySubpage(
                             onOptionSelected = viewModel::updateTabOverviewLayout,
                             labelProvider = { it.label }
                         )
-                    }
-                }
-                SettingsRowDivider()
-                HighlightableSettingItem(highlightedSettingKey == "toolbar_actions") {
-                    val orderedActive = remember(settings.toolbarActionOrder, settings.toolbarActions) {
-                        settings.toolbarActionOrder.filter { it in settings.toolbarActions }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Toolbar Quick Actions (Legacy • ${orderedActive.size}/${ToolbarConfigDefaults.MAX_QUICK_ACTIONS})",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = "Superseded by NOVA UI 3.0 Control Center; reorder or pick up to ${ToolbarConfigDefaults.MAX_QUICK_ACTIONS}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            TextButton(
-                                onClick = { viewModel.resetToolbarDefaults() },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("reset_toolbar_defaults_button")
-                            ) {
-                                Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(NovaSpacing.xs))
-                                Text("Reset")
-                            }
-                        }
-                        orderedActive.forEachIndexed { idx, act ->
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.xs),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${idx + 1}. ${act.label}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = { viewModel.moveToolbarAction(act, -1) },
-                                        enabled = idx > 0,
-                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Move ${act.label} earlier")
-                                    }
-                                    IconButton(
-                                        onClick = { viewModel.moveToolbarAction(act, 1) },
-                                        enabled = idx < orderedActive.lastIndex,
-                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Move ${act.label} later")
-                                    }
-                                    if (orderedActive.size > ToolbarConfigDefaults.MIN_QUICK_ACTIONS) {
-                                        IconButton(
-                                            onClick = { viewModel.toggleToolbarAction(act) },
-                                            modifier = Modifier.minimumInteractiveComponentSize()
-                                        ) {
-                                            Icon(Icons.Outlined.Close, contentDescription = "Remove ${act.label}", modifier = Modifier.size(18.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
-                            ToolbarAction.entries.forEach { act ->
-                                FilterChip(
-                                    selected = act in settings.toolbarActions,
-                                    onClick = { viewModel.toggleToolbarAction(act) },
-                                    label = { Text(act.label) }
-                                )
-                            }
-                        }
                     }
                 }
                 SettingsRowDivider()
@@ -1373,9 +1441,174 @@ fun SettingsCategorySubpage(
         }
 
         SettingsCategory.ABOUT -> {
+            val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+
+            SettingsGroupSurface("App Updates") {
+                HighlightableSettingItem(highlightedSettingKey == "app_updates") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.sm)
+                            .testTag("settings_app_updates_card"),
+                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.md)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .padding(9.dp)
+                                        .size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "NOVA Browser v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                val lastCheckedLabel = if (settings.lastUpdateCheckTimestamp > 0L) {
+                                    "Last checked: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(settings.lastUpdateCheckTimestamp))}"
+                                } else {
+                                    "Last checked: Never"
+                                }
+                                Text(
+                                    text = lastCheckedLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        // Inline update status feedback
+                        when (val state = updateState) {
+                            is UpdateState.Checking -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Checking GitHub Releases…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            is UpdateState.UpToDate -> {
+                                Text(
+                                    text = "Up to date • You have the latest version.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("settings_update_status_uptodate")
+                                )
+                            }
+                            is UpdateState.Available -> {
+                                val buildPart = if (state.release.buildNumber > 0) " (Build ${state.release.buildNumber})" else ""
+                                Text(
+                                    text = "Update available: v${state.release.versionName}$buildPart",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("settings_update_status_available")
+                                )
+                            }
+                            is UpdateState.Downloading -> {
+                                val pct = (state.progress.coerceIn(0f, 1f) * 100f).roundToInt()
+                                Text(
+                                    text = "Downloading update… $pct%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            is UpdateState.ReadyToInstall -> {
+                                Text(
+                                    text = "Update v${state.release.versionName} is ready to install.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            is UpdateState.Error -> {
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag("settings_update_status_error")
+                                )
+                            }
+                            is UpdateState.Idle -> Unit
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val isChecking = updateState is UpdateState.Checking
+                            val isActionSheetAvailable = updateState is UpdateState.Available ||
+                                updateState is UpdateState.Downloading ||
+                                updateState is UpdateState.ReadyToInstall
+
+                            FilledTonalButton(
+                                onClick = {
+                                    if (isActionSheetAvailable) {
+                                        viewModel.openUpdateSheet()
+                                    } else {
+                                        viewModel.checkForUpdates(manual = true)
+                                    }
+                                },
+                                enabled = !isChecking,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_check_updates_button")
+                            ) {
+                                Text(
+                                    text = when (updateState) {
+                                        is UpdateState.Checking -> "Checking…"
+                                        is UpdateState.Available -> "View Update"
+                                        is UpdateState.Downloading -> "View Progress"
+                                        is UpdateState.ReadyToInstall -> "Install Update"
+                                        is UpdateState.Error -> "Retry Check"
+                                        else -> "Check for Updates"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                }
+                SettingsRowDivider()
+                NovaSwitchRow(
+                    title = "Auto-check for updates",
+                    subtitle = "Quietly check GitHub Releases in the background every 12 hours",
+                    checked = settings.autoCheckUpdates,
+                    onCheckedChange = viewModel::updateAutoCheckUpdates,
+                    modifier = Modifier.testTag("settings_auto_check_updates_switch")
+                )
+            }
+
             SettingsGroupSurface("Application") {
                 HighlightableSettingItem(highlightedSettingKey == "version") {
-                    SettingsNavRow("NOVA Browser", "Version ${BuildConfig.VERSION_NAME} • Performance, Privacy & Diagnostics", showChevron = false) {}
+                    SettingsNavRow("NOVA Browser", "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Performance, Privacy & Diagnostics", showChevron = false) {}
                 }
                 SettingsRowDivider()
                 HighlightableSettingItem(highlightedSettingKey == "diagnostics") {
@@ -1424,6 +1657,10 @@ fun SettingsCategorySubpage(
         )
         AlertDialog(
             onDismissRequest = { showCustomAdBlockListDialog = false },
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Custom filter list") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
@@ -1525,7 +1762,10 @@ private fun CustomAccentColorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text("Custom Accent Color", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {

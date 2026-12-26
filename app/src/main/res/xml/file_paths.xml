@@ -12,4 +12,7 @@
     <cache-path
         name="nova_temp_captures"
         path="captures/" />
+    <cache-path
+        name="apk_updates"
+        path="updates/" />
 </paths>

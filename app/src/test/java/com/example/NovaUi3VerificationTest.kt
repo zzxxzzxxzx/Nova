@@ -70,7 +70,6 @@ import com.example.ui.screens.BrowserWebViewScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NovaControlCenterSheet
 import com.example.ui.screens.NovaGestureOmnibox
-import com.example.ui.screens.TabOverviewScreen
 import com.example.ui.screens.TabOverviewSheet
 import com.example.ui.theme.NovaBrowserTheme
 import com.example.ui.theme.NovaMotion
@@ -717,7 +716,7 @@ class NovaUi3VerificationTest {
         var privateBgColor = Color.Unspecified
         composeTestRule.setContent {
             NovaBrowserTheme(themeMode = ThemeMode.LIGHT, smoothAnimations = false) {
-                TabOverviewScreen(
+                TabOverviewSheet(
                     tabs = normalTabs + privateTabs,
                     activeTabId = "p1",
                     layout = TabOverviewLayout.GRID,
@@ -739,7 +738,7 @@ class NovaUi3VerificationTest {
                     onCloseTab = {},
                     onCloseAllTabs = {},
                     onNewTab = {},
-                    onBack = {}
+                    onDismiss = {}
                 )
                 com.example.ui.theme.NovaPrivateOledTheme {
                     privateBgColor = MaterialTheme.colorScheme.background

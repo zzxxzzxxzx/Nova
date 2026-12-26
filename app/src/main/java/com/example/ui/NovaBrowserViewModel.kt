@@ -77,7 +77,6 @@ import com.example.data.db.SiteDesktopPreferenceEntity
 import com.example.data.db.TabSessionEntity
 import com.example.data.db.WebNoteEntity
 import com.example.data.db.WorkspaceEntity
-import com.example.data.settings.AddressBarPosition
 import com.example.data.settings.BrowserSettings
 import com.example.data.settings.DisplayRefreshMode
 import com.example.data.settings.QuickLinkItem
@@ -88,10 +87,6 @@ import com.example.data.settings.SearchShortcutValidationResult
 import com.example.data.settings.SettingsRepository
 import com.example.data.settings.TabOverviewLayout
 import com.example.data.settings.ThemeMode
-import com.example.data.settings.ToolbarAction
-import com.example.data.settings.ToolbarConfigDefaults
-import com.example.data.settings.ToolbarLayoutStyle
-import com.example.data.settings.TransparencyPreset
 import com.example.data.settings.UiDensity
 import com.example.data.settings.WallpaperOption
 import com.example.diagnostics.DiagnosticCategory
@@ -123,6 +118,8 @@ import com.example.security.SecurityRiskLevel
 import com.example.security.SiteCookieInspection
 import com.example.ui.theme.AccentPalette
 import com.example.ui.wallpaper.CustomWallpaperStorage
+import com.example.update.GitHubUpdateManager
+import com.example.update.UpdateState
 import com.example.voice.NovaTtsController
 import com.example.voice.VoiceAction
 import com.example.voice.VoiceCommandProcessor
@@ -183,6 +180,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     private val safeBrowsingChecker = SafeBrowsingChecker()
     private val suggestionsClient = SearchSuggestionsClient()
     val downloadManager = NovaDownloadManager(application, dataRepository, safeBrowsingChecker)
+    val updateManager = GitHubUpdateManager(application)
+    val updateState: StateFlow<UpdateState> = updateManager.state
     val sitePermissionManager = SitePermissionManager(application, dataRepository, viewModelScope)
     val mediaLibraryManager = MediaLibraryManager(application, dataRepository)
 
@@ -303,6 +302,13 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     private var isAppInBackground: Boolean = false
     private var pendingLocateHighlight: Pair<String, Long>? = null
     private var externalIntentLauncher: ((Intent) -> Unit)? = null
+    private var unknownSourcesPermissionLauncher: ((Intent) -> Unit)? = null
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    @Volatile
+    private var pendingInstallAfterPermission: Boolean = false
+    @Volatile
+    private var hasTriggeredStartupUpdateCheck: Boolean = false
     private var fileChooserLauncher: ((acceptTypes: Array<String>, allowMultiple: Boolean) -> Unit)? = null
     private var osPermissionLauncher: ((permission: String) -> Unit)? = null
     private val osPermissionQueue = ArrayDeque<Pair<String, (Boolean) -> Unit>>()
@@ -1185,9 +1191,6 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             dataRepository.setActiveProfileId(effectiveProfileId)
 
             webViewPool.updateSettings(initialSettings)
-            if (initialSettings.addressBarPosition != AddressBarPosition.BOTTOM) {
-                viewModelScope.launch { settingsRepository.ensureUi3DefaultsApplied() }
-            }
             _uiState.update {
                 val effectivePrivateLock = initialSettings.privateTabLockEnabled || settings.value.privateTabLockEnabled
                 it.copy(
@@ -1287,6 +1290,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         externalIntentLauncher = launcher
     }
 
+    fun registerUnknownSourcesLauncher(launcher: (Intent) -> Unit) {
+        unknownSourcesPermissionLauncher = launcher
+    }
+
     fun registerFileChooserLauncher(launcher: (acceptTypes: Array<String>, allowMultiple: Boolean) -> Unit) {
         fileChooserLauncher = launcher
     }
@@ -1298,6 +1305,7 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     fun clearActivityLaunchers() {
         externalIntentLauncher = null
+        unknownSourcesPermissionLauncher = null
         fileChooserLauncher = null
         osPermissionLauncher = null
         val pendingCallback = activeOsPermissionCallback
@@ -1715,6 +1723,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (state.isControlCenterVisible) {
             dismissControlCenter()
+            return true
+        }
+        if (state.isUpdateSheetVisible) {
+            dismissUpdateSheet()
             return true
         }
         if (state.isTabOverviewSheetVisible) {
@@ -2339,14 +2351,11 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                         }
                         syncUiSessionMirrors(snap)
                     } else {
-                        // Stay in Private empty overview until user explicitly navigates out of Private mode
-                        navigationHistory.push(NavDestination.TabOverview)
+                        // Stay in Private empty overview sheet until user explicitly navigates out of Private mode
                         _uiState.update {
                             it.copy(
-                                currentScreen = NovaScreen.TAB_OVERVIEW,
-                                navigationDepth = navigationHistory.depth(),
-                                selectedSettingsCategory = null,
-                                highlightedSettingKey = null,
+                                isTabOverviewSheetVisible = true,
+                                isControlCenterVisible = false,
                                 omniboxQuery = "",
                                 isOmniboxCollapsed = false,
                                 isViewingPrivateTabOverview = true
@@ -2504,13 +2513,10 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     syncUiSessionMirrors(outcome.snapshot)
                 } else {
-                    navigationHistory.push(NavDestination.TabOverview)
                     _uiState.update {
                         it.copy(
-                            currentScreen = NovaScreen.TAB_OVERVIEW,
-                            navigationDepth = navigationHistory.depth(),
-                            selectedSettingsCategory = null,
-                            highlightedSettingKey = null,
+                            isTabOverviewSheetVisible = true,
+                            isControlCenterVisible = false,
                             omniboxQuery = "",
                             isOmniboxCollapsed = false,
                             isViewingPrivateTabOverview = true
@@ -3528,6 +3534,9 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         isAppInBackground = false
         webViewPool.pauseInactiveTabs(_activeTabId.value, settings.value.backgroundMediaPlayback)
         scheduledRefreshController.reEvaluateAll()
+        if (pendingInstallAfterPermission && updateManager.canRequestPackageInstalls()) {
+            onReturnedFromUnknownSourcesSettings()
+        }
     }
 
     fun onTrimMemory(level: Int) {
@@ -4148,22 +4157,6 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
             }
             webViewPool.wipeCustomProfileStorage(profileId)
             showMessage("Profile deleted")
-        }
-    }
-
-    // Phase 1B: Custom Toolbar
-    fun updateToolbarLayoutStyle(style: ToolbarLayoutStyle) {
-        viewModelScope.launch { settingsRepository.updateToolbarLayoutStyle(style) }
-    }
-
-    fun moveToolbarAction(action: ToolbarAction, direction: Int) {
-        viewModelScope.launch { settingsRepository.moveToolbarAction(action, direction) }
-    }
-
-    fun resetToolbarDefaults() {
-        viewModelScope.launch {
-            settingsRepository.resetToolbarDefaults()
-            showMessage("Toolbar restored to defaults")
         }
     }
 
@@ -4891,21 +4884,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun updateCustomAccentHex(hex: Long) = viewModelScope.launch { settingsRepository.updateCustomAccentHex(hex) }
     fun updateUiDensity(d: UiDensity) = viewModelScope.launch { settingsRepository.updateUiDensity(d) }
     fun updateSmoothAnimations(v: Boolean) = viewModelScope.launch { settingsRepository.updateSmoothAnimations(v) }
-    fun updateAddressBarPosition(p: AddressBarPosition) = viewModelScope.launch { settingsRepository.updateAddressBarPosition(p) }
     fun updateWallpaper(w: WallpaperOption) = viewModelScope.launch { settingsRepository.updateWallpaper(w) }
     fun updateTabOverviewLayout(l: TabOverviewLayout) = viewModelScope.launch { settingsRepository.updateTabOverviewLayout(l) }
-    fun toggleToolbarAction(a: ToolbarAction) {
-        val current = settings.value.toolbarActions
-        if (a in current && current.size <= ToolbarConfigDefaults.MIN_QUICK_ACTIONS) {
-            showMessage("At least ${ToolbarConfigDefaults.MIN_QUICK_ACTIONS} quick action must remain on the toolbar")
-            return
-        }
-        if (a !in current && current.size >= ToolbarConfigDefaults.MAX_QUICK_ACTIONS) {
-            showMessage("Up to ${ToolbarConfigDefaults.MAX_QUICK_ACTIONS} quick actions allowed — deselect one first")
-            return
-        }
-        viewModelScope.launch { settingsRepository.toggleToolbarAction(a) }
-    }
     fun updateSwipeNavigation(v: Boolean) = viewModelScope.launch { settingsRepository.updateSwipeNavigation(v) }
     fun updateTextZoom(pct: Int) = viewModelScope.launch { settingsRepository.updateTextZoom(pct) }
     fun updateForceDarkWebContent(v: Boolean) = viewModelScope.launch { settingsRepository.updateForceDarkWebContent(v) }
@@ -5073,6 +5053,151 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     fun restoreDefaultDownloadLocation() = updateDownloadLocation("", "Downloads (Public)")
 
+    // =========================================================================
+    // In-App GitHub Release Updater
+    // =========================================================================
+
+    fun updateAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch {
+        settingsRepository.updateAutoCheckUpdates(enabled)
+    }
+
+    fun openUpdateSheet() {
+        _uiState.update { it.copy(isUpdateSheetVisible = true) }
+    }
+
+    fun dismissUpdateSheet() {
+        _uiState.update { it.copy(isUpdateSheetVisible = false) }
+    }
+
+    fun skipUpdateVersion(buildCode: Int) = viewModelScope.launch {
+        if (buildCode > 0) {
+            settingsRepository.updateSkippedUpdateBuild(buildCode)
+            showMessage("Skipped update Build $buildCode")
+        }
+        _uiState.update { it.copy(isUpdateSheetVisible = false) }
+    }
+
+    fun checkForUpdates(manual: Boolean) {
+        if (!manual) {
+            if (hasTriggeredStartupUpdateCheck) return
+            hasTriggeredStartupUpdateCheck = true
+        }
+        if (updateCheckJob?.isActive == true) return
+        val currentState = updateState.value
+        if (currentState is UpdateState.Downloading) {
+            if (manual) openUpdateSheet()
+            return
+        }
+
+        updateCheckJob = viewModelScope.launch {
+            val currentSettings = runCatching { settingsRepository.settingsFlow.first() }
+                .getOrElse { settings.value }
+            val now = System.currentTimeMillis()
+
+            if (!manual) {
+                if (!currentSettings.autoCheckUpdates) return@launch
+                val elapsed = now - currentSettings.lastUpdateCheckTimestamp
+                if (currentSettings.lastUpdateCheckTimestamp > 0L &&
+                    elapsed in 0L until GitHubUpdateManager.AUTO_CHECK_INTERVAL_MILLIS
+                ) {
+                    return@launch
+                }
+            }
+
+            val result = updateManager.checkForUpdates()
+            if (result is UpdateState.Available || result is UpdateState.UpToDate) {
+                settingsRepository.updateLastUpdateCheckTimestamp(System.currentTimeMillis())
+            }
+
+            when (result) {
+                is UpdateState.Available -> {
+                    val isSkipped = result.release.buildNumber > 0 &&
+                        result.release.buildNumber == currentSettings.skippedUpdateBuild
+                    if (manual || !isSkipped) {
+                        _uiState.update { it.copy(isUpdateSheetVisible = true) }
+                    }
+                }
+                is UpdateState.UpToDate -> {
+                    if (manual) {
+                        showMessage("NOVA Browser is up to date (v${result.currentVersionName})")
+                    }
+                }
+                is UpdateState.Error -> {
+                    if (manual) {
+                        showMessage(result.message)
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        when (val state = updateState.value) {
+            is UpdateState.ReadyToInstall -> {
+                installDownloadedUpdate(state.apkFile)
+            }
+            is UpdateState.Downloading -> Unit
+            is UpdateState.Available -> startApkDownloadAndInstall(state.release)
+            is UpdateState.Error -> {
+                val release = state.release
+                if (release != null) {
+                    startApkDownloadAndInstall(release)
+                } else {
+                    checkForUpdates(manual = true)
+                }
+            }
+            else -> checkForUpdates(manual = true)
+        }
+    }
+
+    private fun startApkDownloadAndInstall(release: com.example.update.GitHubReleaseInfo) {
+        if (updateDownloadJob?.isActive == true) return
+        updateDownloadJob = viewModelScope.launch {
+            val result = updateManager.downloadUpdate(release)
+            when (result) {
+                is UpdateState.ReadyToInstall -> {
+                    installDownloadedUpdate(result.apkFile)
+                }
+                is UpdateState.Error -> {
+                    showMessage(result.message)
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun installDownloadedUpdate(apkFile: File) {
+        val result = updateManager.launchInstaller(apkFile) { settingsIntent ->
+            pendingInstallAfterPermission = true
+            val launcher = unknownSourcesPermissionLauncher
+            if (launcher != null) {
+                showMessage("Allow NOVA Browser to install updates, then return to continue.")
+                launcher(settingsIntent)
+            } else {
+                val fallback = Intent(settingsIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { getApplication<Application>().startActivity(fallback) }
+                    .onFailure { showMessage("Unable to open Install Unknown Apps settings.") }
+            }
+        }
+        result.onFailure { err ->
+            showMessage(err.localizedMessage ?: "Unable to launch package installer.")
+        }
+    }
+
+    fun onReturnedFromUnknownSourcesSettings() {
+        if (!pendingInstallAfterPermission) return
+        pendingInstallAfterPermission = false
+        if (updateManager.canRequestPackageInstalls()) {
+            val ready = updateState.value as? UpdateState.ReadyToInstall
+            if (ready != null) {
+                installDownloadedUpdate(ready.apkFile)
+            }
+        } else {
+            showMessage("Enable 'Install unknown apps' to install the NOVA Browser update.")
+        }
+    }
+
     fun updateWallpaperAdjustments(
         scale: Float? = null,
         offsetX: Float? = null,
@@ -5090,11 +5215,8 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun resetWallpaperDefaults() =
         viewModelScope.launch { settingsRepository.resetWallpaperDefaults() }
 
-    fun updateUiTransparency(lightAlpha: Float? = null, darkAlpha: Float? = null) =
-        viewModelScope.launch { settingsRepository.updateUiTransparency(lightAlpha, darkAlpha) }
-
-    fun applyTransparencyPreset(preset: TransparencyPreset) =
-        viewModelScope.launch { settingsRepository.applyTransparencyPreset(preset) }
+    fun updateSurfaceTransparency(alpha: Float) =
+        viewModelScope.launch { settingsRepository.updateSurfaceTransparency(alpha) }
 
     fun viewModelScopeAddRule(domain: String, isException: Boolean) =
         viewModelScope.launch { dataRepository.addBlockRule(domain, isException) }

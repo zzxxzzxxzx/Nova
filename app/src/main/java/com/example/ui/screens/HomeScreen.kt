@@ -194,16 +194,18 @@ fun HomeScreen(
         }
     }
 
-    val wallpaperTextShadow = remember(glass.isDark) {
+    val scrimShadowColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.6f)
+    val lightShadowColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+    val wallpaperTextShadow = remember(glass.isDark, scrimShadowColor, lightShadowColor) {
         if (glass.isDark) {
             Shadow(
-                color = Color(0x99000000),
+                color = scrimShadowColor,
                 offset = Offset(0f, 1.5f),
                 blurRadius = 4f
             )
         } else {
             Shadow(
-                color = Color(0x66FFFFFF),
+                color = lightShadowColor,
                 offset = Offset(0f, 1.5f),
                 blurRadius = 4f
             )
@@ -775,9 +777,19 @@ fun HomeScreen(
                         )
                     }
 
+                    val homeSearchAlpha = settings.surfaceTransparency.coerceIn(0.35f, 1.00f)
+                    val homeSearchBaseColor = if (isIncognito) {
+                        PrivateOledSurfaceHigh
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
                     NovaSearchBarPill(
                         placeholder = if (isIncognito) "Search privately" else "Search or URL",
                         isPrivate = isIncognito,
+                        containerColor = homeSearchBaseColor.copy(alpha = homeSearchAlpha),
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(
+                            alpha = if (glass.isDark || isIncognito) 0.72f else 0.65f
+                        ),
                         onClick = onOpenSearchFocus,
                         modifier = Modifier
                             .weight(1f)

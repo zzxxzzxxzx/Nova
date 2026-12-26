@@ -29,7 +29,7 @@ import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LowPriority
 import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay10
@@ -39,7 +39,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.example.ui.theme.NovaContentMaxWidth
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -76,6 +81,7 @@ import com.example.ui.components.NovaTopAppBar
 import com.example.ui.theme.NovaSpacing
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaPreviewDialog(
     item: MediaItem,
@@ -89,9 +95,11 @@ fun MediaPreviewDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .testTag("media_preview_modal"),
             containerColor = MaterialTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -101,6 +109,7 @@ fun MediaPreviewDialog(
                     subtitle = "${item.formattedSize} • ${item.category.label}",
                     navigationContentDescription = "Close preview",
                     navigationIconModifier = Modifier.testTag("media_preview_close_btn"),
+                    scrollBehavior = scrollBehavior,
                     onNavigateBack = onDismiss,
                     actions = {
                         IconButton(
@@ -118,7 +127,7 @@ fun MediaPreviewDialog(
                                 .testTag("media_preview_open_btn")
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.OpenInNew,
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                 contentDescription = "Open in external app",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -127,12 +136,18 @@ fun MediaPreviewDialog(
                 )
             }
         ) { innerPadding ->
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.md)
+                    .padding(innerPadding),
+                contentAlignment = Alignment.TopCenter
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = NovaContentMaxWidth)
+                        .padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.md)
+                ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -163,7 +178,7 @@ fun MediaPreviewDialog(
                                 )
                                 NovaPrimaryButton(
                                     text = "Open in external app",
-                                    icon = Icons.Outlined.OpenInNew,
+                                    icon = Icons.AutoMirrored.Outlined.OpenInNew,
                                     onClick = onOpenExternally
                                 )
                             }
@@ -197,6 +212,7 @@ fun MediaPreviewDialog(
                         )
                     }
                 }
+            }
             }
         }
     }
