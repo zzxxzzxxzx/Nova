@@ -10,12 +10,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,6 +81,7 @@ import com.example.ui.components.NovaEmptyState
 import com.example.ui.components.NovaSettingsSection
 import com.example.ui.components.NovaTextField
 import com.example.ui.components.NovaTopAppBar
+import com.example.ui.theme.NovaMotion
 import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.NovaContentMaxWidth
 import com.example.ui.theme.novaOutlinedTextFieldColors
@@ -190,231 +193,278 @@ fun SettingsScreen(
             )
         }
     ) { innerPadding ->
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = NovaContentMaxWidth)
-                    .align(Alignment.TopCenter)
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.sm)
-                    .testTag("settings_scroll_container"),
-                verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)
-            ) {
-                val animMs = if (animationsEnabled) 180 else 0
-                AnimatedContent(
-                    targetState = activeCategory,
-                    transitionSpec = {
-                        fadeIn(tween(animMs)) togetherWith fadeOut(tween(animMs))
+            val isTwoPane = maxWidth >= 840.dp
+            val sections = remember {
+                listOf(
+                    "Browser & Experience" to listOf(
+                        SettingsCategory.GENERAL,
+                        SettingsCategory.APPEARANCE,
+                        SettingsCategory.HOMEPAGE_SEARCH
+                    ),
+                    "Privacy & Protection" to listOf(
+                        SettingsCategory.PRIVACY_SECURITY,
+                        SettingsCategory.AD_BLOCKER,
+                        SettingsCategory.SITE_PERMISSIONS
+                    ),
+                    "System & Storage" to listOf(
+                        SettingsCategory.DOWNLOADS,
+                        SettingsCategory.PERFORMANCE,
+                        SettingsCategory.ADVANCED,
+                        SettingsCategory.ABOUT
+                    )
+                )
+            }
+            val searchFieldContent: @Composable () -> Unit = {
+                OutlinedTextField(
+                    value = activeSearchQuery,
+                    onValueChange = setSearchQuery,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_search_input"),
+                    placeholder = {
+                        Text(
+                            text = "Search settings",
+                            style = MaterialTheme.typography.bodyLarge
+                        )
                     },
-                    label = "settings_category_transition"
-                ) { currentCat ->
-                    Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)) {
-                        if (currentCat == null) {
-                            OutlinedTextField(
-                                value = activeSearchQuery,
-                                onValueChange = setSearchQuery,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    trailingIcon = {
+                        if (activeSearchQuery.isNotBlank()) {
+                            IconButton(
+                                onClick = { setSearchQuery("") },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_search_clear")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear search"
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = CircleShape,
+                    colors = novaOutlinedTextFieldColors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    )
+                )
+            }
+            val categoryListContent: @Composable (SettingsCategory?) -> Unit = { selectedInPane ->
+                if (activeSearchQuery.isBlank()) {
+                    sections.forEach { (sectionTitle, sectionCategories) ->
+                        NovaSettingsSection(title = sectionTitle) {
+                            sectionCategories.forEachIndexed { index, category ->
+                                SettingsCategoryRow(
+                                    category = category,
+                                    selected = selectedInPane == category,
+                                    liveBadge = categoryLiveSummary(
+                                        category = category,
+                                        settings = settings,
+                                        sitePermissionsCount = sitePermissions.size
+                                    ),
+                                    onClick = { setCategory(category, null) }
+                                )
+                                if (index < sectionCategories.lastIndex) {
+                                    Box(modifier = Modifier.padding(horizontal = NovaSpacing.md)) {
+                                        SettingsRowDivider()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (searchMatches.isEmpty()) {
+                    NovaCard(
+                        shape = MaterialTheme.shapes.large,
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_search_empty")
+                    ) {
+                        NovaEmptyState(
+                            icon = Icons.Outlined.SearchOff,
+                            title = "No matching settings",
+                            description = "Try searching for theme, wallpaper, refresh rate, search engine, cookies, downloads, or zoom.",
+                            actionLabel = "Clear Search",
+                            onAction = { setSearchQuery("") }
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "${searchMatches.size} ${if (searchMatches.size == 1) "result" else "results"}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = NovaSpacing.xs)
+                    )
+                    NovaCard(
+                        shape = MaterialTheme.shapes.large,
+                        contentPadding = PaddingValues(vertical = NovaSpacing.xs, horizontal = NovaSpacing.xs)
+                    ) {
+                        searchMatches.forEachIndexed { index, entry ->
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("settings_search_input"),
-                                placeholder = {
-                                    Text(
-                                        text = "Search settings",
-                                        style = MaterialTheme.typography.bodyLarge
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Search,
-                                        contentDescription = "Search settings",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (activeSearchQuery.isNotBlank()) {
-                                        IconButton(
-                                            onClick = { setSearchQuery("") },
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("settings_search_clear")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Close,
-                                                contentDescription = "Clear search"
-                                            )
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                shape = CircleShape,
-                                colors = novaOutlinedTextFieldColors(
-                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                                )
-                            )
-
-                            if (activeSearchQuery.isBlank()) {
-                                val sections = remember {
-                                    listOf(
-                                        "Browser & Experience" to listOf(
-                                            SettingsCategory.GENERAL,
-                                            SettingsCategory.APPEARANCE,
-                                            SettingsCategory.HOMEPAGE_SEARCH
-                                        ),
-                                        "Privacy & Protection" to listOf(
-                                            SettingsCategory.PRIVACY_SECURITY,
-                                            SettingsCategory.AD_BLOCKER,
-                                            SettingsCategory.SITE_PERMISSIONS
-                                        ),
-                                        "System & Storage" to listOf(
-                                            SettingsCategory.DOWNLOADS,
-                                            SettingsCategory.PERFORMANCE,
-                                            SettingsCategory.ADVANCED,
-                                            SettingsCategory.ABOUT
-                                        )
-                                    )
-                                }
-                                sections.forEach { (sectionTitle, sectionCategories) ->
-                                    NovaSettingsSection(title = sectionTitle) {
-                                        sectionCategories.forEachIndexed { index, category ->
-                                            SettingsCategoryRow(
-                                                category = category,
-                                                liveBadge = categoryLiveSummary(
-                                                    category = category,
-                                                    settings = settings,
-                                                    sitePermissionsCount = sitePermissions.size
-                                                ),
-                                                onClick = { setCategory(category, null) }
-                                            )
-                                            if (index < sectionCategories.lastIndex) {
-                                                Box(modifier = Modifier.padding(horizontal = NovaSpacing.md)) {
-                                                    SettingsRowDivider()
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else if (searchMatches.isEmpty()) {
-                                NovaCard(
-                                    shape = MaterialTheme.shapes.large,
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("settings_search_empty")
-                                ) {
-                                    NovaEmptyState(
-                                        icon = Icons.Outlined.SearchOff,
-                                        title = "No matching settings",
-                                        description = "Try searching for theme, wallpaper, refresh rate, search engine, cookies, downloads, or zoom.",
-                                        actionLabel = "Clear Search",
-                                        onAction = { setSearchQuery("") }
-                                    )
-                                }
-                            } else {
-                                Text(
-                                    text = "${searchMatches.size} ${if (searchMatches.size == 1) "result" else "results"}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = NovaSpacing.xs)
-                                )
-                                NovaCard(
-                                    shape = MaterialTheme.shapes.large,
-                                    contentPadding = PaddingValues(vertical = NovaSpacing.xs, horizontal = NovaSpacing.xs)
-                                ) {
-                                    searchMatches.forEachIndexed { index, entry ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .defaultMinSize(minHeight = 64.dp)
-                                                .clip(MaterialTheme.shapes.medium)
-                                                .clickable { setCategory(entry.category, entry.key) }
-                                                .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.md)
-                                                .testTag("settings_search_result_${entry.key}"),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .padding(end = NovaSpacing.md),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Text(
-                                                    text = entry.title,
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "${entry.category.title} • ${entry.subtitle}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Icon(
-                                                imageVector = Icons.Outlined.ChevronRight,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        if (index < searchMatches.lastIndex) {
-                                            Box(modifier = Modifier.padding(horizontal = NovaSpacing.md)) {
-                                                SettingsRowDivider()
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
+                                    .defaultMinSize(minHeight = 64.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable { setCategory(entry.category, entry.key) }
+                                    .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.md)
+                                    .testTag("settings_search_result_${entry.key}"),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = currentCat.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.md)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = NovaSpacing.md),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = entry.title,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${entry.category.title} • ${entry.subtitle}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                            SettingsCategorySubpage(
-                                category = currentCat,
-                                settings = settings,
-                                webCacheBytes = webCacheBytes,
-                                downloadStorageBytes = downloadStorageBytes,
-                                viewModel = viewModel,
-                                highlightedSettingKey = activeHighlightedKey,
-                                onShowSearchEngineDialog = { showSearchEngineDialog = true },
-                                onShowHomepageDialog = { showHomepageDialog = true },
-                                onShowClearDataDialog = { showClearDataDialog = true },
-                                onShowPinSetupDialog = { showPinSetupDialog = true },
-                                onShowPrivacyPolicyDialog = { showPrivacyPolicyDialog = true },
-                                onShowLicensesDialog = { showLicensesDialog = true },
-                                onOpenDownloads = onOpenDownloads,
-                                onOpenSecurityDashboard = onOpenSecurityDashboard,
-                                onOpenReadingList = onOpenReadingList,
-                                onOpenNotes = onOpenNotes,
-                                onCustomizeFavorites = onCustomizeFavorites,
-                                onOpenWallpaperStudio = onOpenWallpaperStudio,
-                                onOpenDiagnostics = onOpenDiagnostics
-                            )
+                            if (index < searchMatches.lastIndex) {
+                                Box(modifier = Modifier.padding(horizontal = NovaSpacing.md)) {
+                                    SettingsRowDivider()
+                                }
+                            }
                         }
                     }
                 }
+            }
+            val detailContent: @Composable (SettingsCategory) -> Unit = { currentCat ->
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = currentCat.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.md)
+                    )
+                }
+                SettingsCategorySubpage(
+                    category = currentCat,
+                    settings = settings,
+                    webCacheBytes = webCacheBytes,
+                    downloadStorageBytes = downloadStorageBytes,
+                    viewModel = viewModel,
+                    highlightedSettingKey = activeHighlightedKey,
+                    onShowSearchEngineDialog = { showSearchEngineDialog = true },
+                    onShowHomepageDialog = { showHomepageDialog = true },
+                    onShowClearDataDialog = { showClearDataDialog = true },
+                    onShowPinSetupDialog = { showPinSetupDialog = true },
+                    onShowPrivacyPolicyDialog = { showPrivacyPolicyDialog = true },
+                    onShowLicensesDialog = { showLicensesDialog = true },
+                    onOpenDownloads = onOpenDownloads,
+                    onOpenSecurityDashboard = onOpenSecurityDashboard,
+                    onOpenReadingList = onOpenReadingList,
+                    onOpenNotes = onOpenNotes,
+                    onCustomizeFavorites = onCustomizeFavorites,
+                    onOpenWallpaperStudio = onOpenWallpaperStudio,
+                    onOpenDiagnostics = onOpenDiagnostics
+                )
+            }
 
-                Spacer(modifier = Modifier.height(NovaSpacing.xxl))
+            if (isTwoPane) {
+                val paneCat = activeCategory ?: SettingsCategory.GENERAL
+                val listScrollState = rememberScrollState()
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = NovaSpacing.lg),
+                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xl)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.42f)
+                            .fillMaxHeight()
+                            .verticalScroll(listScrollState)
+                            .padding(vertical = NovaSpacing.sm)
+                            .testTag("settings_scroll_container"),
+                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)
+                    ) {
+                        searchFieldContent()
+                        categoryListContent(paneCat)
+                        Spacer(modifier = Modifier.height(NovaSpacing.xxl))
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(0.58f)
+                            .fillMaxHeight()
+                            .verticalScroll(scrollState)
+                            .padding(vertical = NovaSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)
+                    ) {
+                        detailContent(paneCat)
+                        Spacer(modifier = Modifier.height(NovaSpacing.xxl))
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = NovaContentMaxWidth)
+                        .align(Alignment.TopCenter)
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.sm)
+                        .testTag("settings_scroll_container"),
+                    verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)
+                ) {
+                    val animMs = if (animationsEnabled) 180 else 0
+                    AnimatedContent(
+                        targetState = activeCategory,
+                        transitionSpec = {
+                            fadeIn(tween(animMs)) togetherWith fadeOut(tween(animMs))
+                        },
+                        label = "settings_category_transition"
+                    ) { currentCat ->
+                        Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)) {
+                            if (currentCat == null) {
+                                searchFieldContent()
+                                categoryListContent(null)
+                            } else {
+                                detailContent(currentCat)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(NovaSpacing.xxl))
+                }
             }
         }
     }
@@ -612,7 +662,7 @@ private fun categoryLiveSummary(
     SettingsCategory.PERFORMANCE ->
         "${settings.displayRefreshMode.label} • ${if (settings.autoSuspendInactiveTabs) "Auto-suspend On" else "Auto-suspend Off"}"
     SettingsCategory.ADVANCED ->
-        "${settings.tabOverviewLayout.label} • ${settings.textZoomPercent}% zoom"
+        "${settings.tabOverviewLayout.label} tabs • ${settings.textZoomPercent}% zoom"
     SettingsCategory.ABOUT ->
         "Version ${BuildConfig.VERSION_NAME}"
 }

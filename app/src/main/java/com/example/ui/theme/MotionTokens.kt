@@ -1,7 +1,14 @@
 package com.example.ui.theme
 
 import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
@@ -18,9 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
 object NovaMotion {
-    private val StandardDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
-    private val StandardAccelerate = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+    val StandardDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+    val StandardAccelerate = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
     private val EmphasizedEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+    val EaseOutStrong = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
     fun isReducedMotionSystem(context: Context): Boolean {
         return runCatching {
@@ -32,12 +40,36 @@ object NovaMotion {
         }.getOrDefault(false)
     }
 
+    /** Live system animator scale (re-read when the user toggles "Remove animations"). */
+    @Composable
+    fun rememberAnimatorScale(): Float {
+        val context = LocalContext.current
+        var scale by remember(context) { mutableFloatStateOf(readAnimatorScale(context)) }
+        DisposableEffect(context) {
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    scale = readAnimatorScale(context)
+                }
+            }
+            runCatching {
+                context.contentResolver.registerContentObserver(
+                    Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer
+                )
+            }
+            onDispose { runCatching { context.contentResolver.unregisterContentObserver(observer) } }
+        }
+        return scale
+    }
+
+    private fun readAnimatorScale(context: Context): Float = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    }.getOrDefault(1f)
+
     @Composable
     fun rememberAnimationsEnabled(): Boolean {
         val glass = LocalNovaGlass.current
-        val context = LocalContext.current
-        val sysReduced = remember(context) { isReducedMotionSystem(context) }
-        return glass.smoothAnimations && !sysReduced
+        val scale = rememberAnimatorScale()
+        return glass.smoothAnimations && scale > 0f
     }
 
     fun <T> fastSpec(enabled: Boolean): FiniteAnimationSpec<T> =

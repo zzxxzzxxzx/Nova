@@ -45,6 +45,7 @@ import com.example.browser.BrowserUrlUtils
 import com.example.browser.TabSession
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaElevation
+import com.example.ui.theme.NovaMotion
 import com.example.ui.theme.NovaSpacing
 
 @Composable
@@ -62,12 +63,12 @@ fun MediaMiniPlayer(
         ?: if (activeTab != null && (activeTab.isMediaPlaying || activeTab.hasActiveMediaSession) && !activeTab.isHomePage && !activeTab.isSuspended) activeTab else null
 
     val enterAnim = if (smoothAnimations) {
-        slideInVertically(animationSpec = tween(180), initialOffsetY = { it / 2 }) + fadeIn(tween(180))
+        slideInVertically(animationSpec = tween(200, easing = NovaMotion.EaseOutStrong), initialOffsetY = { it / 2 }) + fadeIn(tween(200, easing = NovaMotion.EaseOutStrong))
     } else {
         EnterTransition.None
     }
     val exitAnim = if (smoothAnimations) {
-        slideOutVertically(animationSpec = tween(150), targetOffsetY = { it / 2 }) + fadeOut(tween(150))
+        slideOutVertically(animationSpec = tween(150, easing = NovaMotion.StandardAccelerate), targetOffsetY = { it / 2 }) + fadeOut(tween(150, easing = NovaMotion.StandardAccelerate))
     } else {
         ExitTransition.None
     }

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.example.ui.screens
 
 import android.content.ClipData
@@ -14,11 +16,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -112,6 +114,7 @@ import com.example.ui.theme.NovaDimensions
 import com.example.ui.theme.NovaMotion
 import com.example.ui.theme.NovaPrivateOledTheme
 import com.example.ui.theme.NovaSpacing
+import com.example.ui.theme.novaClickable
 import com.example.ui.theme.PrivateOledSurfaceLow
 
 @Composable
@@ -429,14 +432,22 @@ fun NovaControlCenterSheet(
                     enter = if (animationsEnabled) fadeIn() + expandVertically() else EnterTransition.None,
                     exit = if (animationsEnabled) fadeOut() + shrinkVertically() else ExitTransition.None
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
                             .testTag("control_center_utility_strip"),
-                        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
                     ) {
+                        Text(
+                            text = "Tabs & library",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                        ) {
                         ControlCenterUtilityChip(
                             label = "New Tab",
                             icon = Icons.Outlined.Add,
@@ -465,6 +476,27 @@ fun NovaControlCenterSheet(
                             modifier = Modifier.testTag("control_center_action_notes")
                         )
                         ControlCenterUtilityChip(
+                            label = "Reading List",
+                            icon = Icons.AutoMirrored.Outlined.MenuBook,
+                            onClick = { onDismiss(); onOpenReadingList() }
+                        )
+                        ControlCenterUtilityChip(
+                            label = "Save to Reading List",
+                            icon = Icons.Outlined.BookmarkAdd,
+                            onClick = { onDismiss(); onSaveToReadingList() }
+                        )
+                        }
+                        Text(
+                            text = "This page",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                        ) {
+                        ControlCenterUtilityChip(
                             label = "Copy URL",
                             icon = Icons.Outlined.ContentCopy,
                             onClick = {
@@ -490,21 +522,6 @@ fun NovaControlCenterSheet(
                             }
                         )
                         ControlCenterUtilityChip(
-                            label = "Save to Reading List",
-                            icon = Icons.Outlined.BookmarkAdd,
-                            onClick = { onDismiss(); onSaveToReadingList() }
-                        )
-                        ControlCenterUtilityChip(
-                            label = "Reading List",
-                            icon = Icons.AutoMirrored.Outlined.MenuBook,
-                            onClick = { onDismiss(); onOpenReadingList() }
-                        )
-                        ControlCenterUtilityChip(
-                            label = "Tab Timeline",
-                            icon = Icons.Outlined.Timeline,
-                            onClick = { onDismiss(); onOpenTabTimeline() }
-                        )
-                        ControlCenterUtilityChip(
                             label = "Screenshot",
                             icon = Icons.Outlined.CameraAlt,
                             onClick = { onDismiss(); onCaptureFullScreenshot() }
@@ -515,10 +532,26 @@ fun NovaControlCenterSheet(
                             onClick = { onDismiss(); onExportPdf() }
                         )
                         ControlCenterUtilityChip(
+                            label = "Tab Timeline",
+                            icon = Icons.Outlined.Timeline,
+                            onClick = { onDismiss(); onOpenTabTimeline() }
+                        )
+                        ControlCenterUtilityChip(
                             label = "Scheduled Refresh",
                             icon = Icons.Outlined.Timer,
                             onClick = { onDismiss(); onOpenScheduledRefresh() }
                         )
+                        }
+                        Text(
+                            text = "Tools",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)
+                        ) {
                         ControlCenterUtilityChip(
                             label = "Compare Pages",
                             icon = Icons.Outlined.Compare,
@@ -558,6 +591,7 @@ fun NovaControlCenterSheet(
                             icon = Icons.Outlined.BugReport,
                             onClick = { onDismiss(); onOpenDiagnostics() }
                         )
+                        }
                     }
                 }
             }
@@ -730,7 +764,7 @@ private fun CompactControlToolTile(
             .defaultMinSize(minHeight = 56.dp)
             .minimumInteractiveComponentSize()
             .clip(shape)
-            .clickable(onClick = onClick),
+            .novaClickable(onClick = onClick),
         shape = shape,
         color = containerColor,
         contentColor = contentColor,

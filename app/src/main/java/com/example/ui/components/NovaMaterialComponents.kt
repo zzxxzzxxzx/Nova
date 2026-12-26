@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,7 +88,9 @@ import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaDimensions
 import com.example.ui.theme.NovaElevation
 import com.example.ui.theme.NovaSpacing
+import com.example.ui.theme.novaClickable
 import com.example.ui.theme.novaOutlinedTextFieldColors
+import com.example.ui.theme.novaToggleable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -267,7 +270,7 @@ fun NovaCard(
     shape: Shape = MaterialTheme.shapes.medium,
     elevated: Boolean = false,
     onClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(NovaSpacing.lg),
+    contentPadding: PaddingValues = PaddingValues(if (LocalNovaGlass.current.compactMode) NovaSpacing.md else NovaSpacing.lg),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val container = if (elevated) {
@@ -316,7 +319,7 @@ fun NovaSectionCard(
     NovaCard(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        contentPadding = PaddingValues(NovaSpacing.lg)
+        contentPadding = PaddingValues(if (LocalNovaGlass.current.compactMode) NovaSpacing.md else NovaSpacing.lg)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -529,10 +532,15 @@ fun NovaSwitchRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = if (LocalNovaGlass.current.compactMode) 48.dp else 56.dp)
             .minimumInteractiveComponentSize()
             .clip(MaterialTheme.shapes.medium)
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = androidx.compose.ui.semantics.Role.Switch,
+                onValueChange = onCheckedChange
+            )
             .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -571,7 +579,7 @@ fun NovaSwitchRow(
         Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = null
         )
     }
 }
@@ -826,7 +834,7 @@ fun NovaQuickToggleTile(
             .defaultMinSize(minHeight = NovaDimensions.ControlCenterTileMinHeight)
             .minimumInteractiveComponentSize()
             .clip(shape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .novaToggleable(checked = checked, enabled = enabled, onToggle = onClick),
         shape = shape,
         color = containerColor,
         contentColor = contentColor,
@@ -914,7 +922,7 @@ fun NovaBentoToolTile(
             .defaultMinSize(minHeight = 64.dp)
             .minimumInteractiveComponentSize()
             .clip(shape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .novaClickable(enabled = enabled, onClick = onClick),
         shape = shape,
         color = containerColor,
         contentColor = contentColor,

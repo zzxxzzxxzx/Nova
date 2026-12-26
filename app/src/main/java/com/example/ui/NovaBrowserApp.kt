@@ -3,7 +3,6 @@ package com.example.ui
 import android.app.Activity
 import android.content.Intent
 import android.provider.DocumentsContract
-import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -13,7 +12,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -108,6 +106,7 @@ import com.example.ui.screens.WorkflowManagerScreen
 import com.example.ui.theme.NovaBrowserTheme
 import com.example.ui.theme.NovaGlassBackground
 import com.example.ui.theme.NovaMotion
+import com.example.ui.theme.rememberBottomChromeInset
 import com.example.update.UpdateState
 
 @Composable
@@ -319,11 +318,7 @@ fun NovaBrowserApp(
         viewModel.navigateBackInApp()
     }
 
-    val osAnimatorScale = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        }.getOrDefault(1f)
-    }
+    val osAnimatorScale = NovaMotion.rememberAnimatorScale()
     val effectiveSmoothAnimations = settings.smoothAnimations && osAnimatorScale > 0f
 
     NovaBrowserTheme(
@@ -345,9 +340,9 @@ fun NovaBrowserApp(
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = if (uiState.currentScreen == NovaScreen.BROWSER) {
-                        Modifier.padding(bottom = 76.dp)
+                        Modifier.padding(bottom = rememberBottomChromeInset(subtractNavBar = false) + 8.dp)
                     } else {
-                        Modifier
+                        Modifier.navigationBarsPadding()
                     }
                 )
             }
@@ -365,12 +360,12 @@ fun NovaBrowserApp(
                             if (!effectiveSmoothAnimations) {
                                 EnterTransition.None togetherWith ExitTransition.None
                             } else if (targetState == NovaScreen.BROWSER) {
-                                (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                                    slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { -it / 12 }) togetherWith
+                                (fadeIn(tween(180, easing = NovaMotion.EaseOutStrong)) +
+                                    slideInHorizontally(tween(180, easing = NovaMotion.EaseOutStrong)) { -it / 12 }) togetherWith
                                     (fadeOut(tween(140)) + slideOutHorizontally(tween(140)) { it / 12 })
                             } else {
-                                (fadeIn(tween(200, easing = FastOutSlowInEasing)) +
-                                    slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 12 }) togetherWith
+                                (fadeIn(tween(200, easing = NovaMotion.EaseOutStrong)) +
+                                    slideInHorizontally(tween(200, easing = NovaMotion.EaseOutStrong)) { it / 12 }) togetherWith
                                     (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { -it / 16 })
                             }
                         },
@@ -1114,8 +1109,7 @@ fun NovaBrowserApp(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .navigationBarsPadding()
-                                .padding(bottom = 84.dp),
+                                .padding(bottom = rememberBottomChromeInset(subtractNavBar = false) + 4.dp),
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             MediaMiniPlayer(
@@ -1145,7 +1139,10 @@ fun NovaBrowserApp(
                             icon = Icons.Outlined.Download,
                             onDismissRequest = viewModel::dismissPendingDownload,
                             confirmText = "Download",
-                            onConfirm = viewModel::confirmPendingDownload,
+                            onConfirm = {
+                                (context as? com.example.MainActivity)?.requestNotificationPermissionIfNeeded()
+                                viewModel.confirmPendingDownload()
+                            },
                             dismissText = "Cancel"
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

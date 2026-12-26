@@ -431,6 +431,8 @@ fun NovaBrowserTheme(
         wallpaperOption = wallpaperOption
     )
 
+    val bottomChromeState = androidx.compose.runtime.remember { BottomChromeState() }
+
     val view = LocalView.current
     if (!view.isInEditMode) {
         LaunchedEffect(view, useDark) {
@@ -446,6 +448,7 @@ fun NovaBrowserTheme(
 
     CompositionLocalProvider(
         LocalNovaGlass provides glassTokens,
+        LocalBottomChrome provides bottomChromeState,
         LocalContentColor provides baseScheme.onBackground
     ) {
         MaterialTheme(

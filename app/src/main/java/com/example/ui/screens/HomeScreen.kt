@@ -9,7 +9,13 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -34,8 +41,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesomeMotion
@@ -60,6 +65,8 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +88,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -104,6 +112,7 @@ import com.example.ui.components.NovaTextField
 import com.example.ui.theme.AmoledOnSurface
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaElevation
+import com.example.ui.theme.NovaMotion
 import com.example.ui.theme.NovaOrbLogo
 import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.PrivateOledBackground
@@ -111,10 +120,12 @@ import com.example.ui.theme.PrivateOledSurface
 import com.example.ui.theme.PrivateOledSurfaceHigh
 import com.example.ui.theme.PrivateSecurityAccent
 import com.example.ui.theme.contrastOn
+import com.example.ui.theme.reportBottomChrome
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.example.ui.wallpaper.HomepageWallpaperCanvas
 
 private val FAVORITE_SQUIRCLE_SHAPE = RoundedCornerShape(16.dp)
-private const val FAVORITES_GRID_COLUMNS = 4
 
 @Composable
 fun HomeScreen(
@@ -165,9 +176,10 @@ fun HomeScreen(
     val totalBlocked = settings.totalAdsBlocked + settings.totalTrackersBlocked
     val latestHistory = remember(recentHistory) { recentHistory.firstOrNull() }
     val latestBookmark = remember(bookmarks) { bookmarks.firstOrNull() }
-    val continueItem = remember(isIncognito, latestHistory, latestBookmark) {
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 480
+    val continueItem = remember(isIncognito, latestHistory, latestBookmark, compactHeight) {
         when {
-            isIncognito -> null
+            isIncognito || compactHeight -> null
             latestHistory != null -> Triple(
                 latestHistory.title.ifBlank { BrowserUrlUtils.extractDisplayHost(latestHistory.url) },
                 latestHistory.url,
@@ -183,14 +195,21 @@ fun HomeScreen(
     }
 
     val scrimShadowColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.6f)
-    val wallpaperTextShadow = remember(glass.isDark, scrimShadowColor) {
+    val lightShadowColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+    val wallpaperTextShadow = remember(glass.isDark, scrimShadowColor, lightShadowColor) {
         if (glass.isDark) {
             Shadow(
                 color = scrimShadowColor,
                 offset = Offset(0f, 1.5f),
                 blurRadius = 4f
             )
-        } else null
+        } else {
+            Shadow(
+                color = lightShadowColor,
+                offset = Offset(0f, 1.5f),
+                blurRadius = 4f
+            )
+        }
     }
 
     val privacyChipLabel = when {
@@ -211,7 +230,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .align(Alignment.TopCenter)
-                .widthIn(max = 640.dp)
+                .widthIn(max = 840.dp)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
             contentPadding = PaddingValues(
                 start = NovaSpacing.lg,
@@ -219,7 +238,7 @@ fun HomeScreen(
                 top = NovaSpacing.md,
                 bottom = if (continueItem != null) 188.dp else 108.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(NovaSpacing.xl),
+            verticalArrangement = Arrangement.spacedBy(if (glass.compactMode) NovaSpacing.lg else NovaSpacing.xl),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
                     // 1. Compact Top Header: NOVA Wordmark + Quick Utility Icons + Privacy Posture Row
@@ -448,48 +467,36 @@ fun HomeScreen(
                                 val gridEntries = remember(favorites) {
                                     favorites.map<FavoriteEntity, FavoriteEntity?> { it } + null
                                 }
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)
-                                ) {
-                                    gridEntries.chunked(FAVORITES_GRID_COLUMNS).forEachIndexed { rowIdx, rowItems ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.lg),
-                                            verticalAlignment = Alignment.Top
-                                        ) {
-                                            rowItems.forEachIndexed { colIdx, fav ->
-                                                val flatIndex = rowIdx * FAVORITES_GRID_COLUMNS + colIdx
-                                                if (fav != null) {
-                                                    val currentFavorites by rememberUpdatedState(favorites)
-                                                    var showFavMenu by remember(fav.id) { mutableStateOf(false) }
-                                                    var dragOffsetX by remember(fav.id) { mutableFloatStateOf(0f) }
+                                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                    val gridColumns = when {
+                                        maxWidth >= 840.dp -> 8
+                                        maxWidth >= 600.dp -> 6
+                                        else -> 4
+                                    }
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)
+                                    ) {
+                                        gridEntries.chunked(gridColumns).forEachIndexed { rowIdx, rowItems ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(NovaSpacing.lg),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                rowItems.forEachIndexed { colIdx, fav ->
+                                                    val flatIndex = rowIdx * gridColumns + colIdx
+                                                    if (fav != null) {
+                                                        val currentFavorites by rememberUpdatedState(favorites)
+                                                        var showFavMenu by remember(fav.id) { mutableStateOf(false) }
+                                                        var dragOffsetX by remember(fav.id) { mutableFloatStateOf(0f) }
 
-                                                    Box(modifier = Modifier.weight(1f)) {
-                                                        FavoriteGridTile(
-                                                            favorite = fav,
-                                                            isIncognito = isIncognito,
-                                                            isEditing = isEditingFavorites,
-                                                            canMoveLeft = flatIndex > 0,
-                                                            canMoveRight = flatIndex < favorites.lastIndex,
-                                                            textShadow = wallpaperTextShadow,
-                                                            onMoveLeft = {
-                                                                if (flatIndex > 0) {
-                                                                    val mutable = favorites.toMutableList()
-                                                                    val item = mutable.removeAt(flatIndex)
-                                                                    mutable.add(flatIndex - 1, item)
-                                                                    onReorderFavorites(mutable)
-                                                                }
-                                                            },
-                                                            onMoveRight = {
-                                                                if (flatIndex < favorites.lastIndex) {
-                                                                    val mutable = favorites.toMutableList()
-                                                                    val item = mutable.removeAt(flatIndex)
-                                                                    mutable.add(flatIndex + 1, item)
-                                                                    onReorderFavorites(mutable)
-                                                                }
-                                                            },
-                                                            onDelete = { onDeleteFavorite(fav.id) },
+                                                        Box(modifier = Modifier.weight(1f)) {
+                                                            FavoriteGridTile(
+                                                                favorite = fav,
+                                                                isIncognito = isIncognito,
+                                                                isEditing = isEditingFavorites,
+                                                                textShadow = wallpaperTextShadow,
+                                                                onDelete = { onDeleteFavorite(fav.id) },
                                                             onClick = {
                                                                 if (isEditingFavorites) {
                                                                     editingFavorite = fav
@@ -556,6 +563,30 @@ fun HomeScreen(
                                                                     editingFavorite = fav
                                                                 }
                                                             )
+                                                            if (flatIndex > 0) {
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Move earlier") },
+                                                                    onClick = {
+                                                                        showFavMenu = false
+                                                                        val mutable = favorites.toMutableList()
+                                                                        val moved = mutable.removeAt(flatIndex)
+                                                                        mutable.add(flatIndex - 1, moved)
+                                                                        onReorderFavorites(mutable)
+                                                                    }
+                                                                )
+                                                            }
+                                                            if (flatIndex < favorites.lastIndex) {
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Move later") },
+                                                                    onClick = {
+                                                                        showFavMenu = false
+                                                                        val mutable = favorites.toMutableList()
+                                                                        val moved = mutable.removeAt(flatIndex)
+                                                                        mutable.add(flatIndex + 1, moved)
+                                                                        onReorderFavorites(mutable)
+                                                                    }
+                                                                )
+                                                            }
                                                             DropdownMenuItem(
                                                                 text = { Text("Remove") },
                                                                 onClick = {
@@ -574,11 +605,12 @@ fun HomeScreen(
                                                     )
                                                 }
                                             }
-                                            repeat(FAVORITES_GRID_COLUMNS - rowItems.size) {
+                                            repeat(gridColumns - rowItems.size) {
                                                 Spacer(modifier = Modifier.weight(1f))
                                             }
                                         }
                                     }
+                                }
                                 }
                             }
                         }
@@ -589,6 +621,7 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .reportBottomChrome()
                 .fillMaxWidth()
                 .background(Color.Transparent)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -603,7 +636,7 @@ fun HomeScreen(
                 val host = remember(url) { BrowserUrlUtils.extractDisplayHost(url).ifBlank { url } }
                 Surface(
                     shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = glass.uiOpacity),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(
                         1.dp,
@@ -730,7 +763,7 @@ fun HomeScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onOpenBookmarks)
                             .testTag("home_bookmarks_button"),
@@ -765,11 +798,11 @@ fun HomeScreen(
                             Box {
                                 Surface(
                                     modifier = Modifier
-                                        .height(38.dp)
                                         .minimumInteractiveComponentSize()
                                         .clip(CircleShape)
                                         .clickable { showEngineMenu = true }
-                                        .testTag("search_engine_selector"),
+                                        .testTag("search_engine_selector")
+                                        .height(36.dp),
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.primaryContainer
                                 ) {
@@ -843,22 +876,7 @@ fun HomeScreen(
                         trailingContent = {
                             Box(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onOpenQrScanner)
-                                    .testTag("home_qr_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.QrCodeScanner,
-                                    contentDescription = "Scan QR code",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
+                                    .size(48.dp)
                                     .clip(CircleShape)
                                     .clickable(onClick = onOpenVoiceSearch)
                                     .testTag("home_voice_button"),
@@ -877,9 +895,10 @@ fun HomeScreen(
                     // Tabs Counter Button (matching NovaGestureOmnibox tab badge)
                     Box(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onOpenTabOverview)
+                            .semantics { contentDescription = "Tabs, $tabCount open" }
                             .testTag("home_tabs_button"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -910,7 +929,7 @@ fun HomeScreen(
                     Box {
                         Box(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .clickable { showMoreMenu = true }
                                 .testTag("home_more_button"),
@@ -937,14 +956,6 @@ fun HomeScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Bookmarks") },
-                                leadingIcon = { Icon(Icons.Outlined.Bookmarks, null) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onOpenBookmarks()
-                                }
-                            )
-                            DropdownMenuItem(
                                 text = { Text("History") },
                                 leadingIcon = { Icon(Icons.Outlined.History, null) },
                                 onClick = {
@@ -967,6 +978,16 @@ fun HomeScreen(
                                     showMoreMenu = false
                                     onOpenNotes()
                                 }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Scan QR code") },
+                                leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenQrScanner()
+                                },
+                                modifier = Modifier.testTag("home_qr_button")
                             )
                             DropdownMenuItem(
                                 text = { Text("Compare Pages") },
@@ -1001,6 +1022,7 @@ fun HomeScreen(
                                 },
                                 modifier = Modifier.testTag("home_menu_web_automation")
                             )
+                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("New Tab") },
                                 leadingIcon = { Icon(Icons.Outlined.Add, null) },
@@ -1057,21 +1079,34 @@ private fun FavoriteGridTile(
     favorite: FavoriteEntity,
     isIncognito: Boolean,
     isEditing: Boolean,
-    canMoveLeft: Boolean,
-    canMoveRight: Boolean,
     textShadow: Shadow?,
-    onMoveLeft: () -> Unit,
-    onMoveRight: () -> Unit,
     onDelete: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val badgeColor = Color(favorite.colorHex)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val animationsEnabled = NovaMotion.rememberAnimationsEnabled()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && animationsEnabled) 0.97f else 1f,
+        animationSpec = tween(
+            durationMillis = if (animationsEnabled) 140 else 0,
+            easing = NovaMotion.EaseOutStrong
+        ),
+        label = "favorite_tile_press_scale"
+    )
     Column(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(FAVORITE_SQUIRCLE_SHAPE)
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
@@ -1116,21 +1151,29 @@ private fun FavoriteGridTile(
             }
 
             if (isEditing) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.error,
-                    onClick = onDelete,
+                Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .size(22.dp)
+                        .offset(x = 12.dp, y = (-12).dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDelete)
+                        .semantics { contentDescription = "Remove ${favorite.title}" },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Remove favorite",
-                            tint = MaterialTheme.colorScheme.onError,
-                            modifier = Modifier.size(12.dp)
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(22.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onError,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1146,37 +1189,6 @@ private fun FavoriteGridTile(
             modifier = Modifier.fillMaxWidth()
         )
 
-        if (isEditing) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (canMoveLeft) {
-                    IconButton(
-                        onClick = onMoveLeft,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Move left",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                if (canMoveRight) {
-                    IconButton(
-                        onClick = onMoveRight,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = "Move right",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

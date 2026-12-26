@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -313,6 +317,7 @@ fun SpatialTabOverviewContent(
     var searchQuery by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     var showWorkspacesDialog by remember { mutableStateOf(false) }
+    var showCloseAllConfirm by remember { mutableStateOf(false) }
 
     val innerBody: @Composable () -> Unit = {
         val animationsEnabled = NovaMotion.rememberAnimationsEnabled()
@@ -769,7 +774,9 @@ fun SpatialTabOverviewContent(
                             NovaTonalButton(
                                 text = if (showingIncognito) "Wipe Private Session" else "Close All",
                                 icon = Icons.Outlined.DeleteSweep,
-                                onClick = { onCloseAllTabs(showingIncognito) },
+                                onClick = {
+                                    if (sessionTabs.size > 1) showCloseAllConfirm = true else onCloseAllTabs(showingIncognito)
+                                },
                                 containerColor = if (showingIncognito) {
                                     PrivateOledSurfaceHigh
                                 } else {
@@ -794,6 +801,28 @@ fun SpatialTabOverviewContent(
                         }
                     }
                 }
+            }
+        }
+
+        if (showCloseAllConfirm) {
+            NovaAlertDialog(
+                title = if (showingIncognito) "Wipe private session?" else "Close all tabs?",
+                onDismissRequest = { showCloseAllConfirm = false },
+                confirmText = if (showingIncognito) "Wipe" else "Close All",
+                onConfirm = {
+                    showCloseAllConfirm = false
+                    onCloseAllTabs(showingIncognito)
+                },
+                confirmModifier = Modifier.testTag("confirm_close_all_button")
+            ) {
+                Text(
+                    text = if (showingIncognito) {
+                        "${sessionTabs.size} private tabs and their session data will be erased. This can't be undone."
+                    } else {
+                        "${sessionTabs.size} tabs will be closed."
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
 
@@ -903,7 +932,15 @@ private fun CompactTabRow(
     val isIdle = tab.isSuspended || (nowMillis - tab.lastActiveAt > 10 * 60_000L && !isActive && !tab.isHomePage)
     var swipeOffset by remember { mutableFloatStateOf(0f) }
     var crossedThreshold by remember { mutableStateOf(false) }
-    val swipeAlpha = (1f - (abs(swipeOffset) / (dismissThresholdPx * 2.4f))).coerceIn(0.25f, 1f)
+    var isSwiping by remember { mutableStateOf(false) }
+    var swipeStartMs by remember { mutableLongStateOf(0L) }
+    val animationsOn = NovaMotion.rememberAnimationsEnabled()
+    val renderedOffset by animateFloatAsState(
+        targetValue = swipeOffset,
+        animationSpec = if (isSwiping || !animationsOn) snap() else spring(dampingRatio = 0.8f, stiffness = 500f),
+        label = "tab_swipe_offset"
+    )
+    val swipeAlpha = (1f - (abs(renderedOffset) / (dismissThresholdPx * 2.4f))).coerceIn(0.25f, 1f)
 
     val isPrivate = isPrivateSession || tab.isIncognito
     val cardColor = when {
@@ -922,23 +959,31 @@ private fun CompactTabRow(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+            .offset { IntOffset(renderedOffset.roundToInt(), 0) }
             .alpha(swipeAlpha)
             .pointerInput(tab.id, dismissThresholdPx) {
                 detectHorizontalDragGestures(
                     onDragStart = {
+                        isSwiping = true
+                        swipeStartMs = System.currentTimeMillis()
                         swipeOffset = 0f
                         crossedThreshold = false
                     },
                     onDragCancel = {
+                        isSwiping = false
                         swipeOffset = 0f
                         crossedThreshold = false
                     },
                     onDragEnd = {
-                        if (abs(swipeOffset) > dismissThresholdPx) {
+                        isSwiping = false
+                        val elapsed = (System.currentTimeMillis() - swipeStartMs).coerceAtLeast(1L)
+                        val velocity = abs(swipeOffset) / elapsed
+                        val flicked = velocity > 0.8f && abs(swipeOffset) > dismissThresholdPx * 0.3f
+                        if (abs(swipeOffset) > dismissThresholdPx || flicked) {
                             onClose()
+                        } else {
+                            swipeOffset = 0f
                         }
-                        swipeOffset = 0f
                         crossedThreshold = false
                     },
                     onHorizontalDrag = { _, dragAmount ->
@@ -1098,28 +1143,44 @@ private fun StaggeredTabPreviewCard(
 
     var swipeOffset by remember { mutableFloatStateOf(0f) }
     var crossedThreshold by remember { mutableStateOf(false) }
-    val swipeAlpha = (1f - (abs(swipeOffset) / (dismissThresholdPx * 2.4f))).coerceIn(0.25f, 1f)
+    var isSwiping by remember { mutableStateOf(false) }
+    var swipeStartMs by remember { mutableLongStateOf(0L) }
+    val animationsOn = NovaMotion.rememberAnimationsEnabled()
+    val renderedOffset by animateFloatAsState(
+        targetValue = swipeOffset,
+        animationSpec = if (isSwiping || !animationsOn) snap() else spring(dampingRatio = 0.8f, stiffness = 500f),
+        label = "tab_swipe_offset"
+    )
+    val swipeAlpha = (1f - (abs(renderedOffset) / (dismissThresholdPx * 2.4f))).coerceIn(0.25f, 1f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+            .offset { IntOffset(renderedOffset.roundToInt(), 0) }
             .alpha(swipeAlpha)
             .pointerInput(tab.id, dismissThresholdPx) {
                 detectHorizontalDragGestures(
                     onDragStart = {
+                        isSwiping = true
+                        swipeStartMs = System.currentTimeMillis()
                         swipeOffset = 0f
                         crossedThreshold = false
                     },
                     onDragCancel = {
+                        isSwiping = false
                         swipeOffset = 0f
                         crossedThreshold = false
                     },
                     onDragEnd = {
-                        if (abs(swipeOffset) > dismissThresholdPx) {
+                        isSwiping = false
+                        val elapsed = (System.currentTimeMillis() - swipeStartMs).coerceAtLeast(1L)
+                        val velocity = abs(swipeOffset) / elapsed
+                        val flicked = velocity > 0.8f && abs(swipeOffset) > dismissThresholdPx * 0.3f
+                        if (abs(swipeOffset) > dismissThresholdPx || flicked) {
                             onClose()
+                        } else {
+                            swipeOffset = 0f
                         }
-                        swipeOffset = 0f
                         crossedThreshold = false
                     },
                     onHorizontalDrag = { _, dragAmount ->

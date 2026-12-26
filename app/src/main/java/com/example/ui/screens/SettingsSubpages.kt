@@ -218,13 +218,15 @@ fun SettingsCategoryRow(
     category: SettingsCategory,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    liveBadge: String? = null
+    liveBadge: String? = null,
+    selected: Boolean = false
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 64.dp)
             .clip(MaterialTheme.shapes.medium)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.md)
             .testTag("settings_category_${category.name.lowercase()}"),
