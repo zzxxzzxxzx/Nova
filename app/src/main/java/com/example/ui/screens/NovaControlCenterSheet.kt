@@ -743,7 +743,7 @@ private fun CompactControlToolTile(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(NovaDimensions.ControlCenterSquircleRadius)
     val containerColor = if (highlighted) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
@@ -754,7 +754,6 @@ private fun CompactControlToolTile(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val shape = RoundedCornerShape(NovaDimensions.ControlCenterSquircleRadius)
     Surface(
         modifier = modifier
             .defaultMinSize(minHeight = 58.dp)
