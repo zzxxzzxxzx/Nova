@@ -323,7 +323,7 @@ fun NovaBrowserTheme(
             val primary = customPrimary ?: accentPalette.primaryDark
             val container = customPrimary?.let { blendAccentContainer(it, isDark = true) }
                 ?: lerp(Color(0xFF0B111E), accentPalette.containerDark, 0.62f)
-            val secondary = Color(0xFF38BDF8)
+            val secondary = Color(0xFFA5B4FC)
             darkColorScheme(
                 primary = primary,
                 onPrimary = contrastOn(primary),
@@ -331,12 +331,12 @@ fun NovaBrowserTheme(
                 onPrimaryContainer = contrastOn(container),
                 secondary = secondary,
                 onSecondary = contrastOn(secondary),
-                secondaryContainer = container,
-                onSecondaryContainer = contrastOn(container),
-                tertiary = Color(0xFF6EE7B7),
-                onTertiary = contrastOn(Color(0xFF6EE7B7)),
-                tertiaryContainer = Color(0xFF064E3B),
-                onTertiaryContainer = Color(0xFFD1FAE5),
+                secondaryContainer = Color(0xFF232245),
+                onSecondaryContainer = Color(0xFFE0E7FF),
+                tertiary = NovaCoralDark,
+                onTertiary = contrastOn(NovaCoralDark),
+                tertiaryContainer = NovaCoralContainerDark,
+                onTertiaryContainer = NovaOnCoralContainerDark,
                 background = AmoledBlack,
                 surface = AmoledSurface,
                 surfaceContainerLowest = AmoledSurfaceContainerLowest,
@@ -371,12 +371,12 @@ fun NovaBrowserTheme(
                 onPrimaryContainer = contrastOn(container),
                 secondary = OceanBlueBright,
                 onSecondary = contrastOn(OceanBlueBright),
-                secondaryContainer = container,
-                onSecondaryContainer = contrastOn(container),
-                tertiary = Color(0xFF0D9488),
+                secondaryContainer = Color(0xFFE8E5F8),
+                onSecondaryContainer = Color(0xFF241E54),
+                tertiary = NovaCoralLight,
                 onTertiary = Color.White,
-                tertiaryContainer = Color(0xFFCCFBF1),
-                onTertiaryContainer = Color(0xFF134E4A),
+                tertiaryContainer = NovaCoralContainerLight,
+                onTertiaryContainer = NovaOnCoralContainerLight,
                 background = NovaLightBackground,
                 surface = NovaLightSurface,
                 surfaceContainerLowest = NovaLightSurfaceContainerLowest,

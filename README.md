@@ -2,7 +2,7 @@
 
 **NOVA Browser** is a privacy-first, gesture-driven Android web browser built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Room**, and isolated **WebView** pools.
 
-> **Current Version:** `v4.0.0-beta.2` (Build `38`) — **NOVA 4.0 Expressive Material 3 (Pre-Release)**
+> **Current Version:** `v4.0.0-beta.3` (Build `39`) — **NOVA 4.0 Spatial M3 / Arc Search Redesign (Pre-Release)**
 
 ---
 

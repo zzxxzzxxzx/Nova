@@ -684,11 +684,11 @@ class NovaUi3VerificationTest {
         composeTestRule.onNodeWithTag("tab_card_n2").assertIsDisplayed()
         composeTestRule.onNodeWithText("Sleeping").assertIsDisplayed()
 
-        // Verify 2-column layout: n1 and n2 sit side-by-side at approximately the same top Y
+        // Verify horizontal peeking carousel: n1 and n2 sit side-by-side at approximately the same top Y
         val n1Bounds = composeTestRule.onNodeWithTag("tab_card_n1").fetchSemanticsNode().boundsInRoot
         val n2Bounds = composeTestRule.onNodeWithTag("tab_card_n2").fetchSemanticsNode().boundsInRoot
-        assertTrue("Expected 2-column cards side-by-side (n2.left > n1.left)", n2Bounds.left > n1Bounds.left)
-        assertTrue("Expected 2-column cards aligned on same row", abs(n1Bounds.top - n2Bounds.top) < 24f)
+        assertTrue("Expected carousel cards side-by-side (n2.left > n1.left)", n2Bounds.left > n1Bounds.left)
+        assertTrue("Expected carousel cards vertically aligned", abs(n1Bounds.top - n2Bounds.top) < 24f)
 
         // Switch to Private segment while outer theme is Light
         composeTestRule.onNodeWithTag("segment_incognito_tabs").performClick()

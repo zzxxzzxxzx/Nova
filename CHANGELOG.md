@@ -2,6 +2,13 @@
 
 All notable changes to **NOVA Browser** are documented in this file.
 
+## v4.0.0-beta.3 (Build 39) — Arc Search / Spatial M3 Ground-Up UI Overhaul (2026-12-28)
+- **New Brand Identity (`Iris Indigo + Warm Coral`)**: Replaced Oceanic Blue default accent (`BrowserSettings.kt`, `SettingsRepository.kt`) with `ROYAL_INDIGO`, introduced Warm Coral tertiary accents (`NovaCoralLight`/`NovaCoralDark`), and moved neutral tonal ramps to Lavender Light (`#F5F3FF` → `#CEC8E4`) and Midnight Indigo Dark (`#070710` → `#282845`).
+- **HomeScreen Rebuilt as Asymmetric Bento Dashboard**: Replaced the legacy top icon strip and static header with a 2-column Bento Hero grid (left tall `primaryContainer` NOVA + live Shield card, right stacked Coral `Private` quick-launch & `Tabs` counter cards), a horizontal Quick Spaces chip strip (`Bookmarks`, `History`, `Downloads`, `Reading`, `Scan QR`), tonal Favorites container, and a **detached Split Floating Dock** (search pill + circular tab counter + Coral menu hub).
+- **Browser Chrome Rebuilt as Split Floating Dock (`NovaGestureOmnibox`)**: Expanded `56.dp` state now renders a floating address pill detached from separate `56.dp` circular Tabs (`primaryContainer`) and Coral Control Center Hub (`tertiaryContainer`) buttons, while preserving the `28.dp` collapsed pill and swipe gestures.
+- **Tab Overview Rebuilt as Horizontal Peeking Carousel**: Default overview switched from a 2-column vertical grid to a snapping horizontal `LazyRow` carousel (`rememberSnapFlingBehavior`) of tall portrait preview cards (`320.dp` previews), keeping `COMPACT_LIST` available and preserving session isolation and swipe-to-dismiss.
+- **Control Center Spatial Deck**: Promoted the 5 navigation controls to large detached `50.dp` circular `secondaryContainer` buttons at the top of the sheet (with Coral update dot indicator on Settings).
+
 ## v4.0.0-beta.2 (Build 38) — Visual Expressive M3 Overhaul (2026-12-28)
 - **Visually Distinct Material You Surface Ramp (`Color.kt`)**: Upgraded Light mode surfaces from flat `#F8FAFC` slate to a calibrated Material You tonal blue ramp (`#F0F4FA` -> `#E9EFF8` -> `#E1E9F4` -> `#D8E3F0` -> `#CDDCEF`) and deepened Dark tonal container steps while preserving WCAG AA contrast invariants (`ThemeContrastTest`).
 - **HomeScreen Redesign**: Replaced bare top icons with `FilledTonalIconButton`s and a borderless semantic Shield pill (`successContainer` / `primaryContainer`), added a prominent `52.dp` `NovaOrbLogo` + `36.sp` bold `NOVA` Hero Wordmark block, wrapped Pinned Favorites in a `28.dp` `surfaceContainerLow` tonal container card, and upgraded Continue Browsing to a solid `primary` icon badge.

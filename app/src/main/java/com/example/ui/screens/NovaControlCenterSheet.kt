@@ -253,6 +253,64 @@ fun NovaControlCenterSheet(
                 }
             }
 
+            // Spatial Quick-Nav Detached Circular Hub (moved to top for instant reach)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("control_center_bottom_action_row"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(
+                    Triple(Icons.AutoMirrored.Outlined.ArrowBack, "Back" to "control_center_nav_back", Pair(tab.canGoBack) { onDismiss(); onGoBack() }),
+                    Triple(Icons.AutoMirrored.Outlined.ArrowForward, "Forward" to "control_center_nav_forward", Pair(tab.canGoForward) { onDismiss(); onGoForward() }),
+                    Triple(if (tab.isLoading) Icons.Outlined.Close else Icons.Outlined.Refresh, (if (tab.isLoading) "Stop" else "Reload") to "control_center_nav_reload", Pair(true) { onDismiss(); onReloadOrStop() }),
+                    Triple(Icons.Outlined.Home, "Home" to "control_center_nav_home", Pair(true) { onDismiss(); onGoHome() }),
+                    Triple(Icons.Outlined.Settings, (if (hasUpdateAvailable) "Settings (Update available)" else "Settings") to "control_center_nav_settings", Pair(true) { onDismiss(); onOpenSettings() })
+                ).forEach { (navIcon, meta, actionPair) ->
+                    val (label, tag) = meta
+                    val (isEnabled, action) = actionPair
+                    Surface(
+                        shape = CircleShape,
+                        color = if (tag == "control_center_nav_settings" && hasUpdateAvailable) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        contentColor = if (tag == "control_center_nav_settings" && hasUpdateAvailable) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        },
+                        onClick = action,
+                        enabled = isEnabled,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag(tag)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = navIcon,
+                                contentDescription = label,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            if (tag == "control_center_nav_settings" && hasUpdateAvailable) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(10.dp)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.tertiary)
+                                        .testTag("control_center_settings_update_dot")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // TIER 1 (Top Row — 4 High-Frequency Toggles, 56.dp height):
             // AdBlock (live badge), Translate, Reader Mode, Desktop Site
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -610,104 +668,6 @@ fun NovaControlCenterSheet(
                 },
                 modifier = Modifier.testTag("control_center_security_pill")
             )
-
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = NovaElevation.level1,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("control_center_bottom_action_row")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = NovaSpacing.sm, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { onDismiss(); onGoBack() },
-                        enabled = tab.canGoBack,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("control_center_nav_back")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back",
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onDismiss(); onGoForward() },
-                        enabled = tab.canGoForward,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("control_center_nav_forward")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                            contentDescription = "Forward",
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onDismiss(); onReloadOrStop() },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("control_center_nav_reload")
-                    ) {
-                        Icon(
-                            imageVector = if (tab.isLoading) Icons.Outlined.Close else Icons.Outlined.Refresh,
-                            contentDescription = if (tab.isLoading) "Stop" else "Reload",
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onDismiss(); onGoHome() },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("control_center_nav_home")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Home,
-                            contentDescription = "Home",
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onDismiss(); onOpenSettings() },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("control_center_nav_settings")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = if (hasUpdateAvailable) "Settings (Update available)" else "Settings",
-                                modifier = Modifier.size(21.dp)
-                            )
-                            if (hasUpdateAvailable) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                        .border(
-                                            width = 1.5.dp,
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            shape = CircleShape
-                                        )
-                                        .testTag("control_center_settings_update_dot")
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 

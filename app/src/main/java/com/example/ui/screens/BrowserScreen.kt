@@ -1757,25 +1757,19 @@ fun NovaGestureOmnibox(
                 .testTag("nova_gesture_omnibox"),
             contentAlignment = Alignment.BottomCenter
         ) {
-            Surface(
-                shape = CircleShape,
-                color = surfaceColor,
-                contentColor = contentColor,
-                border = if (tab.isIncognito) BorderStroke(1.dp, PrivateSecurityAccent.copy(alpha = 0.45f)) else null,
-                tonalElevation = NovaElevation.level2,
-                shadowElevation = 3.dp,
-                modifier = Modifier
-                    .then(
-                        if (effectiveCollapsed) {
-                            Modifier.widthIn(min = 164.dp, max = 300.dp)
-                        } else {
-                            Modifier.fillMaxWidth()
-                        }
-                    )
-                    .height(animatedHeight)
-                    .testTag("nova_gesture_omnibox_pill")
-            ) {
-                if (effectiveCollapsed) {
+            if (effectiveCollapsed) {
+                Surface(
+                    shape = CircleShape,
+                    color = surfaceColor,
+                    contentColor = contentColor,
+                    border = if (tab.isIncognito) BorderStroke(1.dp, PrivateSecurityAccent.copy(alpha = 0.45f)) else null,
+                    tonalElevation = NovaElevation.level2,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .widthIn(min = 164.dp, max = 300.dp)
+                        .height(animatedHeight)
+                        .testTag("nova_gesture_omnibox_pill")
+                ) {
                     // Collapsed 28.dp slim status pill (inside >= 48.dp outer clickable Box)
                     Box(modifier = Modifier.fillMaxSize()) {
                         Row(
@@ -1813,158 +1807,187 @@ fun NovaGestureOmnibox(
                             )
                         }
                     }
-                } else {
-                    // Expanded 56.dp gesture omnibox pill
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = onOpenSecurityInfo,
+                }
+            } else {
+                // Arc Search / Spatial M3 Detached Split Floating Dock (56.dp tall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = surfaceColor,
+                        contentColor = contentColor,
+                        border = if (tab.isIncognito) BorderStroke(1.dp, PrivateSecurityAccent.copy(alpha = 0.45f)) else null,
+                        tonalElevation = NovaElevation.level2,
+                        shadowElevation = 3.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(animatedHeight)
+                            .testTag("nova_gesture_omnibox_pill")
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Row(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("address_security_button")
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = securityIcon,
-                                    contentDescription = "Site security status",
-                                    tint = securityIconTint,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                                IconButton(
+                                    onClick = onOpenSecurityInfo,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("address_security_button")
+                                ) {
+                                    Icon(
+                                        imageVector = securityIcon,
+                                        contentDescription = "Site security status",
+                                        tint = securityIconTint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
 
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .widthIn(min = 48.dp)
-                                    .defaultMinSize(minHeight = NovaDimensions.MinTouchTarget)
-                                    .minimumInteractiveComponentSize()
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .clickable(onClick = onFocusAddressBar)
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                                    .testTag("address_bar_pill"),
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = displayHost,
-                                    style = OmniboxDomainStyle,
-                                    color = contentColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (tab.isIncognito || tab.isDesktopMode || tab.isReaderMode || (activeProfile != null && !activeProfile.isDefault)) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .widthIn(min = 48.dp)
+                                        .defaultMinSize(minHeight = NovaDimensions.MinTouchTarget)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .clickable(onClick = onFocusAddressBar)
+                                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                                        .testTag("address_bar_pill"),
+                                    verticalArrangement = Arrangement.Center
+                                ) {
                                     Text(
-                                        text = buildList {
-                                            if (tab.isIncognito) add("Private")
-                                            else if (activeProfile != null && !activeProfile.isDefault) add(activeProfile.name)
-                                            if (tab.isDesktopMode) add("Desktop")
-                                            if (tab.isReaderMode) add("Reader")
-                                        }.joinToString(" • "),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.primary,
+                                        text = displayHost,
+                                        style = OmniboxDomainStyle,
+                                        color = contentColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (tab.isIncognito || tab.isDesktopMode || tab.isReaderMode || (activeProfile != null && !activeProfile.isDefault)) {
+                                        Text(
+                                            text = buildList {
+                                                if (tab.isIncognito) add("Private")
+                                                else if (activeProfile != null && !activeProfile.isDefault) add(activeProfile.name)
+                                                if (tab.isDesktopMode) add("Desktop")
+                                                if (tab.isReaderMode) add("Reader")
+                                            }.joinToString(" • "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                            }
 
-                            if (scheduledRefreshState?.enabled == true) {
-                                val badgeLabel = if (scheduledRefreshState.pauseReason == ScheduledRefreshPauseReason.NONE) {
-                                    "${scheduledRefreshState.remainingSeconds}s"
-                                } else {
-                                    "Paused"
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(CircleShape)
-                                        .clickable(onClick = onOpenScheduledRefresh)
-                                        .testTag("browser_scheduled_refresh_badge"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Surface(
-                                        shape = MaterialTheme.shapes.small,
-                                        color = MaterialTheme.colorScheme.primaryContainer
+                                if (scheduledRefreshState?.enabled == true) {
+                                    val badgeLabel = if (scheduledRefreshState.pauseReason == ScheduledRefreshPauseReason.NONE) {
+                                        "${scheduledRefreshState.remainingSeconds}s"
+                                    } else {
+                                        "Paused"
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .clickable(onClick = onOpenScheduledRefresh)
+                                            .testTag("browser_scheduled_refresh_badge"),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        Surface(
+                                            shape = MaterialTheme.shapes.small,
+                                            color = MaterialTheme.colorScheme.primaryContainer
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Timer,
-                                                contentDescription = "Scheduled refresh status",
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = badgeLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Timer,
+                                                    contentDescription = "Scheduled refresh status",
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = badgeLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onOpenTabOverview)
-                                    .padding(6.dp)
-                                    .semantics { contentDescription = "Tabs, $tabCount open" }
-                                    .testTag("browser_tabs_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Surface(
-                                    modifier = Modifier.size(28.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (tab.isIncognito) {
-                                        PrivateOledSurfaceHigh
-                                    } else {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    },
-                                    contentColor = if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.onPrimaryContainer
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = if (tabCount > 99) "99+" else tabCount.toString(),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-
-                            IconButton(
-                                onClick = onOpenControlCenter,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("browser_more_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MoreVert,
-                                    contentDescription = "Open Control Center",
-                                    modifier = Modifier.size(21.dp)
+                            if (tab.isLoading) {
+                                LinearProgressIndicator(
+                                    progress = { (tab.progress / 100f).coerceIn(0.05f, 1f) },
+                                    color = if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    strokeCap = StrokeCap.Round,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(3.dp)
                                 )
                             }
                         }
+                    }
 
-                        if (tab.isLoading) {
-                            LinearProgressIndicator(
-                                progress = { (tab.progress / 100f).coerceIn(0.05f, 1f) },
-                                color = if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.secondaryContainer,
-                                strokeCap = StrokeCap.Round,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(3.dp)
+                    // Detached Circular Tab Counter Button
+                    Surface(
+                        shape = CircleShape,
+                        color = if (tab.isIncognito) {
+                            PrivateOledSurfaceHigh
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                        contentColor = if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.onPrimaryContainer,
+                        tonalElevation = NovaElevation.level2,
+                        shadowElevation = 3.dp,
+                        onClick = onOpenTabOverview,
+                        modifier = Modifier
+                            .size(animatedHeight)
+                            .minimumInteractiveComponentSize()
+                            .semantics { contentDescription = "Tabs, $tabCount open" }
+                            .testTag("browser_tabs_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (tabCount > 99) "99+" else tabCount.toString(),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // Detached Circular Coral/Primary Control Center Hub
+                    Surface(
+                        shape = CircleShape,
+                        color = if (tab.isIncognito) {
+                            PrivateOledSurfaceHigh
+                        } else {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        },
+                        contentColor = if (tab.isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onTertiaryContainer,
+                        tonalElevation = NovaElevation.level2,
+                        shadowElevation = 3.dp,
+                        onClick = onOpenControlCenter,
+                        modifier = Modifier
+                            .size(animatedHeight)
+                            .minimumInteractiveComponentSize()
+                            .testTag("browser_more_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreVert,
+                                contentDescription = "Open Control Center",
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }

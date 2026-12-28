@@ -156,7 +156,7 @@ class SettingsRepository(private val context: Context) {
             dynamicSiteTintEnabled = prefs[Keys.DYNAMIC_SITE_TINT_ENABLED] ?: true,
             accentPalette = prefs[Keys.ACCENT_PALETTE]?.let {
                 runCatching { AccentPalette.valueOf(it) }.getOrNull()
-            } ?: AccentPalette.OCEAN_BLUE,
+            } ?: AccentPalette.ROYAL_INDIGO,
             customAccentHex = prefs[Keys.CUSTOM_ACCENT_HEX] ?: 0L,
             uiDensity = prefs[Keys.UI_DENSITY]?.let { runCatching { UiDensity.valueOf(it) }.getOrNull() }
                 ?: UiDensity.COMFORTABLE,
@@ -252,7 +252,7 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun updateCustomAccentHex(hex: Long) = edit { it[Keys.CUSTOM_ACCENT_HEX] = hex }
     suspend fun resetAccentDefault() = edit {
-        it[Keys.ACCENT_PALETTE] = AccentPalette.OCEAN_BLUE.name
+        it[Keys.ACCENT_PALETTE] = AccentPalette.ROYAL_INDIGO.name
         it[Keys.CUSTOM_ACCENT_HEX] = 0L
     }
     suspend fun updateUiDensity(density: UiDensity) = edit { it[Keys.UI_DENSITY] = density.name }

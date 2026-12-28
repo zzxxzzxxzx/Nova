@@ -264,7 +264,7 @@ data class BrowserSettings(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val dynamicColor: Boolean = false,
     val dynamicSiteTintEnabled: Boolean = true,
-    val accentPalette: AccentPalette = AccentPalette.OCEAN_BLUE,
+    val accentPalette: AccentPalette = AccentPalette.ROYAL_INDIGO,
     val customAccentHex: Long = 0L, // 0L = use accentPalette
     val uiDensity: UiDensity = UiDensity.COMFORTABLE,
     val smoothAnimations: Boolean = true,

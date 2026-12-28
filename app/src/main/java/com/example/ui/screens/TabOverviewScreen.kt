@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
@@ -670,17 +672,35 @@ fun SpatialTabOverviewContent(
                             }
                         }
                     } else {
-                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                            val columns = when {
-                                maxWidth > 840.dp -> 4
-                                maxWidth > 600.dp -> 3
-                                else -> 2
+                        // Arc / Safari-style Spatial Horizontal Peeking Carousel
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val cardWidth = when {
+                                maxWidth >= 840.dp -> 280.dp
+                                maxWidth >= 600.dp -> 260.dp
+                                else -> (maxWidth * 0.72f).coerceIn(228.dp, 272.dp)
                             }
-                            LazyVerticalStaggeredGrid(
-                                columns = StaggeredGridCells.Fixed(columns),
-                                contentPadding = PaddingValues(bottom = 96.dp),
+                            val carouselState = rememberLazyListState()
+                            val snapBehavior = rememberSnapFlingBehavior(lazyListState = carouselState)
+                            val activeIdx = filteredTabs.indexOfFirst { it.id == sessionActiveTabId }
+                            LaunchedEffect(activeIdx, filteredTabs.size) {
+                                if (activeIdx >= 0 && activeIdx < filteredTabs.size) {
+                                    carouselState.scrollToItem(activeIdx)
+                                }
+                            }
+                            LazyRow(
+                                state = carouselState,
+                                flingBehavior = snapBehavior,
+                                contentPadding = PaddingValues(
+                                    start = 4.dp,
+                                    end = 4.dp,
+                                    top = NovaSpacing.sm,
+                                    bottom = 96.dp
+                                ),
                                 horizontalArrangement = Arrangement.spacedBy(NovaSpacing.md),
-                                verticalItemSpacing = NovaSpacing.md,
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("tab_overview_staggered_grid")
@@ -691,13 +711,16 @@ fun SpatialTabOverviewContent(
                                         isActive = tab.id == sessionActiveTabId,
                                         isPrivateSession = showingIncognito,
                                         nowMillis = nowMillis,
+                                        carouselPreviewHeight = 320.dp,
                                         onSelect = { onSelectTab(tab.id) },
                                         onClose = { onCloseTab(tab.id) },
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = NovaMotion.fastSpec(animationsEnabled),
-                                            placementSpec = NovaMotion.gentleSpring(animationsEnabled),
-                                            fadeOutSpec = NovaMotion.fastSpec(animationsEnabled)
-                                        )
+                                        modifier = Modifier
+                                            .width(cardWidth)
+                                            .animateItem(
+                                                fadeInSpec = NovaMotion.fastSpec(animationsEnabled),
+                                                placementSpec = NovaMotion.gentleSpring(animationsEnabled),
+                                                fadeOutSpec = NovaMotion.fastSpec(animationsEnabled)
+                                            )
                                     )
                                 }
                             }
@@ -1125,7 +1148,8 @@ private fun StaggeredTabPreviewCard(
     nowMillis: Long,
     onSelect: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    carouselPreviewHeight: Dp? = null
 ) {
     val glass = LocalNovaGlass.current
     val haptic = LocalHapticFeedback.current
@@ -1147,7 +1171,7 @@ private fun StaggeredTabPreviewCard(
     }
 
     // Staggered masonry aspect height: taller preview for live/cached web pages, compact for Home/sleeping tabs
-    val previewHeight = when {
+    val previewHeight = carouselPreviewHeight ?: when {
         !tab.isHomePage && tab.thumbnail != null && !isIdle -> 172.dp
         !tab.isHomePage && !isIdle -> 144.dp
         else -> 114.dp
