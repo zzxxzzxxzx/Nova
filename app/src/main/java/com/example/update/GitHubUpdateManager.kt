@@ -2,6 +2,7 @@ package com.example.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -25,6 +26,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 data class GitHubReleaseInfo(
@@ -38,7 +40,9 @@ data class GitHubReleaseInfo(
     val apkAssetName: String,
     val apkSizeBytes: Long,
     val isPreRelease: Boolean = false,
-    val htmlUrl: String = ""
+    val htmlUrl: String = "",
+    val expectedSha256: String = "",
+    val checksumAssetUrl: String = ""
 )
 
 sealed class UpdateState {
@@ -69,7 +73,10 @@ class GitHubUpdateManager(
     private val context: Context,
     private val clientProvider: () -> OkHttpClient = { sharedClient },
     private val currentVersionCode: Int = BuildConfig.VERSION_CODE,
-    private val currentVersionName: String = BuildConfig.VERSION_NAME
+    private val currentVersionName: String = BuildConfig.VERSION_NAME,
+    private val apkSignatureVerifier: (File) -> Boolean = { apkFile ->
+        verifyApkSigningCertificate(context, apkFile)
+    }
 ) {
     private val client: OkHttpClient by lazy { clientProvider() }
     private val operationMutex = Mutex()
@@ -95,11 +102,12 @@ class GitHubUpdateManager(
         val updatesDir = File(context.cacheDir, UPDATES_CACHE_DIR)
         val apkFile = File(updatesDir, UPDATE_APK_FILE_NAME)
 
-        // Reuse already-verified APK if it matches the expected size and header
+        // Reuse already-verified APK if it matches expected size, header, and signing certificate
         if (apkFile.exists() &&
             apkFile.length() > 0L &&
             (release.apkSizeBytes <= 0L || apkFile.length() == release.apkSizeBytes) &&
-            hasValidApkMagicHeader(apkFile)
+            hasValidApkMagicHeader(apkFile) &&
+            apkSignatureVerifier(apkFile)
         ) {
             val ready = UpdateState.ReadyToInstall(release = release, apkFile = apkFile)
             _state.value = ready
@@ -173,6 +181,9 @@ class GitHubUpdateManager(
     ): Result<Boolean> {
         if (!apkFile.exists() || apkFile.length() <= 0L || !hasValidApkMagicHeader(apkFile)) {
             return Result.failure(IOException("Update APK file is missing or corrupted."))
+        }
+        if (!apkSignatureVerifier(apkFile)) {
+            return Result.failure(SecurityException("Update APK signature does not match this installation."))
         }
         if (!canRequestPackageInstalls()) {
             onNeedUnknownSourcesPermission(createUnknownSourcesSettingsIntent())
@@ -366,11 +377,49 @@ class GitHubUpdateManager(
                 )
             }
 
+            val expectedDigest = resolveExpectedSha256(release)
+            if (expectedDigest != null) {
+                val actualDigest = computeFileSha256(apkFile)
+                if (!actualDigest.equals(expectedDigest, ignoreCase = true)) {
+                    runCatching { apkFile.delete() }
+                    return UpdateState.Error(
+                        message = "Downloaded APK failed SHA-256 checksum verification.",
+                        release = release
+                    )
+                }
+            }
+
+            if (!apkSignatureVerifier(apkFile)) {
+                runCatching { apkFile.delete() }
+                return UpdateState.Error(
+                    message = "Downloaded APK signing certificate does not match the installed app.",
+                    release = release
+                )
+            }
+
             return UpdateState.ReadyToInstall(
                 release = release,
                 apkFile = apkFile
             )
         }
+    }
+
+    private fun resolveExpectedSha256(release: GitHubReleaseInfo): String? {
+        if (release.expectedSha256.isNotBlank()) return release.expectedSha256.trim().lowercase()
+        val checksumUrl = release.checksumAssetUrl
+        if (checksumUrl.isBlank() || !checksumUrl.startsWith("https://", ignoreCase = true)) return null
+        return runCatching {
+            val req = Request.Builder()
+                .url(checksumUrl)
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val text = resp.body?.string().orEmpty()
+                parseSha256FromText(text, release.apkAssetName)
+            }
+        }.getOrNull()
     }
 
     companion object {
@@ -385,7 +434,8 @@ class GitHubUpdateManager(
         const val UPDATES_CACHE_DIR = "updates"
         const val UPDATE_APK_FILE_NAME = "NOVA-Browser-update.apk"
         const val APK_MIME_TYPE = "application/vnd.android.package-archive"
-        const val PREFERRED_APK_ASSET_NAME = "NOVA-Browser-latest.apk"
+        const val PREFERRED_APK_ASSET_NAME = "NOVA-Browser-v"
+        const val LEGACY_APK_ASSET_NAME = "NOVA-Browser-latest.apk"
         const val AUTO_CHECK_INTERVAL_MILLIS = 12L * 60L * 60L * 1000L
 
         private const val PROGRESS_EMIT_INTERVAL_MS = 100L
@@ -393,6 +443,7 @@ class GitHubUpdateManager(
 
         private val BUILD_NUMBER_REGEX = Regex("""(?i)\bBuild[\s#_-]*(\d+)\b""")
         private val SEMVER_REGEX = Regex("""v?(\d+(?:\.\d+){1,3})""")
+        private val SHA256_REGEX = Regex("""\b([a-fA-F0-9]{64})\b""")
 
         private val sharedClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
@@ -423,6 +474,8 @@ class GitHubUpdateManager(
             val versionName = extractVersionName(tagName, releaseName, body).ifBlank {
                 tagName.removePrefix("v").removePrefix("V").ifBlank { releaseName }
             }
+            val checksumAssetUrl = selectChecksumAssetUrl(assets, assetName)
+            val inlineDigest = parseSha256FromText(body, assetName).orEmpty()
 
             return GitHubReleaseInfo(
                 tagName = tagName,
@@ -435,7 +488,9 @@ class GitHubUpdateManager(
                 apkAssetName = assetName,
                 apkSizeBytes = sizeBytes,
                 isPreRelease = isPreRelease,
-                htmlUrl = htmlUrl
+                htmlUrl = htmlUrl,
+                expectedSha256 = inlineDigest,
+                checksumAssetUrl = checksumAssetUrl
             )
         }
 
@@ -454,10 +509,106 @@ class GitHubUpdateManager(
             if (apkAssets.isEmpty()) return null
 
             return apkAssets.firstOrNull {
-                it.optString("name", "").equals(PREFERRED_APK_ASSET_NAME, ignoreCase = true)
+                it.optString("name", "").startsWith(PREFERRED_APK_ASSET_NAME, ignoreCase = true)
+            } ?: apkAssets.firstOrNull {
+                it.optString("name", "").equals(LEGACY_APK_ASSET_NAME, ignoreCase = true)
             } ?: apkAssets.firstOrNull {
                 it.optString("name", "").startsWith("NOVA-Browser", ignoreCase = true)
             } ?: apkAssets.first()
+        }
+
+        private fun selectChecksumAssetUrl(assets: JSONArray, apkAssetName: String): String {
+            val expectedExact = "$apkAssetName.sha256"
+            var fallbackUrl = ""
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name", "").trim()
+                val url = asset.optString("browser_download_url", "").trim()
+                if (!url.startsWith("https://", ignoreCase = true)) continue
+                if (name.equals(expectedExact, ignoreCase = true)) {
+                    return url
+                }
+                if (fallbackUrl.isBlank() &&
+                    (name.endsWith(".sha256", ignoreCase = true) ||
+                        name.equals("checksums.txt", ignoreCase = true))
+                ) {
+                    fallbackUrl = url
+                }
+            }
+            return fallbackUrl
+        }
+
+        fun parseSha256FromText(text: String, expectedFileName: String? = null): String? {
+            if (text.isBlank()) return null
+            val lines = text.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+            if (!expectedFileName.isNullOrBlank()) {
+                for (line in lines) {
+                    if (line.contains(expectedFileName, ignoreCase = true)) {
+                        SHA256_REGEX.find(line)?.groupValues?.getOrNull(1)?.let {
+                            return it.lowercase()
+                        }
+                    }
+                }
+            }
+            return if (lines.size == 1) {
+                SHA256_REGEX.find(lines.first())?.groupValues?.getOrNull(1)?.lowercase()
+            } else {
+                null
+            }
+        }
+
+        fun computeFileSha256(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            FileInputStream(file).use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        fun verifyApkSigningCertificate(context: Context, apkFile: File): Boolean {
+            if (!apkFile.exists() || apkFile.length() <= 0L) return false
+            return runCatching {
+                val pm = context.packageManager
+                val installedCerts = getSigningCertDigests(pm, context.packageName, isArchive = false)
+                if (installedCerts.isEmpty()) return@runCatching false
+                val archiveCerts = getSigningCertDigests(pm, apkFile.absolutePath, isArchive = true)
+                archiveCerts.isNotEmpty() && installedCerts == archiveCerts
+            }.getOrDefault(false)
+        }
+
+        @Suppress("DEPRECATION")
+        private fun getSigningCertDigests(
+            pm: PackageManager,
+            target: String,
+            isArchive: Boolean
+        ): Set<String> {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val pkgInfo = if (isArchive) {
+                pm.getPackageArchiveInfo(target, flags)
+            } else {
+                pm.getPackageInfo(target, flags)
+            } ?: return emptySet()
+
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = pkgInfo.signingInfo ?: return emptySet()
+                if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
+            } else {
+                pkgInfo.signatures
+            } ?: return emptySet()
+
+            val md = MessageDigest.getInstance("SHA-256")
+            return signatures.map { sig ->
+                md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            }.toSet()
         }
 
         fun extractBuildNumber(

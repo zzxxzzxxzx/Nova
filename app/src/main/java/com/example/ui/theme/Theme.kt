@@ -52,15 +52,17 @@ object NovaElevation {
 }
 
 /**
- * Centralized NOVA UI 3.0 dimension & corner tokens.
+ * Centralized Expressive Material 3 dimension & corner tokens for NOVA Browser 4.0.
  */
 object NovaDimensions {
     val MinTouchTarget = 48.dp
     val OmniboxExpandedHeight = 56.dp
     val OmniboxCollapsedHeight = 28.dp
-    val ControlCenterTileMinHeight = 56.dp
-    val ControlCenterSquircleRadius = 20.dp
+    val ControlCenterTileMinHeight = 58.dp
+    val ControlCenterSquircleRadius = 24.dp
     val TabOverviewCardCornerRadius = 24.dp
+    val CardCornerRadius = 24.dp
+    val SearchBarCornerRadius = 28.dp
 }
 
 data class NovaGlassTokens(
@@ -406,8 +408,8 @@ fun NovaBrowserTheme(
         isDark = useDark,
         isIncognito = isIncognito,
         glassSurface = baseScheme.surfaceContainerLow,
-        glassSurfaceElevated = baseScheme.surfaceContainer,
-        glassBorder = baseScheme.outlineVariant.copy(alpha = if (useDark) 0.72f else 0.85f),
+        glassSurfaceElevated = baseScheme.surfaceContainerHigh,
+        glassBorder = baseScheme.outlineVariant.copy(alpha = if (useDark) 0.36f else 0.40f),
         accent = resolvedAccent,
         onAccent = contrastOn(resolvedAccent),
         accentSoft = resolvedAccentSoft,

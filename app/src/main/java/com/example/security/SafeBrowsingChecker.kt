@@ -9,6 +9,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class SecurityCheckStatus(val label: String) {
     IDLE("Not checked"),
@@ -58,8 +59,7 @@ class SafeBrowsingChecker {
 
     private val cache = ConcurrentHashMap<String, SafeBrowsingResult>()
 
-    @Volatile
-    private var consecutiveNetworkFailures: Int = 0
+    private val consecutiveNetworkFailures = AtomicInteger(0)
 
     @Volatile
     private var networkBackoffUntilMs: Long = 0L
@@ -67,12 +67,16 @@ class SafeBrowsingChecker {
     /**
      * Synchronous fast-path for local heuristics, IDN analysis, HTTPS-only checks, and warm cache.
      * Returns null only when a remote URLhaus network lookup is genuinely required.
+     *
+     * When [isIncognito] is true, the shared cache is neither read nor written so Private tabs
+     * cannot leak browsing signals into or from the Normal session.
      */
     fun checkLocalFast(
         url: String,
         safeBrowsingEnabled: Boolean,
         httpsOnlyWarning: Boolean = false,
-        isMainFrame: Boolean = true
+        isMainFrame: Boolean = true,
+        isIncognito: Boolean = false
     ): SafeBrowsingResult? {
         if (!safeBrowsingEnabled) {
             return SafeBrowsingResult(
@@ -127,10 +131,12 @@ class SafeBrowsingChecker {
             )
         }
 
-        // 3. Return fresh cached result if < 5 min old
-        val cached = cache[url]
-        if (cached != null && System.currentTimeMillis() - cached.checkedAtMillis < CACHE_TTL_MS) {
-            return cached
+        // 3. Return fresh cached result if < 5 min old (normal session only)
+        if (!isIncognito) {
+            val cached = cache[url]
+            if (cached != null && System.currentTimeMillis() - cached.checkedAtMillis < CACHE_TTL_MS) {
+                return cached
+            }
         }
 
         // 4. Short-circuit unencrypted HTTP prompt before remote lookup if HTTPS-only warning is enabled
@@ -152,21 +158,52 @@ class SafeBrowsingChecker {
 
     /**
      * Checks navigation safety for main frame or subresource requests.
+     *
+     * When [isIncognito] is true, the raw URL is never transmitted to URLhaus and the shared
+     * cache is bypassed; only local IDN, phishing heuristics, and TLS checks are evaluated.
      */
     suspend fun checkUrl(
         url: String,
         safeBrowsingEnabled: Boolean,
-        isMainFrame: Boolean = true
+        isMainFrame: Boolean = true,
+        isIncognito: Boolean = false
     ): SafeBrowsingResult {
         checkLocalFast(
             url = url,
             safeBrowsingEnabled = safeBrowsingEnabled,
             httpsOnlyWarning = false,
-            isMainFrame = isMainFrame
+            isMainFrame = isMainFrame,
+            isIncognito = isIncognito
         )?.let { return it }
 
         val (scheme, host) = extractSchemeAndHost(url)
         val idnAnalysis = IdnSecurityEngine.analyzeHost(host)
+
+        if (isIncognito) {
+            return if (scheme == "http") {
+                SafeBrowsingResult(
+                    status = SecurityCheckStatus.WARNING_INSECURE_HTTP,
+                    source = DetectionSource.TLS_INSPECTION,
+                    reason = "Unencrypted HTTP connection — traffic may be intercepted",
+                    riskLevel = if (idnAnalysis.isIdn) SecurityRiskLevel.UNUSUAL else SecurityRiskLevel.TRUSTED,
+                    originalHost = idnAnalysis.originalHost,
+                    decodedUnicodeHost = idnAnalysis.unicodeHost,
+                    isIdn = idnAnalysis.isIdn,
+                    isSubresource = !isMainFrame
+                )
+            } else {
+                SafeBrowsingResult(
+                    status = SecurityCheckStatus.UNVERIFIED_OFFLINE,
+                    source = DetectionSource.LOCAL_HEURISTIC,
+                    reason = "Remote URL lookup skipped in Private mode to protect visited URLs",
+                    riskLevel = if (idnAnalysis.isIdn) SecurityRiskLevel.UNUSUAL else SecurityRiskLevel.TRUSTED,
+                    originalHost = idnAnalysis.originalHost,
+                    decodedUnicodeHost = idnAnalysis.unicodeHost,
+                    isIdn = idnAnalysis.isIdn,
+                    isSubresource = !isMainFrame
+                )
+            }
+        }
 
         val now = System.currentTimeMillis()
         if (now < networkBackoffUntilMs) {
@@ -210,7 +247,7 @@ class SafeBrowsingChecker {
                             isSubresource = !isMainFrame
                         )
                     }
-                    consecutiveNetworkFailures = 0
+                    consecutiveNetworkFailures.set(0)
                     networkBackoffUntilMs = 0L
                     val bodyStr = response.body?.string().orEmpty()
                     val json = JSONObject(bodyStr)
@@ -294,8 +331,7 @@ class SafeBrowsingChecker {
     }
 
     private fun recordNetworkFailure() {
-        val failures = consecutiveNetworkFailures + 1
-        consecutiveNetworkFailures = failures
+        val failures = consecutiveNetworkFailures.incrementAndGet()
         if (failures >= 2) {
             networkBackoffUntilMs = System.currentTimeMillis() + OFFLINE_BACKOFF_MS
         }
@@ -303,13 +339,14 @@ class SafeBrowsingChecker {
 
     /**
      * Fast, synchronous evaluation of subresources (images, scripts, CSS, fonts).
-     * Uses IDN analysis, cached threat evaluations, and local threat heuristics.
+     * Uses IDN analysis, cached threat evaluations (normal session only), and local threat heuristics.
      * Subresources should NEVER trigger a full page interstitial.
      */
     fun evaluateSubresource(
         requestUrl: String,
         pageUrl: String,
-        safeBrowsingEnabled: Boolean
+        safeBrowsingEnabled: Boolean,
+        isIncognito: Boolean = false
     ): SafeBrowsingResult {
         if (!safeBrowsingEnabled) {
             return SafeBrowsingResult(
@@ -329,10 +366,12 @@ class SafeBrowsingChecker {
             )
         }
 
-        // Return cached threat result if available
-        val cached = cache[requestUrl]
-        if (cached != null && System.currentTimeMillis() - cached.checkedAtMillis < CACHE_TTL_MS) {
-            return cached.copy(isSubresource = true)
+        // Return cached threat result if available (normal session only)
+        if (!isIncognito) {
+            val cached = cache[requestUrl]
+            if (cached != null && System.currentTimeMillis() - cached.checkedAtMillis < CACHE_TTL_MS) {
+                return cached.copy(isSubresource = true)
+            }
         }
 
         // 1. Intelligent IDN evaluation on subresource domain
@@ -349,7 +388,7 @@ class SafeBrowsingChecker {
                 isSubresource = true,
                 idnReasons = idnAnalysis.reasons
             )
-            putBoundedCache(requestUrl, result)
+            if (!isIncognito) putBoundedCache(requestUrl, result)
             return result
         }
 
@@ -366,7 +405,7 @@ class SafeBrowsingChecker {
                 isIdn = idnAnalysis.isIdn,
                 isSubresource = true
             )
-            putBoundedCache(requestUrl, result)
+            if (!isIncognito) putBoundedCache(requestUrl, result)
             return result
         }
 

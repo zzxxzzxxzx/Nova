@@ -946,14 +946,13 @@ private fun CompactTabRow(
     val cardColor = when {
         isPrivate && isActive -> PrivateOledSurfaceHigh
         isPrivate -> PrivateOledSurface
-        isActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
+        isActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.surfaceContainer
     }
     val border = when {
         isPrivate && isActive -> BorderStroke(2.dp, PrivateSecurityAccent)
-        isPrivate -> BorderStroke(1.dp, PrivateSecurityAccent.copy(alpha = 0.35f))
         isActive -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        else -> null
     }
 
     Box(
@@ -1123,15 +1122,14 @@ private fun StaggeredTabPreviewCard(
     val cardShape = RoundedCornerShape(NovaDimensions.TabOverviewCardCornerRadius)
     val border = when {
         isPrivate && isActive -> BorderStroke(2.dp, PrivateSecurityAccent)
-        isPrivate -> BorderStroke(1.dp, PrivateSecurityAccent.copy(alpha = 0.35f))
         isActive -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        else -> null
     }
     val cardContainerColor = when {
         isPrivate && isActive -> PrivateOledSurfaceHigh
         isPrivate -> PrivateOledSurface
         isActive -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
+        else -> MaterialTheme.colorScheme.surfaceContainer
     }
 
     // Staggered masonry aspect height: taller preview for live/cached web pages, compact for Home/sleeping tabs
@@ -1330,7 +1328,7 @@ private fun StaggeredTabPreviewCard(
                         LinearProgressIndicator(
                             progress = { (tab.progress / 100f).coerceIn(0.08f, 1f) },
                             color = if (isPrivate) PrivateSecurityAccent else MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            trackColor = MaterialTheme.colorScheme.secondaryContainer,
                             strokeCap = StrokeCap.Round,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)

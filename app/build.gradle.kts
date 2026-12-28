@@ -1,4 +1,3 @@
-import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 import java.util.Properties
 
 val localProperties = Properties().apply {
@@ -17,7 +16,6 @@ plugins {
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
-  alias(libs.plugins.google.services)
 }
 
 android {
@@ -28,8 +26,8 @@ android {
     applicationId = "com.aistudio.novabrowser.qxmkzt"
     minSdk = 24
     targetSdk = 36
-    versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 36
-    versionName = "3.1.5"
+    versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 37
+    versionName = "4.0.0-beta.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
@@ -58,7 +56,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Use release signing when keystore and credentials are available (AI Studio / signed CI / local).
       val releaseKeystore = file(resolveSigningValue("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks")
@@ -119,7 +118,9 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
+}
 
 dependencies {
   implementation(platform(libs.androidx.compose.bom))

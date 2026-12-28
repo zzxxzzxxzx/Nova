@@ -2,4 +2,19 @@
     <string name="app_name">NOVA Browser</string>
     <string name="privacy_policy_text">NOVA Browser processes browsing history, bookmarks, notes, and download records locally on your device. Private Incognito tabs use isolated WebView storage that is wiped immediately when closed and can be protected by biometric/device credential lock.</string>
     <string name="open_source_licenses_text">NOVA Browser is built with Android Jetpack Compose, Material 3, AndroidX WebKit, Room, DataStore, OkHttp, Coil, CameraX, ML Kit Barcode Scanning, ZXing Core, and AndroidX Biometric.</string>
+
+    <string name="action_cancel">Cancel</string>
+    <string name="action_close">Close</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+
+    <string name="lock_title">NOVA Browser Locked</string>
+    <string name="lock_subtitle">Authenticate with biometrics or your PIN to continue.</string>
+    <string name="lock_enter_pin">Enter PIN</string>
+    <string name="lock_unlock_pin">Unlock with PIN</string>
+    <string name="lock_verifying">Verifying...</string>
+    <string name="lock_use_biometrics">Use Biometrics</string>
+    <string name="lock_incorrect_pin">Incorrect PIN. Please try again.</string>
+    <string name="lock_rate_limited">Too many attempts. Try again in %1$ds.</string>
 </resources>

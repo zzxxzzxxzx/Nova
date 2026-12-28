@@ -7,6 +7,8 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -28,12 +30,62 @@ object AppLockManager {
     private const val PBKDF2_KEY_BITS = 256
     private const val SALT_BYTES = 16
     private val secureRandom = SecureRandom()
+    val pinAttemptLimiter = PinAttemptLimiter()
+
+    /**
+     * Thread-safe exponential backoff limiter for PIN verification attempts.
+     */
+    class PinAttemptLimiter(
+        private val maxFreeAttempts: Int = 5,
+        private val baseLockoutMs: Long = 30_000L,
+        private val maxLockoutMs: Long = 300_000L,
+        private val clockMs: () -> Long = System::currentTimeMillis
+    ) {
+        private var failedAttempts = 0
+        private var lockedUntilMs = 0L
+
+        @Synchronized
+        fun remainingLockoutMs(): Long {
+            val remaining = lockedUntilMs - clockMs()
+            return if (remaining > 0L) remaining else 0L
+        }
+
+        @Synchronized
+        fun isLockedOut(): Boolean = remainingLockoutMs() > 0L
+
+        @Synchronized
+        fun recordFailure(): Long {
+            failedAttempts += 1
+            if (failedAttempts >= maxFreeAttempts) {
+                val exponent = (failedAttempts - maxFreeAttempts).coerceAtMost(10)
+                val duration = (baseLockoutMs * (1L shl exponent)).coerceAtMost(maxLockoutMs)
+                lockedUntilMs = clockMs() + duration
+                return duration
+            }
+            return 0L
+        }
+
+        @Synchronized
+        fun recordSuccess() {
+            failedAttempts = 0
+            lockedUntilMs = 0L
+        }
+
+        @Synchronized
+        fun currentFailedAttempts(): Int = failedAttempts
+    }
+
+    fun needsRehash(storedHash: String): Boolean =
+        storedHash.isNotBlank() && !storedHash.startsWith("$PBKDF2_PREFIX\$")
 
     fun hashPin(pin: String): String {
         val salt = ByteArray(SALT_BYTES).also { secureRandom.nextBytes(it) }
         val derived = derivePbkdf2(pin, salt, PBKDF2_ITERATIONS)
         return "$PBKDF2_PREFIX\$$PBKDF2_ITERATIONS\$${salt.toHex()}\$${derived.toHex()}"
     }
+
+    suspend fun verifyPinAsync(pin: String, storedHash: String): Boolean =
+        withContext(Dispatchers.Default) { verifyPin(pin, storedHash) }
 
     fun verifyPin(pin: String, storedHash: String): Boolean {
         if (storedHash.isBlank()) return false

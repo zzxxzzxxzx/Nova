@@ -66,6 +66,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.components.NovaSwitch
 import com.example.ui.components.NovaTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -450,7 +451,7 @@ private fun WorkflowCard(
                     }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                Switch(
+                NovaSwitch(
                     checked = workflow.enabled,
                     onCheckedChange = { onToggleEnabled() },
                     enabled = !isIncognito,
@@ -628,7 +629,7 @@ private fun AutomationExecutionCard(
                 LinearProgressIndicator(
                     progress = { if (state.status == AutomationRunStatus.COMPLETED) 1f else fraction },
                     color = statusColor,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    trackColor = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
@@ -905,7 +906,7 @@ private fun WorkflowEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("Enabled", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = enabled, onCheckedChange = { enabled = it })
+                    NovaSwitch(checked = enabled, onCheckedChange = { enabled = it })
                 }
 
                 HorizontalDivider()

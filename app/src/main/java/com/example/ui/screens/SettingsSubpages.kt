@@ -103,6 +103,7 @@ import com.example.ui.NovaBrowserViewModel
 import com.example.ui.SettingsCategory
 import com.example.ui.components.NovaCard
 import com.example.ui.components.NovaSegmentedControl
+import com.example.ui.components.NovaSwitch
 import com.example.ui.components.NovaSwitchRow
 import com.example.ui.components.NovaTextField
 import com.example.update.UpdateState
@@ -372,7 +373,7 @@ fun SettingsSwitchRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
+        NovaSwitch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }
 

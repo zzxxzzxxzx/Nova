@@ -1,9 +1,7 @@
 package com.example.browser
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
@@ -15,9 +13,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
-import android.view.ActionMode
-import android.view.Menu
-import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -61,267 +56,6 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-
-enum class TextSelectionAction(val title: String) {
-    HIGHLIGHT("Highlight"),
-    CLIP_NOTE("Clip to Notes"),
-    COPY_TO_NOVA("Copy to NOVA"),
-    SEARCH("Search Selected"),
-    TRANSLATE("Translate")
-}
-
-interface WebViewEventCallbacks {
-    fun onPageStarted(tabId: String, url: String)
-    fun onPageFinished(tabId: String, url: String, title: String)
-    fun onProgressChanged(tabId: String, progress: Int)
-    fun onTitleReceived(tabId: String, title: String)
-    fun onFaviconReceived(tabId: String, icon: Bitmap?)
-    fun onNavigationStateChanged(tabId: String, canGoBack: Boolean, canGoForward: Boolean)
-    fun onResourceBlocked(tabId: String, category: BlockCategory)
-    fun onSubresourceBlocked(tabId: String, url: String, reason: String, riskLevel: SecurityRiskLevel) {}
-    fun onSslErrorBlocked(tabId: String, url: String, message: String)
-    fun onSafeBrowsingBlocked(tabId: String, url: String, reason: String)
-    fun onMainFrameSecurityRisk(
-        tabId: String,
-        url: String,
-        reason: String,
-        riskLevel: SecurityRiskLevel,
-        decodedHost: String?,
-        originalHost: String?
-    ) {}
-    fun onHttpWarningRequired(tabId: String, url: String)
-    fun onNetworkError(tabId: String, description: String)
-    fun onWebViewInitFailed(tabId: String, reason: String)
-    fun onOpenNewTabRequest(url: String, isIncognito: Boolean)
-    fun onDownloadRequested(
-        url: String,
-        userAgent: String?,
-        contentDisposition: String?,
-        mimeType: String?,
-        contentLength: Long
-    )
-    fun onExternalIntent(intent: Intent)
-    fun onFindResult(tabId: String, activeIndex: Int, totalMatches: Int)
-    fun onMediaStateChanged(tabId: String, snapshot: WebMediaSnapshot, title: String, host: String)
-    fun onTlsCertificateInfo(tabId: String, issuedBy: String?, issuedTo: String?, validUntil: String?)
-    fun onRendererCrashed(tabId: String, didCrash: Boolean)
-    fun onRendererResponsiveState(tabId: String, isUnresponsive: Boolean)
-    fun onEnterFullscreen(view: View, callback: WebChromeClient.CustomViewCallback)
-    fun onExitFullscreen()
-    fun onFileChooserRequested(
-        filePathCallback: ValueCallback<Array<Uri>>,
-        acceptTypes: Array<String>,
-        allowMultiple: Boolean
-    ): Boolean = false
-    fun onSelectedTextAction(tabId: String, action: TextSelectionAction, selectedText: String)
-    fun onSelectedTextWithContext(
-        tabId: String,
-        action: TextSelectionAction,
-        selectedText: String,
-        contextSnippet: String
-    ) {
-        onSelectedTextAction(tabId, action, selectedText)
-    }
-    fun onQuickTranslateRequested(
-        tabId: String,
-        selectedText: String,
-        isSensitiveField: Boolean,
-        pageLang: String
-    ) {
-        if (!isSensitiveField && selectedText.isNotBlank()) {
-            onSelectedTextAction(tabId, TextSelectionAction.TRANSLATE, selectedText)
-        }
-    }
-    fun onSnippetAndMetricsExtracted(tabId: String, snippet: String, domNodes: Int, heapMb: Double)
-    fun onPermissionRequested(tabId: String, request: PermissionRequest)
-    fun onPermissionRequestCanceled(tabId: String, request: PermissionRequest) {}
-    fun onGeolocationPromptRequested(tabId: String, origin: String, callback: GeolocationPermissions.Callback)
-    fun onScrollCollapseChanged(tabId: String, shouldCollapse: Boolean) {}
-    fun onThemeColorChanged(tabId: String, colorArgb: Int?, isAuthoritative: Boolean) {}
-}
-
-@SuppressLint("ViewConstructor")
-class NovaWebView(
-    private val mutableContext: MutableContextWrapper,
-    private val appContext: Context,
-    private val onSelectionMenuAction: (TextSelectionAction, String, String) -> Unit
-) : WebView(mutableContext) {
-
-    @Volatile
-    var isTerminatedOrDestroyed: Boolean = false
-        internal set
-
-    var softwareFallbackEnabled: Boolean = false
-        internal set
-
-    internal var scrollCollapseListener: ((Boolean) -> Unit)? = null
-    private var isScrollCollapsed: Boolean = false
-    private var accumulatedScrollDelta: Int = 0
-
-    internal fun resetScrollCollapseState(notify: Boolean = false) {
-        accumulatedScrollDelta = 0
-        if (isScrollCollapsed) {
-            isScrollCollapsed = false
-            if (notify) {
-                scrollCollapseListener?.invoke(false)
-            }
-        }
-    }
-
-    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
-        super.onScrollChanged(l, t, oldl, oldt)
-        if (isTerminatedOrDestroyed) return
-        val listener = scrollCollapseListener ?: return
-        val scrollRange = computeVerticalScrollRange()
-        val scrollExtent = computeVerticalScrollExtent()
-        if (scrollRange <= scrollExtent) {
-            accumulatedScrollDelta = 0
-            if (isScrollCollapsed) {
-                isScrollCollapsed = false
-                listener(false)
-            }
-            return
-        }
-        val dy = t - oldt
-        val isAtTop = t <= 8
-        val isAtBottom = (t + scrollExtent) >= (scrollRange - 8)
-        if (isAtTop || isAtBottom) {
-            accumulatedScrollDelta = 0
-            if (isScrollCollapsed) {
-                isScrollCollapsed = false
-                listener(false)
-            }
-            return
-        }
-        if (dy > 0) {
-            accumulatedScrollDelta = if (accumulatedScrollDelta > 0) accumulatedScrollDelta + dy else dy
-            if (!isScrollCollapsed && accumulatedScrollDelta > 12) {
-                isScrollCollapsed = true
-                accumulatedScrollDelta = 0
-                listener(true)
-            }
-        } else if (dy < 0) {
-            accumulatedScrollDelta = if (accumulatedScrollDelta < 0) accumulatedScrollDelta + dy else dy
-            if (isScrollCollapsed && accumulatedScrollDelta < -12) {
-                isScrollCollapsed = false
-                accumulatedScrollDelta = 0
-                listener(false)
-            }
-        }
-    }
-
-    fun attachActivityContext(hostContext: Context) {
-        val resolved = unwrapActivity(hostContext) ?: hostContext
-        if (mutableContext.baseContext !== resolved) {
-            mutableContext.baseContext = resolved
-        }
-    }
-
-    fun detachActivityContext() {
-        if (mutableContext.baseContext !== appContext) {
-            mutableContext.baseContext = appContext
-        }
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (!isTerminatedOrDestroyed && !isHardwareAccelerated && !softwareFallbackEnabled) {
-            NovaDiagnostics.log(
-                category = DiagnosticCategory.GPU_RENDERING,
-                severity = DiagnosticSeverity.WARNING,
-                title = "WebView window not hardware-accelerated",
-                detail = "Attached window reported isHardwareAccelerated=false."
-            )
-        }
-    }
-
-    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
-        if (callback == null) return super.startActionMode(null, type)
-        return super.startActionMode(wrapCallback(callback), type)
-    }
-
-    override fun startActionMode(callback: ActionMode.Callback?): ActionMode? {
-        if (callback == null) return super.startActionMode(null)
-        return super.startActionMode(wrapCallback(callback))
-    }
-
-    private fun wrapCallback(original: ActionMode.Callback): ActionMode.Callback {
-        val base2 = original as? ActionMode.Callback2
-        return object : ActionMode.Callback2() {
-            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-                val created = original.onCreateActionMode(mode, menu)
-                if (created) {
-                    TextSelectionAction.entries.forEachIndexed { idx, action ->
-                        menu.add(Menu.NONE, MENU_BASE_ID + idx, Menu.FIRST + idx, action.title)
-                    }
-                }
-                return created
-            }
-
-            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean =
-                original.onPrepareActionMode(mode, menu)
-
-            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-                val actionIndex = item.itemId - MENU_BASE_ID
-                val matched = TextSelectionAction.entries.getOrNull(actionIndex)
-                if (matched != null) {
-                    if (!isTerminatedOrDestroyed) {
-                        if (matched == TextSelectionAction.HIGHLIGHT) {
-                            evaluateJavascript(WebHighlightEngine.JS_EXTRACT_SELECTION_WITH_CONTEXT) { raw ->
-                                val (selected, contextSnippet) = WebHighlightEngine.parseSelectionWithContextJson(raw)
-                                if (selected.isNotBlank()) {
-                                    onSelectionMenuAction(matched, selected, contextSnippet)
-                                }
-                            }
-                        } else if (matched == TextSelectionAction.TRANSLATE) {
-                            evaluateJavascript(QuickTranslationEngine.JS_EXTRACT_SAFE_SELECTION) { raw ->
-                                val payload = QuickTranslationEngine.parseSelectionPayload(raw)
-                                if (payload.isSensitiveField || payload.text.isNotBlank()) {
-                                    onSelectionMenuAction(matched, payload.text, raw.orEmpty())
-                                }
-                            }
-                        } else {
-                            evaluateJavascript("(function(){ return window.getSelection ? window.getSelection().toString() : ''; })();") { raw ->
-                                val selected = PageIntelligenceExtractor.unescapeEvalResult(raw).trim()
-                                if (selected.isNotBlank()) {
-                                    onSelectionMenuAction(matched, selected, "")
-                                }
-                            }
-                        }
-                    }
-                    mode.finish()
-                    return true
-                }
-                return original.onActionItemClicked(mode, item)
-            }
-
-            override fun onDestroyActionMode(mode: ActionMode) {
-                original.onDestroyActionMode(mode)
-            }
-
-            override fun onGetContentRect(mode: ActionMode, view: View, outRect: android.graphics.Rect) {
-                if (base2 != null) {
-                    base2.onGetContentRect(mode, view, outRect)
-                } else {
-                    super.onGetContentRect(mode, view, outRect)
-                }
-            }
-        }
-    }
-
-    companion object {
-        private const val MENU_BASE_ID = 0x7F00
-
-        private fun unwrapActivity(ctx: Context): Activity? {
-            var c: Context? = ctx
-            while (c is ContextWrapper) {
-                if (c is Activity) return c
-                c = c.baseContext
-            }
-            return null
-        }
-    }
-}
 
 class WebViewPoolManager(
     context: Context,
@@ -793,8 +527,7 @@ class WebViewPoolManager(
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false
             cacheMode = if (isIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
-            setGeolocationEnabled(true)
-            setGeolocationDatabasePath(appContext.filesDir.path)
+            setGeolocationEnabled(!isIncognito)
         }
 
         val existingCompat = compatByTab[tabId]
@@ -844,11 +577,12 @@ class WebViewPoolManager(
             object {
                 @JavascriptInterface
                 fun onMediaUpdate(json: String) {
+                    if (json.isBlank() || json.length > MAX_MEDIA_BRIDGE_PAYLOAD_CHARS) return
                     mainHandler.post {
                         val wv = poolFor(isIncognito)[tabId] ?: return@post
                         if (wv.isTerminatedOrDestroyed) return@post
                         val currentUrl = activeUrlByTab[tabId].orEmpty()
-                        if (currentUrl.isBlank() || currentUrl.startsWith("about:")) return@post
+                        if (currentUrl.isBlank() || !BrowserUrlUtils.isAllowedWebUrl(currentUrl)) return@post
                         val title = wv.title.orEmpty().ifBlank { BrowserUrlUtils.extractDisplayHost(currentUrl) }
                         val snapshot = parseMediaSnapshotJson(json)
                         callbacks.onMediaStateChanged(
@@ -1034,7 +768,7 @@ class WebViewPoolManager(
                 val urlStr = uri.toString()
                 val scheme = uri.scheme?.lowercase().orEmpty()
 
-                if (scheme != "http" && scheme != "https" && scheme != "about" && scheme != "data") {
+                if (scheme != "http" && scheme != "https" && scheme != "about") {
                     val safeExternalSchemes = setOf("mailto", "tel", "sms", "smsto", "geo", "market")
                     if (!request.isForMainFrame || !request.hasGesture() || scheme !in safeExternalSchemes) {
                         NovaDiagnostics.log(
@@ -1068,7 +802,8 @@ class WebViewPoolManager(
                         url = urlStr,
                         safeBrowsingEnabled = currentSettings.safeBrowsingEnabled,
                         httpsOnlyWarning = currentSettings.httpsOnlyWarning,
-                        isMainFrame = true
+                        isMainFrame = true,
+                        isIncognito = isIncognito
                     )
                     when (securityResult?.riskLevel) {
                         SecurityRiskLevel.DANGEROUS -> {
@@ -1148,7 +883,8 @@ class WebViewPoolManager(
                             url = reqUrl,
                             safeBrowsingEnabled = settingsSnapshot.safeBrowsingEnabled,
                             httpsOnlyWarning = settingsSnapshot.httpsOnlyWarning,
-                            isMainFrame = true
+                            isMainFrame = true,
+                            isIncognito = isIncognito
                         )
                         if (mainResult != null && (mainResult.riskLevel == SecurityRiskLevel.DANGEROUS ||
                             (mainResult.riskLevel == SecurityRiskLevel.SUSPICIOUS &&
@@ -1171,7 +907,8 @@ class WebViewPoolManager(
                         val subresourceResult = safeBrowsingChecker.evaluateSubresource(
                             requestUrl = reqUrl,
                             pageUrl = pageUrl,
-                            safeBrowsingEnabled = settingsSnapshot.safeBrowsingEnabled
+                            safeBrowsingEnabled = settingsSnapshot.safeBrowsingEnabled,
+                            isIncognito = isIncognito
                         )
                         if (subresourceResult.riskLevel == SecurityRiskLevel.DANGEROUS ||
                             subresourceResult.riskLevel == SecurityRiskLevel.SUSPICIOUS
@@ -1824,7 +1561,8 @@ class WebViewPoolManager(
                             url = urlStr,
                             safeBrowsingEnabled = currentSettings.safeBrowsingEnabled,
                             httpsOnlyWarning = currentSettings.httpsOnlyWarning,
-                            isMainFrame = true
+                            isMainFrame = true,
+                            isIncognito = isIncognito
                         )
                         if (securityResult != null && (securityResult.riskLevel == SecurityRiskLevel.DANGEROUS ||
                             securityResult.riskLevel == SecurityRiskLevel.SUSPICIOUS)
@@ -1848,7 +1586,8 @@ class WebViewPoolManager(
                                 url = reqUrl,
                                 safeBrowsingEnabled = s.safeBrowsingEnabled,
                                 httpsOnlyWarning = s.httpsOnlyWarning,
-                                isMainFrame = true
+                                isMainFrame = true,
+                                isIncognito = isIncognito
                             )
                             if (sec != null && (sec.riskLevel == SecurityRiskLevel.DANGEROUS ||
                                 sec.riskLevel == SecurityRiskLevel.SUSPICIOUS)
@@ -1860,7 +1599,8 @@ class WebViewPoolManager(
                             val sub = safeBrowsingChecker.evaluateSubresource(
                                 requestUrl = reqUrl,
                                 pageUrl = pageUrl,
-                                safeBrowsingEnabled = s.safeBrowsingEnabled
+                                safeBrowsingEnabled = s.safeBrowsingEnabled,
+                                isIncognito = isIncognito
                             )
                             if (sub.riskLevel == SecurityRiskLevel.DANGEROUS ||
                                 sub.riskLevel == SecurityRiskLevel.SUSPICIOUS
@@ -1981,7 +1721,7 @@ class WebViewPoolManager(
     fun detectMediaPlayback(webView: WebView, tabId: String, title: String, url: String) {
         if ((webView as? NovaWebView)?.isTerminatedOrDestroyed == true) return
         runCatching {
-            webView.evaluateJavascript(JS_MEDIA_OBSERVER_AND_SNAPSHOT) { res ->
+            webView.evaluateJavascript(WebViewScripts.MEDIA_OBSERVER_AND_SNAPSHOT) { res ->
                 val json = PageIntelligenceExtractor.unescapeEvalResult(res)
                 val snapshot = parseMediaSnapshotJson(json)
                 callbacks.onMediaStateChanged(
@@ -2262,64 +2002,8 @@ class WebViewPoolManager(
         private const val RUNTIME_FLAGS_PREFS = "nova_runtime_flags"
         private const val KEY_INCOGNITO_DIRTY = "incognito_profile_dirty"
         private const val INCOGNITO_PROFILE_NAME = "nova_incognito"
+        private const val MAX_MEDIA_BRIDGE_PAYLOAD_CHARS = 8_192
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-
-        private val JS_MEDIA_OBSERVER_AND_SNAPSHOT = """
-            (function(){
-              function inspect(){
-                var els = document.querySelectorAll('video,audio');
-                var hasPlayable = false;
-                var isPlaying = false;
-                var hasVideo = false;
-                var audible = false;
-                var rate = 1.0;
-                var fs = !!document.fullscreenElement;
-                for (var i = 0; i < els.length; i++){
-                  var el = els[i];
-                  var isVid = el.tagName === 'VIDEO';
-                  var style = window.getComputedStyle ? window.getComputedStyle(el) : null;
-                  var hidden = style && (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0');
-                  var rect = isVid && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-                  var tinyOrZero = isVid && rect && (rect.width < 120 || rect.height < 80) && !fs;
-                  var isMutedAmbientBanner = isVid && el.muted && !el.controls && !fs;
-                  if (hidden && isVid && !fs) continue;
-                  if (tinyOrZero && el.muted && !el.controls) continue;
-                  var ready = (el.readyState || 0) >= 2;
-                  var hasDur = (isFinite(el.duration) && el.duration > 0.5) || (el.currentTime || 0) > 0;
-                  var genuineControlsOrAudio = (!el.muted && (el.volume || 0) > 0) || el.controls || fs;
-                  if (hasDur && (el.controls || !isMutedAmbientBanner)) {
-                    hasPlayable = true;
-                    if (isVid && !tinyOrZero) hasVideo = true;
-                  }
-                  if (!el.paused && !el.ended && ready && hasDur && genuineControlsOrAudio && !isMutedAmbientBanner) {
-                    isPlaying = true;
-                    if (isVid) hasVideo = true;
-                    if (!el.muted && (el.volume || 0) > 0) audible = true;
-                    if (el.playbackRate) rate = el.playbackRate;
-                  }
-                }
-                return JSON.stringify({playable:hasPlayable, playing:isPlaying, video:hasVideo, audible:audible, fs:fs, rate:rate});
-              }
-              if (!window.__novaMediaHooked) {
-                window.__novaMediaHooked = true;
-                var notifyTimer = null;
-                var sendUpdate = function(){
-                  if (notifyTimer) clearTimeout(notifyTimer);
-                  notifyTimer = setTimeout(function(){
-                    try {
-                      if (window.NovaMediaBridge && window.NovaMediaBridge.onMediaUpdate) {
-                        window.NovaMediaBridge.onMediaUpdate(inspect());
-                      }
-                    } catch(_) {}
-                  }, 120);
-                };
-                ['play','playing','pause','ended','emptied','error','ratechange','volumechange','fullscreenchange'].forEach(function(evt){
-                  document.addEventListener(evt, sendUpdate, true);
-                });
-              }
-              return inspect();
-            })();
-        """.trimIndent()
     }
 }

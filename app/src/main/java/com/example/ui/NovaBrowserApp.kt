@@ -351,7 +351,8 @@ fun NovaBrowserApp(
                 if (uiState.isAppLocked) {
                     AppLockScreen(
                         storedPinHash = settings.appLockPinHash,
-                        onUnlocked = viewModel::unlockApp
+                        onUnlocked = viewModel::unlockApp,
+                        onUpgradePinHash = viewModel::upgradePinHashIfLegacy
                     )
                 } else {
                     AnimatedContent(

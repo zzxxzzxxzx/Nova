@@ -1,6 +1,5 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -134,22 +133,21 @@ fun NovaGlassBackground(
 }
 
 /**
- * Material 3 tonal surface container (backwards-compatible wrapper for existing screens).
+ * Expressive Material 3 tonal surface container (borderless layering, zero shadow bloat).
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = RoundedCornerShape(NovaDimensions.CardCornerRadius),
     elevated: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val containerColor = if (elevated) {
-        MaterialTheme.colorScheme.surfaceContainer
+        MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
     val cardModifier = modifier.clip(shape)
 
     Surface(
@@ -157,8 +155,7 @@ fun GlassCard(
         shape = shape,
         color = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, borderColor),
-        tonalElevation = if (elevated) NovaElevation.level1 else NovaElevation.level0,
+        tonalElevation = if (elevated) NovaElevation.level2 else NovaElevation.level0,
         shadowElevation = NovaElevation.level0
     ) {
         Box(content = content)

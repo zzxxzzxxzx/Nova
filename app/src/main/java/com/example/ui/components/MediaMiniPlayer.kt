@@ -88,8 +88,8 @@ fun MediaMiniPlayer(
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
-                tonalElevation = NovaElevation.level2
+                tonalElevation = NovaElevation.level3,
+                shadowElevation = 2.dp
             ) {
                 Row(
                     modifier = Modifier

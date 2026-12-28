@@ -1921,11 +1921,13 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         stopMediaServiceIfNothingPlaying()
 
         val currentSettingsSnapshot = settings.value
+        val isIncognito = targetTab?.isIncognito == true
         val fastResult = safeBrowsingChecker.checkLocalFast(
             url = url,
             safeBrowsingEnabled = currentSettingsSnapshot.safeBrowsingEnabled,
             httpsOnlyWarning = currentSettingsSnapshot.httpsOnlyWarning,
-            isMainFrame = true
+            isMainFrame = true,
+            isIncognito = isIncognito
         )
         if (fastResult != null) {
             applySafeBrowsingResultAndProceed(tabId, url, navToken, fastResult, currentSettingsSnapshot)
@@ -1933,7 +1935,12 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         viewModelScope.launch {
-            val result = safeBrowsingChecker.checkUrl(url, settings.value.safeBrowsingEnabled, isMainFrame = true)
+            val result = safeBrowsingChecker.checkUrl(
+                url = url,
+                safeBrowsingEnabled = settings.value.safeBrowsingEnabled,
+                isMainFrame = true,
+                isIncognito = isIncognito
+            )
             if (navSeqByTab[tabId] != navToken) return@launch
             if (sessionCoordinator.findTab(tabId) == null) return@launch
             applySafeBrowsingResultAndProceed(tabId, url, navToken, result, settings.value)
@@ -5007,13 +5014,45 @@ class NovaBrowserViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun verifyPrivatePin(pin: String): Boolean {
+        val remainingMs = AppLockManager.pinAttemptLimiter.remainingLockoutMs()
+        if (remainingMs > 0L) {
+            val seconds = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
+            showMessage("Too many incorrect PIN attempts. Try again in ${seconds}s.")
+            return false
+        }
         val hash = settings.value.appLockPinHash
         if (hash.isBlank()) return false
         val ok = AppLockManager.verifyPin(pin, hash)
         if (ok) {
+            AppLockManager.pinAttemptLimiter.recordSuccess()
+            if (AppLockManager.needsRehash(hash)) {
+                viewModelScope.launch {
+                    val upgraded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        AppLockManager.hashPin(pin)
+                    }
+                    settingsRepository.updateAppLock(settings.value.appLockEnabled, upgraded)
+                }
+            }
             unlockPrivateSession()
+        } else {
+            val lockoutMs = AppLockManager.pinAttemptLimiter.recordFailure()
+            if (lockoutMs > 0L) {
+                val seconds = ((lockoutMs + 999L) / 1000L).coerceAtLeast(1L)
+                showMessage("Too many incorrect PIN attempts. Locked for ${seconds}s.")
+            }
         }
         return ok
+    }
+
+    fun upgradePinHashIfLegacy(pin: String) {
+        val hash = settings.value.appLockPinHash
+        if (!AppLockManager.needsRehash(hash)) return
+        viewModelScope.launch {
+            val upgraded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                AppLockManager.hashPin(pin)
+            }
+            settingsRepository.updateAppLock(settings.value.appLockEnabled, upgraded)
+        }
     }
 
     fun updatePrivateTabLockEnabled(enabled: Boolean) {
