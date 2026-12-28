@@ -77,6 +77,7 @@ import com.example.data.db.BrowserProfileEntity
 import com.example.data.db.SiteDesktopPreferenceEntity
 import com.example.data.settings.SearchShortcut
 import com.example.data.settings.SearchShortcutValidationResult
+import com.example.ui.components.NovaSwitch
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.contrastOn
 import com.example.ui.theme.novaOutlinedTextFieldColors
@@ -411,7 +412,7 @@ private fun ProfileEditorDialog(
                             Text("Desktop Mode Default", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text("Default layout for this profile", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = desktopDefault, onCheckedChange = { desktopDefault = it })
+                        NovaSwitch(checked = desktopDefault, onCheckedChange = { desktopDefault = it })
                     }
                 }
             }
@@ -672,7 +673,7 @@ fun SearchShortcutsDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Switch(
+                                NovaSwitch(
                                     checked = shortcut.isEnabled,
                                     onCheckedChange = { onToggleEnabled(shortcut.id) }
                                 )
@@ -937,7 +938,7 @@ fun SiteDesktopRulesDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Switch(
+                            NovaSwitch(
                                 checked = forceZoom,
                                 onCheckedChange = { forceZoom = it },
                                 modifier = Modifier.testTag("site_compat_force_zoom_switch")
@@ -957,7 +958,7 @@ fun SiteDesktopRulesDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Switch(
+                            NovaSwitch(
                                 checked = applyViewportShim,
                                 onCheckedChange = { applyViewportShim = it },
                                 modifier = Modifier.testTag("site_compat_viewport_shim_switch")
@@ -979,7 +980,7 @@ fun SiteDesktopRulesDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Switch(
+                                NovaSwitch(
                                     checked = matchingRule?.antiFingerprintException ?: false,
                                     enabled = normalizedTarget.isNotBlank(),
                                     onCheckedChange = {

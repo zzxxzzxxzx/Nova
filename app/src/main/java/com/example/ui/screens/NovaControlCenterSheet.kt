@@ -111,6 +111,7 @@ import com.example.ui.components.NovaQuickToggleTile
 import com.example.ui.components.NovaSecurityShieldPill
 import com.example.ui.theme.AmoledOnSurface
 import com.example.ui.theme.NovaDimensions
+import com.example.ui.theme.NovaElevation
 import com.example.ui.theme.NovaMotion
 import com.example.ui.theme.NovaPrivateOledTheme
 import com.example.ui.theme.NovaSpacing
@@ -614,7 +615,7 @@ fun NovaControlCenterSheet(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                tonalElevation = NovaElevation.level1,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("control_center_bottom_action_row")
@@ -753,22 +754,17 @@ private fun CompactControlToolTile(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val borderColor = if (highlighted) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    }
-
+    val shape = RoundedCornerShape(NovaDimensions.ControlCenterSquircleRadius)
     Surface(
         modifier = modifier
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 58.dp)
             .minimumInteractiveComponentSize()
             .clip(shape)
             .novaClickable(onClick = onClick),
         shape = shape,
         color = containerColor,
         contentColor = contentColor,
-        border = BorderStroke(1.dp, borderColor)
+        tonalElevation = if (highlighted) NovaElevation.level2 else NovaElevation.level0
     ) {
         Column(
             modifier = Modifier

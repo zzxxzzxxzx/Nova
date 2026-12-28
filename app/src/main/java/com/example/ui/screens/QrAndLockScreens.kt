@@ -65,11 +65,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -82,6 +85,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.R
 import com.example.security.AppLockManager
 import com.example.ui.components.NovaCard
 import com.example.ui.theme.LocalNovaGlass
@@ -557,15 +561,18 @@ fun QrScannerScreen(
 @Composable
 fun AppLockScreen(
     storedPinHash: String,
-    onUnlocked: () -> Unit
+    onUnlocked: () -> Unit,
+    onUpgradePinHash: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val glass = LocalNovaGlass.current
+    val scope = rememberCoroutineScope()
     val activity = context.findActivity() as? FragmentActivity
     val biometricsSupported = remember(context) { AppLockManager.canUseBiometrics(context) }
 
     var pinInput by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isVerifying by remember { mutableStateOf(false) }
 
     val triggerBiometric: () -> Unit = {
         if (activity != null && biometricsSupported) {
@@ -617,10 +624,10 @@ fun AppLockScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
-                Text("NOVA Browser Locked", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.lock_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "Authenticate with biometrics or your PIN to continue.",
+                    stringResource(R.string.lock_subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -635,11 +642,16 @@ fun AppLockScreen(
                             errorMsg = null
                         }
                     },
-                    label = { Text("Enter PIN") },
+                    label = { Text(stringResource(R.string.lock_enter_pin)) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
-                    colors = novaOutlinedTextFieldColors(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = novaOutlinedTextFieldColors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("applock_pin_input")
@@ -651,33 +663,59 @@ fun AppLockScreen(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+                val incorrectPinText = stringResource(R.string.lock_incorrect_pin)
                 Button(
+                    enabled = !isVerifying,
                     onClick = {
-                        if (AppLockManager.verifyPin(pinInput, storedPinHash)) {
-                            onUnlocked()
-                        } else {
-                            errorMsg = "Incorrect PIN. Please try again."
+                        val remainingMs = AppLockManager.pinAttemptLimiter.remainingLockoutMs()
+                        if (remainingMs > 0L) {
+                            val seconds = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
+                            errorMsg = context.getString(R.string.lock_rate_limited, seconds)
+                            return@Button
+                        }
+                        val candidate = pinInput
+                        isVerifying = true
+                        scope.launch {
+                            val ok = AppLockManager.verifyPinAsync(candidate, storedPinHash)
+                            isVerifying = false
+                            if (ok) {
+                                AppLockManager.pinAttemptLimiter.recordSuccess()
+                                if (AppLockManager.needsRehash(storedPinHash)) {
+                                    onUpgradePinHash?.invoke(candidate)
+                                }
+                                onUnlocked()
+                            } else {
+                                val lockoutMs = AppLockManager.pinAttemptLimiter.recordFailure()
+                                errorMsg = if (lockoutMs > 0L) {
+                                    val seconds = ((lockoutMs + 999L) / 1000L).coerceAtLeast(1L)
+                                    context.getString(R.string.lock_rate_limited, seconds)
+                                } else {
+                                    incorrectPinText
+                                }
+                            }
                         }
                     },
+                    shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("applock_unlock_button")
                 ) {
-                    Text("Unlock with PIN")
+                    Text(if (isVerifying) stringResource(R.string.lock_verifying) else stringResource(R.string.lock_unlock_pin))
                 }
 
                 if (biometricsSupported) {
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = triggerBiometric,
+                        shape = CircleShape,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                     ) {
                         Icon(Icons.Outlined.Fingerprint, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Use Biometrics")
+                        Text(stringResource(R.string.lock_use_biometrics))
                     }
                 }
             }

@@ -168,6 +168,7 @@ import com.example.security.SecurityCheckStatus
 import com.example.security.SecurityRiskLevel
 import com.example.ui.components.NovaModalBottomSheet
 import com.example.ui.components.NovaSegmentedControl
+import com.example.ui.components.NovaSwitch
 import com.example.ui.theme.AmoledOnSurface
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaDimensions
@@ -1131,7 +1132,7 @@ fun BrowserWebViewScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Ad & Tracker Blocker")
-                        Switch(checked = !isSiteAdBlockExcepted, onCheckedChange = { onToggleSiteAdBlockException(tab.url) })
+                        NovaSwitch(checked = !isSiteAdBlockExcepted, onCheckedChange = { onToggleSiteAdBlockException(tab.url) })
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1150,7 +1151,7 @@ fun BrowserWebViewScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
+                        NovaSwitch(
                             checked = settings.antiFingerprintingEnabled && !(siteRule?.antiFingerprintException ?: false),
                             enabled = settings.antiFingerprintingEnabled,
                             onCheckedChange = { onToggleSiteAntiFingerprintException(normalizedDomain) }
@@ -1209,7 +1210,7 @@ fun BrowserWebViewScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Force Pinch-Zoom", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        Switch(
+                        NovaSwitch(
                             checked = siteRule?.forceZoom ?: false,
                             onCheckedChange = { enabled ->
                                 val baseProfile = activeProfileMode ?: resolvedCompat.profile
@@ -1228,7 +1229,7 @@ fun BrowserWebViewScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Viewport Reflow Fix", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        Switch(
+                        NovaSwitch(
                             checked = siteRule?.applyViewportShim ?: false,
                             onCheckedChange = { enabled ->
                                 val baseProfile = activeProfileMode ?: resolvedCompat.profile
@@ -1554,14 +1555,9 @@ fun NovaGestureOmnibox(
                 } else {
                     contentColor
                 },
-                border = BorderStroke(
-                    width = if (readyToSwitch) 1.5.dp else 1.dp,
-                    color = if (readyToSwitch) {
-                        if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.primary
-                    } else {
-                        borderColor
-                    }
-                ),
+                border = if (readyToSwitch) {
+                    BorderStroke(1.5.dp, if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.primary)
+                } else null,
                 tonalElevation = NovaElevation.level3,
                 modifier = Modifier
                     .padding(bottom = 6.dp)
@@ -1765,9 +1761,9 @@ fun NovaGestureOmnibox(
                 shape = CircleShape,
                 color = surfaceColor,
                 contentColor = contentColor,
-                border = BorderStroke(1.dp, borderColor),
-                tonalElevation = 0.dp,
-                shadowElevation = 6.dp,
+                border = if (tab.isIncognito) BorderStroke(1.dp, PrivateSecurityAccent.copy(alpha = 0.45f)) else null,
+                tonalElevation = NovaElevation.level2,
+                shadowElevation = 3.dp,
                 modifier = Modifier
                     .then(
                         if (effectiveCollapsed) {
@@ -1926,18 +1922,14 @@ fun NovaGestureOmnibox(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Surface(
-                                    modifier = Modifier.size(24.dp),
-                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier.size(28.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     color = if (tab.isIncognito) {
-                                        PrivateOledBackground
+                                        PrivateOledSurfaceHigh
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                        MaterialTheme.colorScheme.primaryContainer
                                     },
-                                    contentColor = contentColor,
-                                    border = BorderStroke(
-                                        1.6.dp,
-                                        if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    contentColor = if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.onPrimaryContainer
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
@@ -1967,12 +1959,12 @@ fun NovaGestureOmnibox(
                             LinearProgressIndicator(
                                 progress = { (tab.progress / 100f).coerceIn(0.05f, 1f) },
                                 color = if (tab.isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                trackColor = MaterialTheme.colorScheme.secondaryContainer,
                                 strokeCap = StrokeCap.Round,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .height(2.5.dp)
+                                    .height(3.dp)
                             )
                         }
                     }

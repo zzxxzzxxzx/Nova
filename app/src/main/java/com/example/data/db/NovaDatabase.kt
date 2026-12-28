@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
         AutomationWorkflowEntity::class
     ],
     version = 11,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class NovaDatabase : RoomDatabase() {
     abstract fun browserProfileDao(): BrowserProfileDao

@@ -1,10 +1,9 @@
 # ProGuard / R8 configuration for NOVA Browser
-# Preserve un-obfuscated symbols while stripping unused library code (especially material-icons-extended)
--dontobfuscate
--dontoptimize
+# R8 shrinking & optimization enabled for release builds.
 
-# Preserve line numbers and source annotations
+# Preserve line numbers and annotations for diagnostics and reflection-based libraries
 -keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
+-renamesourcefileattribute SourceFile
 
 # Keep WebView JavaScript interfaces
 -keepclassmembers class * {
@@ -12,24 +11,18 @@
 }
 
 # Keep Room Database and DAOs
--keep class * extends androidx.room.RoomDatabase
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
 -keep class com.example.data.db.** { *; }
--keepclassmembers class com.example.data.db.** { *; }
 
-# Keep Moshi and data models
--keep class com.example.data.settings.** { *; }
--keep class com.example.browser.** { *; }
--keep class com.example.media.** { *; }
--keep class com.example.diagnostics.** { *; }
--keep class com.example.security.** { *; }
--keep class com.example.ui.** { *; }
--keep class com.example.update.** { *; }
+# Keep Moshi-annotated models and generated adapters
+-keep @com.squareup.moshi.JsonClass class * { *; }
 -keepclassmembers class * {
     @com.squareup.moshi.* <fields>;
     @com.squareup.moshi.* <methods>;
 }
+-keep class * extends com.squareup.moshi.JsonAdapter { *; }
 
-# Keep ML Kit & Firebase ComponentRegistrars with constructors/methods intact under R8 full mode
+# Keep ML Kit & ComponentRegistrars required at runtime via reflection
 -keep class * implements com.google.firebase.components.ComponentRegistrar {
     <init>();
     *;
@@ -43,3 +36,8 @@
 -dontwarn retrofit2.**
 -dontwarn com.google.mlkit.**
 -dontwarn androidx.camera.**
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn org.bouncycastle.**

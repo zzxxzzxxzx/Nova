@@ -2,7 +2,7 @@
 
 **NOVA Browser** is a privacy-first, gesture-driven Android web browser built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Room**, and isolated **WebView** pools.
 
-> **Current Version:** `v3.0.0` (Build `30`) — **NOVA UI 3.0**
+> **Current Version:** `v4.0.0-beta.1` (Build `37`) — **NOVA 4.0 Expressive Material 3 (Pre-Release)**
 
 ---
 
@@ -25,7 +25,8 @@
 
 ### Core Privacy, Security & Automation Engines
 - **Ad & Tracker Blocking (`AdBlockerEngine`)**: EasyList/EasyPrivacy and optional custom HTTPS filter list support, off-UI-thread rule compilation, and local caching.
-- **Security & Privacy Suite**: `IdnSecurityEngine` (Unicode/Punycode homograph detection), `AntiFingerprintingEngine`, `CookiePrivacyManager`, `SitePermissionManager`, and `NavigationHistoryManager`.
+- **Security & Privacy Suite**: `IdnSecurityEngine` (Unicode/Punycode homograph detection), `AntiFingerprintingEngine`, `CookiePrivacyManager`, `SitePermissionManager`, `SafeBrowsingChecker` (remote URLhaus lookup skipped and cache isolated in Private mode), `AppLockManager` (PBKDF2 PIN hashing, async verification, auto-rehash, exponential lockout), and `NavigationHistoryManager`.
+- **In-App Updater (`GitHubUpdateManager`)**: Downloads versioned GitHub Release APKs (`NOVA-Browser-v*.apk`) with optional SHA-256 checksum validation and signing-certificate continuity verification before launching the system installer.
 - **Web Automation (`WebAutomationEngine`)**: Coroutine-based sequential workflow runner with approved-domain validation and Private Mode boundaries.
 
 ---
@@ -33,8 +34,9 @@
 ## Tech Stack & Requirements
 
 - **Language & UI:** Kotlin, Jetpack Compose, Material 3 (`WindowInsets.safeDrawing`, `48.dp` minimum touch targets, OS reduced-motion support)
+- **Persistence:** Room (`exportSchema = true`, schema JSONs stored under `app/schemas/`), DataStore Preferences
 - **SDK:** `minSdk 24` · `targetSdk 36` · `compileSdk 36`
-- **Build Tools:** JDK 17, Gradle Wrapper (`9.3.1`), Android Studio
+- **Build Tools:** JDK 21, Gradle Wrapper (`9.3.1`), R8 shrinking/optimization for release builds, Android Studio
 
 ---
 
@@ -65,10 +67,12 @@
 
 ## Automated CI & Releases
 
-The GitHub Actions workflow at [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) runs on `push` to `main`, `pull_request` to `main`, and manual `workflow_dispatch`:
-- Builds `assembleDebug` on `ubuntu-latest` with JDK 17 (`temurin`) and Gradle caching.
-- Uploads the debug APK as the **`NOVA-Browser-debug-apk`** workflow artifact (14-day retention).
-- On pushes to `main`, updates the rolling **`latest-build`** GitHub Pre-Release with `NOVA-Browser-latest.apk`.
+The GitHub Actions workflow at [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) runs on `push` to `main` or version tags (`v*`), `pull_request` to `main`, and manual `workflow_dispatch`:
+- Uses `ubuntu-latest` with JDK 21 (`temurin`) and Gradle caching.
+- On pull requests: runs `testDebugUnitTest lintDebug assembleDebug`.
+- On pushes to `main`, `v*` tags, or `workflow_dispatch`: decodes signing secrets, runs `testDebugUnitTest lintDebug assembleRelease` (with R8 shrinking & resource shrinking enabled), verifies the APK signing certificate, and generates a `.sha256` checksum.
+- Uploads **`NOVA-Browser-v<version>-apk`** (APK + `.sha256` checksum) as a workflow artifact (14-day retention).
+- Publishes a versioned GitHub Release (`v<version>`) with the APK and `.sha256` checksum when the tag does not already exist (or on `workflow_dispatch`). Pre-release versions (containing `-`, e.g. `4.0.0-beta.1`) are automatically marked as GitHub **Pre-releases** without replacing `Latest`.
 
 ---
 

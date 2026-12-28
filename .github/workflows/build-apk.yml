@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - 'v*'
     paths-ignore:
       - '*.md'
       - '*.apk'
@@ -24,7 +26,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.base_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -63,6 +65,13 @@ jobs:
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION_NAME" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "make_latest=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "make_latest=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Decode Release Keystore
         if: github.event_name != 'pull_request'
@@ -104,39 +113,61 @@ jobs:
             echo "apksigner not found; skipping certificate print"
           fi
 
-      - name: Prepare APK release asset
+      - name: Prepare APK release asset and SHA-256 checksum
         run: |
+          ASSET_NAME="NOVA-Browser-v${{ steps.version.outputs.name }}.apk"
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            cp app/build/outputs/apk/release/app-release.apk "./NOVA-Browser-v${{ steps.version.outputs.name }}.apk"
+            cp app/build/outputs/apk/release/app-release.apk "./${ASSET_NAME}"
           else
-            cp app/build/outputs/apk/debug/app-debug.apk "./NOVA-Browser-v${{ steps.version.outputs.name }}.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "./${ASSET_NAME}"
           fi
+          sha256sum "./${ASSET_NAME}" > "./${ASSET_NAME}.sha256"
+          cat "./${ASSET_NAME}.sha256"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-Browser-v${{ steps.version.outputs.name }}-apk
-          path: NOVA-Browser-v${{ steps.version.outputs.name }}.apk
+          path: |
+            NOVA-Browser-v${{ steps.version.outputs.name }}.apk
+            NOVA-Browser-v${{ steps.version.outputs.name }}.apk.sha256
           retention-days: 14
 
       - name: Clean up Release Keystore
         if: always()
         run: rm -f "${{ github.workspace }}/my-upload-key.jks"
 
-      - name: Create or update GitHub Release
+      - name: Check whether release tag already exists
         if: github.event_name != 'pull_request'
+        id: release_check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG already exists."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update GitHub Release
+        if: github.event_name != 'pull_request' && (steps.release_check.outputs.exists == 'false' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: NOVA Browser v${{ steps.version.outputs.name }} (Build ${{ steps.version.outputs.code }})
           generate_release_notes: true
-          make_latest: true
-          files: NOVA-Browser-v${{ steps.version.outputs.name }}.apk
+          prerelease: ${{ steps.version.outputs.prerelease }}
+          make_latest: ${{ steps.version.outputs.make_latest }}
+          files: |
+            NOVA-Browser-v${{ steps.version.outputs.name }}.apk
+            NOVA-Browser-v${{ steps.version.outputs.name }}.apk.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Remove legacy latest APK asset if present
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (steps.release_check.outputs.exists == 'false' || github.event_name == 'workflow_dispatch')
         run: gh release delete-asset "${{ steps.version.outputs.tag }}" "NOVA-Browser-latest.apk" --yes || true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

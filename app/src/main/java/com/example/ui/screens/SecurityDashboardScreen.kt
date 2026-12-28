@@ -93,6 +93,7 @@ import com.example.ui.components.NovaOutlinedButton
 import com.example.ui.components.NovaPrimaryButton
 import com.example.ui.components.NovaSectionCard
 import com.example.ui.components.NovaSegmentedControl
+import com.example.ui.components.NovaSwitch
 import com.example.ui.components.NovaSwitchRow
 import com.example.ui.components.NovaTextField
 import com.example.ui.components.NovaTonalIconButton
@@ -277,7 +278,7 @@ fun SecurityDashboardScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "URLhaus + Android Safe Browsing, EasyList/EasyPrivacy filtering, IDN homograph check, and WebView cookie/UA protections.",
+                                text = "URLhaus (skipped in Private mode) + Android Safe Browsing, EasyList/EasyPrivacy filtering, IDN homograph check, and WebView cookie/UA protections.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -586,9 +587,8 @@ fun SecurityDashboardScreen(
                         }
 
                         Surface(
-                            shape = MaterialTheme.shapes.medium,
+                            shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -631,7 +631,7 @@ fun SecurityDashboardScreen(
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.weight(1f)
                             )
-                            Switch(
+                            NovaSwitch(
                                 checked = settings.blockThirdPartyCookies,
                                 onCheckedChange = viewModel::updateBlockThirdPartyCookies,
                                 modifier = Modifier.testTag("cookie_block_third_party_switch")
@@ -695,7 +695,7 @@ fun SecurityDashboardScreen(
                     },
                     icon = Icons.Outlined.Fingerprint,
                     trailing = {
-                        Switch(
+                        NovaSwitch(
                             checked = settings.antiFingerprintingEnabled,
                             onCheckedChange = viewModel::updateAntiFingerprinting,
                             modifier = Modifier.testTag("anti_fingerprinting_switch")
@@ -729,9 +729,8 @@ fun SecurityDashboardScreen(
                         }
 
                         Surface(
-                            shape = MaterialTheme.shapes.medium,
+                            shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -767,7 +766,7 @@ fun SecurityDashboardScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Switch(
+                                NovaSwitch(
                                     checked = activeSiteRule?.antiFingerprintException ?: false,
                                     onCheckedChange = { viewModel.toggleSiteAntiFingerprintException(activeDomain) },
                                     modifier = Modifier.testTag("site_anti_fingerprint_exception_switch")

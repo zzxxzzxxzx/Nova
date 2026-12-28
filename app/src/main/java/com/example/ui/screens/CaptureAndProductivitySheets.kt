@@ -92,6 +92,7 @@ import com.example.browser.ScheduledRefreshPauseReason
 import com.example.browser.ScheduledRefreshTabState
 import com.example.data.db.ClipboardEntryEntity
 import com.example.data.db.HighlightColor
+import com.example.ui.components.NovaSwitch
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.contrastOn
@@ -165,7 +166,7 @@ fun ScheduledRefreshDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
+                        NovaSwitch(
                             checked = enabled,
                             onCheckedChange = { enabled = it },
                             modifier = Modifier.testTag("scheduled_refresh_enable_switch")

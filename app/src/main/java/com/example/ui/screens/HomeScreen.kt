@@ -125,7 +125,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.example.ui.wallpaper.HomepageWallpaperCanvas
 
-private val FAVORITE_SQUIRCLE_SHAPE = RoundedCornerShape(16.dp)
+private val FAVORITE_SQUIRCLE_SHAPE = RoundedCornerShape(20.dp)
 
 @Composable
 fun HomeScreen(
@@ -636,18 +636,10 @@ fun HomeScreen(
                 val host = remember(url) { BrowserUrlUtils.extractDisplayHost(url).ifBlank { url } }
                 Surface(
                     shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = glass.uiOpacity),
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = glass.uiOpacity),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (glass.isDark || isIncognito) {
-                            Color.White.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                        }
-                    ),
-                    tonalElevation = 0.dp,
-                    shadowElevation = 4.dp,
+                    tonalElevation = NovaElevation.level2,
+                    shadowElevation = 2.dp,
                     onClick = { onOpenFavoriteUrl(url, false) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -781,15 +773,13 @@ fun HomeScreen(
                     val homeSearchBaseColor = if (isIncognito) {
                         PrivateOledSurfaceHigh
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
+                        MaterialTheme.colorScheme.surfaceContainerHighest
                     }
                     NovaSearchBarPill(
                         placeholder = if (isIncognito) "Search privately" else "Search or URL",
                         isPrivate = isIncognito,
                         containerColor = homeSearchBaseColor.copy(alpha = homeSearchAlpha),
-                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(
-                            alpha = if (glass.isDark || isIncognito) 0.72f else 0.65f
-                        ),
+                        borderColor = Color.Transparent,
                         onClick = onOpenSearchFocus,
                         modifier = Modifier
                             .weight(1f)
@@ -903,18 +893,14 @@ fun HomeScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(
-                            modifier = Modifier.size(24.dp),
-                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.size(28.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = if (isIncognito) {
-                                PrivateOledBackground
+                                PrivateOledSurfaceHigh
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
+                                MaterialTheme.colorScheme.primaryContainer
                             },
-                            contentColor = if (isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(
-                                1.6.dp,
-                                if (isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            contentColor = if (isIncognito) PrivateSecurityAccent else MaterialTheme.colorScheme.onPrimaryContainer
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
@@ -1117,16 +1103,8 @@ private fun FavoriteGridTile(
         Box(contentAlignment = Alignment.Center) {
             Surface(
                 shape = FAVORITE_SQUIRCLE_SHAPE,
-                color = if (isIncognito) PrivateOledSurface else MaterialTheme.colorScheme.surfaceContainerLow,
+                color = if (isIncognito) PrivateOledSurface else MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = if (isIncognito) AmoledOnSurface else MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(
-                    1.dp,
-                    if (isIncognito) {
-                        PrivateSecurityAccent.copy(alpha = 0.35f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                    }
-                ),
                 tonalElevation = NovaElevation.level1,
                 modifier = Modifier
                     .size(56.dp)

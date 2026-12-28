@@ -39,7 +39,7 @@ class GitHubUpdateManagerTest {
     }
 
     @Test
-    fun `parseReleaseJson prioritizes NOVA-Browser-latest apk and extracts metadata`() {
+    fun `parseReleaseJson prioritizes versioned NOVA-Browser apk and extracts checksum URL`() {
         val json = JSONObject(
             """
             {
@@ -51,18 +51,18 @@ class GitHubUpdateManagerTest {
               "html_url": "https://github.com/zzxxzzxxzx/Nova/releases/tag/v3.2.0",
               "assets": [
                 {
-                  "name": "checksums.txt",
-                  "browser_download_url": "https://github.com/zzxxzzxxzx/Nova/releases/download/v3.2.0/checksums.txt",
-                  "size": 128
-                },
-                {
-                  "name": "NOVA-Browser-v3.2.0.apk",
-                  "browser_download_url": "https://github.com/zzxxzzxxzx/Nova/releases/download/v3.2.0/NOVA-Browser-v3.2.0.apk",
-                  "size": 18000000
+                  "name": "NOVA-Browser-v3.2.0.apk.sha256",
+                  "browser_download_url": "https://github.com/zzxxzzxxzx/Nova/releases/download/v3.2.0/NOVA-Browser-v3.2.0.apk.sha256",
+                  "size": 92
                 },
                 {
                   "name": "NOVA-Browser-latest.apk",
                   "browser_download_url": "https://github.com/zzxxzzxxzx/Nova/releases/download/v3.2.0/NOVA-Browser-latest.apk",
+                  "size": 18000000
+                },
+                {
+                  "name": "NOVA-Browser-v3.2.0.apk",
+                  "browser_download_url": "https://github.com/zzxxzzxxzx/Nova/releases/download/v3.2.0/NOVA-Browser-v3.2.0.apk",
                   "size": 18000000
                 }
               ]
@@ -75,8 +75,12 @@ class GitHubUpdateManagerTest {
         assertEquals("v3.2.0", release!!.tagName)
         assertEquals("3.2.0", release.versionName)
         assertEquals(38, release.buildNumber)
-        assertEquals("NOVA-Browser-latest.apk", release.apkAssetName)
+        assertEquals("NOVA-Browser-v3.2.0.apk", release.apkAssetName)
         assertEquals(18000000L, release.apkSizeBytes)
+        assertEquals(
+            "https://github.com/zzxxzzxxzx/Nova/releases/download/v3.2.0/NOVA-Browser-v3.2.0.apk.sha256",
+            release.checksumAssetUrl
+        )
     }
 
     @Test
@@ -130,7 +134,8 @@ class GitHubUpdateManagerTest {
             context = context,
             clientProvider = { mockClient },
             currentVersionCode = 34,
-            currentVersionName = "3.1.3"
+            currentVersionName = "3.1.3",
+            apkSignatureVerifier = { true }
         )
 
         val state = manager.checkForUpdates()
@@ -173,7 +178,8 @@ class GitHubUpdateManagerTest {
             context = context,
             clientProvider = { mockClient },
             currentVersionCode = 34,
-            currentVersionName = "3.1.3"
+            currentVersionName = "3.1.3",
+            apkSignatureVerifier = { true }
         )
 
         val release = GitHubUpdateManager.parseReleaseJson(
@@ -225,7 +231,8 @@ class GitHubUpdateManagerTest {
             context = context,
             clientProvider = { mockClient },
             currentVersionCode = 34,
-            currentVersionName = "3.1.3"
+            currentVersionName = "3.1.3",
+            apkSignatureVerifier = { true }
         )
 
         val release = GitHubUpdateManager.parseReleaseJson(
@@ -249,6 +256,122 @@ class GitHubUpdateManagerTest {
 
         val result = manager.downloadUpdate(release)
         assertTrue(result is UpdateState.Error)
+        val apkFile = File(File(context.cacheDir, GitHubUpdateManager.UPDATES_CACHE_DIR), GitHubUpdateManager.UPDATE_APK_FILE_NAME)
+        assertFalse(apkFile.exists())
+    }
+
+    @Test
+    fun `downloadUpdate rejects SHA-256 checksum mismatch and removes file`() = runTest {
+        val validApkBytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00)
+        val wrongDigest = "0".repeat(64)
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                when (req.url.toString()) {
+                    "https://objects.githubusercontent.com/nova/NOVA-Browser-v3.2.0.apk" -> Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .header("Content-Length", validApkBytes.size.toString())
+                        .body(validApkBytes.toResponseBody("application/octet-stream".toMediaType()))
+                        .build()
+                    "https://objects.githubusercontent.com/nova/NOVA-Browser-v3.2.0.apk.sha256" -> Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("$wrongDigest  NOVA-Browser-v3.2.0.apk\n".toResponseBody("text/plain".toMediaType()))
+                        .build()
+                    else -> error("Unexpected URL: ${req.url}")
+                }
+            }
+            .build()
+
+        val manager = GitHubUpdateManager(
+            context = context,
+            clientProvider = { mockClient },
+            currentVersionCode = 34,
+            currentVersionName = "3.1.3",
+            apkSignatureVerifier = { true }
+        )
+        val release = GitHubUpdateManager.parseReleaseJson(
+            JSONObject(
+                """
+                {
+                  "tag_name": "v3.2.0",
+                  "name": "NOVA Browser v3.2.0 (Build 39)",
+                  "body": "Release notes",
+                  "assets": [
+                    {
+                      "name": "NOVA-Browser-v3.2.0.apk",
+                      "browser_download_url": "https://objects.githubusercontent.com/nova/NOVA-Browser-v3.2.0.apk",
+                      "size": ${validApkBytes.size}
+                    },
+                    {
+                      "name": "NOVA-Browser-v3.2.0.apk.sha256",
+                      "browser_download_url": "https://objects.githubusercontent.com/nova/NOVA-Browser-v3.2.0.apk.sha256",
+                      "size": 90
+                    }
+                  ]
+                }
+                """.trimIndent()
+            )
+        )!!
+
+        val result = manager.downloadUpdate(release)
+        assertTrue(result is UpdateState.Error)
+        assertTrue((result as UpdateState.Error).message.contains("SHA-256"))
+        val apkFile = File(File(context.cacheDir, GitHubUpdateManager.UPDATES_CACHE_DIR), GitHubUpdateManager.UPDATE_APK_FILE_NAME)
+        assertFalse(apkFile.exists())
+    }
+
+    @Test
+    fun `downloadUpdate rejects APK when signing certificate verification fails`() = runTest {
+        val validApkBytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00)
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .header("Content-Length", validApkBytes.size.toString())
+                    .body(validApkBytes.toResponseBody("application/octet-stream".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val manager = GitHubUpdateManager(
+            context = context,
+            clientProvider = { mockClient },
+            currentVersionCode = 34,
+            currentVersionName = "3.1.3",
+            apkSignatureVerifier = { false }
+        )
+        val release = GitHubUpdateManager.parseReleaseJson(
+            JSONObject(
+                """
+                {
+                  "tag_name": "v3.2.0",
+                  "name": "NOVA Browser v3.2.0 (Build 39)",
+                  "body": "Release notes",
+                  "assets": [
+                    {
+                      "name": "NOVA-Browser-v3.2.0.apk",
+                      "browser_download_url": "https://objects.githubusercontent.com/nova/NOVA-Browser-v3.2.0.apk",
+                      "size": ${validApkBytes.size}
+                    }
+                  ]
+                }
+                """.trimIndent()
+            )
+        )!!
+
+        val result = manager.downloadUpdate(release)
+        assertTrue(result is UpdateState.Error)
+        assertTrue((result as UpdateState.Error).message.contains("signing certificate", ignoreCase = true))
         val apkFile = File(File(context.cacheDir, GitHubUpdateManager.UPDATES_CACHE_DIR), GitHubUpdateManager.UPDATE_APK_FILE_NAME)
         assertFalse(apkFile.exists())
     }

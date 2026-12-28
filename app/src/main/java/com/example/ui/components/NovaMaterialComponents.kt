@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Inbox
@@ -62,6 +62,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -72,7 +73,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -106,7 +106,7 @@ fun NovaTopAppBar(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val colors = TopAppBarDefaults.topAppBarColors(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
         navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
@@ -174,12 +174,10 @@ fun NovaSearchBarPill(
     placeholder: String = "Search or type URL",
     query: String = "",
     isPrivate: Boolean = false,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
         alpha = LocalNovaGlass.current.uiOpacity.coerceIn(0.35f, 1.00f)
     ),
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(
-        alpha = if (LocalNovaGlass.current.isDark || isPrivate) 0.72f else 0.65f
-    ),
+    borderColor: Color = Color.Transparent,
     onClick: (() -> Unit)? = null,
     leadingContent: @Composable (() -> Unit)? = null,
     trailingContent: @Composable (RowScope.() -> Unit)? = null
@@ -187,16 +185,16 @@ fun NovaSearchBarPill(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
+            .defaultMinSize(minHeight = 56.dp)
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base },
         shape = CircleShape,
         color = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, borderColor),
-        tonalElevation = 0.dp,
-        shadowElevation = 6.dp
+        border = if (borderColor.alpha > 0f) BorderStroke(1.dp, borderColor) else null,
+        tonalElevation = if (isPrivate) NovaElevation.level1 else NovaElevation.level2,
+        shadowElevation = 2.dp
     ) {
         Row(
             modifier = Modifier
@@ -267,14 +265,14 @@ fun NovaTextField(
 @Composable
 fun NovaCard(
     modifier: Modifier = Modifier,
-    shape: Shape = MaterialTheme.shapes.medium,
+    shape: Shape = MaterialTheme.shapes.large,
     elevated: Boolean = false,
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(if (LocalNovaGlass.current.compactMode) NovaSpacing.md else NovaSpacing.lg),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val container = if (elevated) {
-        MaterialTheme.colorScheme.surfaceContainer
+        MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
@@ -332,16 +330,16 @@ fun NovaSectionCard(
             ) {
                 if (icon != null) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -387,7 +385,7 @@ fun NovaPrimaryButton(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .minimumInteractiveComponentSize(),
-        shape = MaterialTheme.shapes.medium,
+        shape = CircleShape,
         contentPadding = PaddingValues(horizontal = NovaSpacing.xl, vertical = NovaSpacing.md)
     ) {
         if (icon != null) {
@@ -414,7 +412,7 @@ fun NovaTonalButton(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .minimumInteractiveComponentSize(),
-        shape = MaterialTheme.shapes.medium,
+        shape = CircleShape,
         colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = containerColor,
             contentColor = contentColor
@@ -443,7 +441,7 @@ fun NovaOutlinedButton(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .minimumInteractiveComponentSize(),
-        shape = MaterialTheme.shapes.medium,
+        shape = CircleShape,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         contentPadding = PaddingValues(horizontal = NovaSpacing.lg, vertical = NovaSpacing.md)
     ) {
@@ -576,12 +574,36 @@ fun NovaSwitchRow(
                 }
             }
         }
-        Switch(
+        NovaSwitch(
             checked = checked,
             enabled = enabled,
             onCheckedChange = null
         )
     }
+}
+
+@Composable
+fun NovaSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        modifier = modifier,
+        thumbContent = if (checked) {
+            {
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                )
+            }
+        } else null
+    )
 }
 
 @Composable
@@ -616,35 +638,24 @@ fun NovaModalBottomSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val shouldApplyBackdropBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        surfaceTransparency < 0.95f
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         dragHandle = { BottomSheetDefaults.DragHandle() },
         containerColor = containerColor,
         contentColor = contentColor,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = modifier
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            if (shouldApplyBackdropBlur) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(containerColor.copy(alpha = (containerColor.alpha * 0.35f).coerceIn(0.12f, 0.45f)))
-                        .blur(12.dp)
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = NovaSpacing.xl, vertical = NovaSpacing.sm),
-                content = content
-            )
-        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = NovaSpacing.xl, vertical = NovaSpacing.sm),
+            content = content
+        )
     }
 }
 
@@ -708,7 +719,7 @@ fun NovaAlertDialog(
 fun NovaLinearProgress(
     progress: Float?,
     modifier: Modifier = Modifier,
-    height: Dp = 3.dp
+    height: Dp = 4.dp
 ) {
     if (progress != null) {
         LinearProgressIndicator(
@@ -717,7 +728,7 @@ fun NovaLinearProgress(
                 .fillMaxWidth()
                 .height(height),
             color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            trackColor = MaterialTheme.colorScheme.secondaryContainer,
             strokeCap = StrokeCap.Round
         )
     } else {
@@ -726,7 +737,7 @@ fun NovaLinearProgress(
                 .fillMaxWidth()
                 .height(height),
             color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            trackColor = MaterialTheme.colorScheme.secondaryContainer,
             strokeCap = StrokeCap.Round
         )
     }
@@ -815,19 +826,14 @@ fun NovaQuickToggleTile(
     modifier: Modifier = Modifier,
     badgeText: String? = null,
     enabled: Boolean = true,
-    activeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    activeContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    activeContainerColor: Color = MaterialTheme.colorScheme.primary,
+    activeContentColor: Color = MaterialTheme.colorScheme.onPrimary,
     inactiveContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     inactiveContentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
     val shape = RoundedCornerShape(NovaDimensions.ControlCenterSquircleRadius)
     val containerColor = if (checked) activeContainerColor else inactiveContainerColor
     val contentColor = if (checked) activeContentColor else inactiveContentColor
-    val borderColor = if (checked) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-    }
 
     Surface(
         modifier = modifier
@@ -838,7 +844,7 @@ fun NovaQuickToggleTile(
         shape = shape,
         color = containerColor,
         contentColor = contentColor,
-        border = BorderStroke(1.dp, borderColor)
+        tonalElevation = if (checked) NovaElevation.level2 else NovaElevation.level0
     ) {
         Column(
             modifier = Modifier
@@ -860,7 +866,7 @@ fun NovaQuickToggleTile(
                     Surface(
                         shape = CircleShape,
                         color = if (checked) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                            contentColor.copy(alpha = 0.20f)
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHighest
                         }
@@ -901,7 +907,7 @@ fun NovaBentoToolTile(
     containerColor: Color = if (isActive) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainer
     },
     contentColor: Color = if (isActive) {
         MaterialTheme.colorScheme.onPrimaryContainer
@@ -911,22 +917,17 @@ fun NovaBentoToolTile(
 ) {
     val shape = RoundedCornerShape(NovaDimensions.ControlCenterSquircleRadius)
     val glass = LocalNovaGlass.current
-    val borderColor = if (isActive) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-    }
 
     Surface(
         modifier = modifier
-            .defaultMinSize(minHeight = 64.dp)
+            .defaultMinSize(minHeight = 68.dp)
             .minimumInteractiveComponentSize()
             .clip(shape)
             .novaClickable(enabled = enabled, onClick = onClick),
         shape = shape,
         color = containerColor,
         contentColor = contentColor,
-        border = BorderStroke(1.dp, borderColor)
+        tonalElevation = if (isActive) NovaElevation.level2 else NovaElevation.level0
     ) {
         Column(
             modifier = Modifier
@@ -942,6 +943,7 @@ fun NovaBentoToolTile(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
+                    tint = if (isActive) contentColor else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
                 )
                 if (isActive) {
@@ -1015,14 +1017,13 @@ fun NovaSecurityShieldPill(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
+            .defaultMinSize(minHeight = 56.dp)
             .minimumInteractiveComponentSize()
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, postureColor.copy(alpha = 0.45f))
+        color = postureContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Row(
             modifier = Modifier
@@ -1033,8 +1034,8 @@ fun NovaSecurityShieldPill(
         ) {
             Surface(
                 shape = CircleShape,
-                color = postureContainer,
-                modifier = Modifier.size(34.dp)
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                modifier = Modifier.size(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -1052,7 +1053,7 @@ fun NovaSecurityShieldPill(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = postureContainer
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest
                     ) {
                         Text(
                             text = postureText,
@@ -1066,6 +1067,7 @@ fun NovaSecurityShieldPill(
                         Text(
                             text = hostLabel,
                             style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1075,7 +1077,7 @@ fun NovaSecurityShieldPill(
                 Text(
                     text = "$trackerCount trackers • $cookieStatus",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1083,7 +1085,7 @@ fun NovaSecurityShieldPill(
             Icon(
                 imageVector = Icons.Outlined.ChevronRight,
                 contentDescription = "Inspect Site Security",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = postureColor,
                 modifier = Modifier.size(20.dp)
             )
         }

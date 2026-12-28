@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">NOVA Browser</string>
+    <string name="privacy_policy_text">NOVA Browser ประมวลผลประวัติการเข้าชม บุ๊กมาร์ก บันทึก และรายการดาวน์โหลดภายในอุปกรณ์ของคุณ แท็บส่วนตัว (Incognito) ใช้พื้นที่จัดเก็บ WebView ที่แยกอิสระและล้างทันทีเมื่อปิด พร้อมรองรับการล็อกด้วยไบโอเมตริกหรือรหัสอุปกรณ์</string>
+    <string name="open_source_licenses_text">NOVA Browser พัฒนาด้วย Android Jetpack Compose, Material 3, AndroidX WebKit, Room, DataStore, OkHttp, Coil, CameraX, ML Kit Barcode Scanning, ZXing Core และ AndroidX Biometric</string>
+
+    <string name="action_cancel">ยกเลิก</string>
+    <string name="action_close">ปิด</string>
+    <string name="action_retry">ลองใหม่</string>
+    <string name="action_save">บันทึก</string>
+    <string name="action_delete">ลบ</string>
+
+    <string name="lock_title">ล็อก NOVA Browser อยู่</string>
+    <string name="lock_subtitle">ยืนยันตัวตนด้วยไบโอเมตริกหรือรหัส PIN เพื่อใช้งานต่อ</string>
+    <string name="lock_enter_pin">กรอกรหัส PIN</string>
+    <string name="lock_unlock_pin">ปลดล็อกด้วย PIN</string>
+    <string name="lock_verifying">กำลังตรวจสอบ...</string>
+    <string name="lock_use_biometrics">ใช้ไบโอเมตริก</string>
+    <string name="lock_incorrect_pin">รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่</string>
+    <string name="lock_rate_limited">ลองผิดหลายครั้งเกินไป กรุณาลองใหม่ใน %1$d วินาที</string>
+</resources>
