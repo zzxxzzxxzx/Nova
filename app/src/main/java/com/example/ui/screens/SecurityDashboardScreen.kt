@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -98,6 +99,7 @@ import com.example.ui.components.NovaSwitchRow
 import com.example.ui.components.NovaTextField
 import com.example.ui.components.NovaTonalIconButton
 import com.example.ui.components.NovaTopAppBar
+import com.example.ui.theme.LocalNovaGlass
 import com.example.ui.theme.NovaSpacing
 import com.example.ui.theme.NovaContentMaxWidth
 import java.text.SimpleDateFormat
@@ -211,35 +213,32 @@ fun SecurityDashboardScreen(
                     .padding(horizontal = NovaSpacing.lg, vertical = NovaSpacing.sm),
                 verticalArrangement = Arrangement.spacedBy(NovaSpacing.lg)
             ) {
-                // 1. Security Overview Hero Card
-                NovaCard(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    elevated = true,
-                    contentPadding = PaddingValues(NovaSpacing.xl)
+                // 1. Expressive Material 3 Security Overview Hero Card
+                val glass = LocalNovaGlass.current
+                val heroBg = if (allProtectionsOn) glass.successContainer else MaterialTheme.colorScheme.tertiaryContainer
+                val heroAccent = if (allProtectionsOn) glass.successColor else MaterialTheme.colorScheme.onTertiaryContainer
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = heroBg,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
+                Column(modifier = Modifier.padding(NovaSpacing.xl)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (allProtectionsOn) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.tertiaryContainer
-                            },
-                            modifier = Modifier.size(52.dp)
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            modifier = Modifier.size(56.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Outlined.Shield,
                                     contentDescription = null,
-                                    tint = if (allProtectionsOn) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onTertiaryContainer
-                                    },
-                                    modifier = Modifier.size(28.dp)
+                                    tint = heroAccent,
+                                    modifier = Modifier.size(30.dp)
                                 )
                             }
                         }
@@ -299,8 +298,9 @@ fun SecurityDashboardScreen(
                         ProtectionPostureChip("IDN Defense", true)
                     }
                 }
+                }
 
-                // Blocking Counters Grid
+                // 2x2 Expressive Colored M3 Tonal Stat Tiles
                 Column(verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -309,13 +309,15 @@ fun SecurityDashboardScreen(
                         StatTile(
                             label = "Ads Blocked",
                             value = settings.totalAdsBlocked.toString(),
-                            valueColor = MaterialTheme.colorScheme.primary,
+                            valueColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier.weight(1f)
                         )
                         StatTile(
                             label = "Trackers Blocked",
                             value = settings.totalTrackersBlocked.toString(),
-                            valueColor = MaterialTheme.colorScheme.primary,
+                            valueColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -327,16 +329,22 @@ fun SecurityDashboardScreen(
                             label = "Threats Blocked",
                             value = settings.totalDangerousUrlsBlocked.toString(),
                             valueColor = if (settings.totalDangerousUrlsBlocked > 0) {
-                                MaterialTheme.colorScheme.error
+                                MaterialTheme.colorScheme.onErrorContainer
                             } else {
-                                MaterialTheme.colorScheme.onSurface
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            },
+                            containerColor = if (settings.totalDangerousUrlsBlocked > 0) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.tertiaryContainer
                             },
                             modifier = Modifier.weight(1f)
                         )
                         StatTile(
                             label = "Subresources Blocked",
                             value = settings.totalBlockedSubresources.toString(),
-                            valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            valueColor = MaterialTheme.colorScheme.onSurface,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1302,15 +1310,19 @@ private fun StatTile(
     label: String,
     value: String,
     valueColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh
 ) {
-    NovaCard(
-        shape = MaterialTheme.shapes.large,
-        contentPadding = PaddingValues(NovaSpacing.lg),
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = containerColor,
+        contentColor = valueColor,
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(NovaSpacing.lg),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(NovaSpacing.xs)
         ) {
@@ -1323,7 +1335,7 @@ private fun StatTile(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = valueColor.copy(alpha = 0.82f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

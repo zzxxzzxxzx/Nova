@@ -761,14 +761,27 @@ fun SpatialTabOverviewContent(
                         }
                     }
 
-                    // Bottom Action Controls with Explicit Private Session Wipe
+                    // Bottom Action Controls inside Expressive M3 Tonal Floating Pill Dock
                     if (!isPrivateLocked) {
-                        Row(
+                        Surface(
+                            shape = CircleShape,
+                            color = if (showingIncognito) {
+                                PrivateOledSurfaceLow
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            tonalElevation = NovaElevation.level2,
+                            shadowElevation = 3.dp,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .padding(bottom = NovaSpacing.md),
-                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.md),
+                                .padding(bottom = NovaSpacing.md)
+                        ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = NovaSpacing.sm, vertical = NovaSpacing.xs),
+                            horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             NovaTonalButton(
@@ -780,7 +793,7 @@ fun SpatialTabOverviewContent(
                                 containerColor = if (showingIncognito) {
                                     PrivateOledSurfaceHigh
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
                                 },
                                 contentColor = if (showingIncognito) {
                                     PrivateSecurityAccent
@@ -798,6 +811,7 @@ fun SpatialTabOverviewContent(
                                     .weight(1f)
                                     .testTag("tabs_new_tab_button")
                             )
+                        }
                         }
                     }
                 }
